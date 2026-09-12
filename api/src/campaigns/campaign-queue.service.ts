@@ -4,13 +4,14 @@ import Redis from 'ioredis';
 import { DatabaseService } from '../db/database.service';
 import { campaignEvents } from '../db/schema';
 import { EmailService } from './email.service';
+import { CampaignsService } from './campaigns.service';
 
 export type CampaignDeliveryJob = {
   campaignId: string;
   organizationId: string;
   campaignName: string;
-  trackingToken: string;
-  recipients: string[];
+  scenario: { subject: string; senderName: string; senderEmail: string; bodyHtml: string };
+  recipients: Array<{ recipientId: string; email: string; firstName: string; rawToken: string }>;
 };
 
 @Injectable()
@@ -24,6 +25,7 @@ export class CampaignQueueService implements OnModuleDestroy {
   constructor(
     private readonly database: DatabaseService,
     private readonly emailService: EmailService,
+    private readonly campaignsService: CampaignsService,
   ) {
     const redisUrl = process.env.REDIS_URL;
     if (!this.enabled || !redisUrl) {
@@ -53,6 +55,26 @@ export class CampaignQueueService implements OnModuleDestroy {
     this.worker.on('failed', (job, error) => this.logger.error(`Campaign job ${job?.id ?? 'unknown'} failed`, error));
   }
 
+  /** Shared by the manual launch endpoint and the scheduled-campaign cron so both go through one path. */
+  async launchCampaign(organizationId: string, campaignId: string) {
+    const { campaign, scenario, recipients } = await this.campaignsService.launch(organizationId, campaignId);
+
+    const result = await this.enqueue({
+      campaignId: campaign.id,
+      organizationId,
+      campaignName: campaign.name,
+      scenario: {
+        subject: scenario.subject,
+        senderName: scenario.senderName,
+        senderEmail: scenario.senderEmail,
+        bodyHtml: scenario.bodyHtml,
+      },
+      recipients,
+    });
+
+    return { campaign, recipients, result };
+  }
+
   async enqueue(job: CampaignDeliveryJob) {
     if (!this.queue) {
       await this.process(job);
@@ -76,23 +98,32 @@ export class CampaignQueueService implements OnModuleDestroy {
   }
 
   private async process(job: CampaignDeliveryJob) {
+    await this.campaignsService?.markRunning(job.campaignId);
+
     for (const recipient of job.recipients) {
-      const trackingUrl = `${process.env.APP_URL ?? 'http://localhost:3000'}/api/v1/tracking/${job.trackingToken}/click`;
+      const appUrl = process.env.APP_URL ?? 'http://localhost:3000';
+      const apiUrl = process.env.API_URL ?? 'http://localhost:3001';
       await this.emailService.sendSimulationEmail({
-        to: recipient,
-        campaignName: job.campaignName,
-        trackingUrl,
+        to: recipient.email,
+        subject: job.scenario.subject,
+        senderName: job.scenario.senderName,
+        senderEmail: job.scenario.senderEmail,
+        bodyHtml: job.scenario.bodyHtml,
+        clickUrl: `${apiUrl}/t/${recipient.rawToken}`,
+        pixelUrl: `${apiUrl}/t/${recipient.rawToken}/pixel`,
       });
 
       if (this.database.enabled) {
         await this.database.client.insert(campaignEvents).values({
           campaignId: job.campaignId,
           organizationId: job.organizationId,
-          eventType: 'sent',
-          metadata: JSON.stringify({ recipient }),
+          campaignRecipientId: recipient.recipientId,
+          eventType: 'SENT',
         });
       }
     }
+
+    await this.campaignsService?.markCompleted(job.campaignId);
   }
 
   async onModuleDestroy() {

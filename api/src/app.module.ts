@@ -1,24 +1,52 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ScheduleModule } from '@nestjs/schedule';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AuthController } from './auth/auth.controller';
 import { AuthService } from './auth/auth.service';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
-import { CampaignsController } from './campaigns/campaigns.controller';
-import { TrackingController } from './campaigns/tracking.controller';
-import { CampaignsService } from './campaigns/campaigns.service';
-import { CampaignQueueService } from './campaigns/campaign-queue.service';
-import { EmailService } from './campaigns/email.service';
-import { DashboardController } from './dashboard/dashboard.controller';
-import { DashboardService } from './dashboard/dashboard.service';
-import { EmployeesController } from './employees/employees.controller';
-import { EmployeesService } from './employees/employees.service';
+import { RolesGuard } from './auth/roles.guard';
 import { TenantService } from './tenant/tenant.service';
 import { DatabaseService } from './db/database.service';
 import { DatabaseSeedService } from './db/database-seed.service';
-import { RolesGuard } from './auth/roles.guard';
+import { AuditService } from './audit/audit.service';
+import { CacheService } from './common/cache.service';
+
+import { GroupsController } from './groups/groups.controller';
+import { GroupsService } from './groups/groups.service';
+
+import { EmployeesController } from './employees/employees.controller';
+import { EmployeesService } from './employees/employees.service';
+
+import { ScenariosController } from './scenarios/scenarios.controller';
+import { ScenariosService } from './scenarios/scenarios.service';
+
+import { TrainingController } from './training/training.controller';
+import { TrainingService } from './training/training.service';
+
+import { CampaignsController } from './campaigns/campaigns.controller';
+import { CampaignsService } from './campaigns/campaigns.service';
+import { CampaignQueueService } from './campaigns/campaign-queue.service';
+import { CampaignSchedulerService } from './campaigns/campaign-scheduler.service';
+import { EmailService } from './campaigns/email.service';
+import { TrackingController } from './campaigns/tracking.controller';
+import { TrackingService } from './campaigns/tracking.service';
+import { PublicSimulationController } from './public/public-simulation.controller';
+
+import { OrganizationsController } from './organizations/organizations.controller';
+import { OrganizationsService } from './organizations/organizations.service';
+
+import { OnboardingController } from './onboarding/onboarding.controller';
+import { OnboardingService } from './onboarding/onboarding.service';
+import { EmailDomainsService } from './onboarding/email-domains.service';
+
+import { DashboardController } from './dashboard/dashboard.controller';
+import { DashboardService } from './dashboard/dashboard.service';
+import { DashboardRepository } from './dashboard/dashboard.repository';
 
 @Module({
   imports: [
@@ -27,32 +55,48 @@ import { RolesGuard } from './auth/roles.guard';
       secret: process.env.AUTH_SECRET ?? 'dev-secret-change-me',
       signOptions: { expiresIn: '7d' },
     }),
+    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }]),
+    ScheduleModule.forRoot(),
   ],
   controllers: [
     AppController,
-    DashboardController,
+    AuthController,
+    OrganizationsController,
+    OnboardingController,
+    GroupsController,
     EmployeesController,
+    ScenariosController,
+    TrainingController,
     CampaignsController,
     TrackingController,
-    AuthController,
+    PublicSimulationController,
+    DashboardController,
   ],
   providers: [
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
     AppService,
-    DashboardService,
-    {
-      provide: EmployeesService,
-      useFactory: (database: DatabaseService) => new EmployeesService(database),
-      inject: [DatabaseService],
-    },
-    CampaignsService,
-    CampaignQueueService,
-    EmailService,
-    AuthService,
     JwtAuthGuard,
+    RolesGuard,
     TenantService,
     DatabaseService,
     DatabaseSeedService,
-    RolesGuard,
+    AuditService,
+    CacheService,
+    AuthService,
+    OrganizationsService,
+    OnboardingService,
+    EmailDomainsService,
+    GroupsService,
+    EmployeesService,
+    ScenariosService,
+    TrainingService,
+    CampaignsService,
+    CampaignQueueService,
+    CampaignSchedulerService,
+    EmailService,
+    TrackingService,
+    DashboardService,
+    DashboardRepository,
   ],
 })
 export class AppModule {}

@@ -26,11 +26,13 @@ export type DashboardOverviewResult = {
     trainingCompletionRate: { value: number; previous: number; delta: number; unit: 'percentage' };
     campaignCount: { value: number; previous: number; delta: number; unit: 'count' };
   };
-  trend: Array<{ date: string; clickRate: number; reportRate: number }>; 
+  trend: Array<{ date: string; clickRate: number; reportRate: number }>;
   recentCampaigns: Array<unknown>;
   recommendations: Array<string>;
   onboarding: { completed: boolean };
 };
+
+const PERIOD_DAYS: Record<DashboardPeriod, number> = { '7d': 7, '30d': 30, '90d': 90 };
 
 export class DashboardService {
   buildOverview({
@@ -38,11 +40,15 @@ export class DashboardService {
     current,
     previous,
     recentCampaigns = [],
+    trend = [],
+    onboardingCompleted = true,
   }: {
     period: DashboardPeriod;
     current: DashboardMetricInput;
     previous: DashboardMetricInput;
     recentCampaigns?: Array<unknown>;
+    trend?: Array<{ date: string; clickRate: number; reportRate: number }>;
+    onboardingCompleted?: boolean;
   }): DashboardOverviewResult {
     const clickRateValue = current.clicked / Math.max(current.delivered, 1);
     const clickRatePrevious = previous.clicked / Math.max(previous.delivered, 1);
@@ -54,11 +60,13 @@ export class DashboardService {
     const today = new Date();
     const to = new Date(today);
     const from = new Date(today);
-    from.setDate(to.getDate() - (period === '7d' ? 7 : period === '30d' ? 30 : 90));
-    const comparisonTo = new Date(today);
-    comparisonTo.setDate(comparisonTo.getDate() - (period === '7d' ? 7 : period === '30d' ? 30 : 90));
+    const days = PERIOD_DAYS[period];
+    from.setDate(to.getDate() - days);
+    const comparisonTo = new Date(from);
     const comparisonFrom = new Date(comparisonTo);
-    comparisonFrom.setDate(comparisonFrom.getDate() - (period === '7d' ? 7 : period === '30d' ? 30 : 90));
+    comparisonFrom.setDate(comparisonFrom.getDate() - days);
+
+    const clickDelta = Number((clickRateValue - clickRatePrevious).toFixed(3));
 
     return {
       period: {
@@ -68,14 +76,17 @@ export class DashboardService {
         comparisonTo: comparisonTo.toISOString().slice(0, 10),
       },
       overview: {
-        status: 'GOOD',
-        label: 'La résistance au phishing progresse',
+        status: clickDelta <= 0 ? 'GOOD' : 'ATTENTION',
+        label:
+          clickDelta <= 0
+            ? 'La résistance au phishing progresse'
+            : 'Le taux de clic augmente, une action est recommandée',
       },
       kpis: {
         clickRate: {
           value: Number(clickRateValue.toFixed(3)),
           previous: Number(clickRatePrevious.toFixed(3)),
-          delta: Number((clickRateValue - clickRatePrevious).toFixed(3)),
+          delta: clickDelta,
           unit: 'percentage',
         },
         reportRate: {
@@ -97,17 +108,28 @@ export class DashboardService {
           unit: 'count',
         },
       },
-      trend: [
-        { date: '2026-08-09', clickRate: 0.14, reportRate: 0.31 },
-        { date: '2026-08-16', clickRate: 0.13, reportRate: 0.35 },
-        { date: '2026-08-23', clickRate: 0.12, reportRate: 0.39 },
-        { date: '2026-08-30', clickRate: 0.11, reportRate: 0.42 },
-      ],
+      trend,
       recentCampaigns,
-      recommendations: [
-        'Votre taux de clic reste élevé. Lancer une campagne de sensibilisation sur les emails Microsoft 365.',
-      ],
-      onboarding: { completed: true },
+      recommendations: this.buildRecommendations(clickRateValue, reportRateValue),
+      onboarding: { completed: onboardingCompleted },
     };
+  }
+
+  private buildRecommendations(clickRate: number, reportRate: number): string[] {
+    const recommendations: string[] = [];
+    if (clickRate > 0.15) {
+      recommendations.push(
+        'Votre taux de clic reste élevé. Lancez une campagne de sensibilisation ciblée sur les emails Microsoft 365.',
+      );
+    }
+    if (reportRate < 0.3) {
+      recommendations.push(
+        'Peu d’employés signalent les emails suspects. Rappelez la procédure de signalement lors de votre prochaine formation.',
+      );
+    }
+    if (recommendations.length === 0) {
+      recommendations.push('Vos indicateurs sont sains. Continuez à varier les scénarios pour maintenir la vigilance.');
+    }
+    return recommendations;
   }
 }

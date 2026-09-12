@@ -17,7 +17,7 @@ export default function MarketingPage() {
           <h1 className="text-5xl font-semibold leading-tight tracking-tight">Tester, mesurer, former et réduire le risque humain.</h1>
           <p className="mt-6 max-w-xl text-lg text-slate-300">Une plateforme de sensibilisation au phishing pensée pour les TPE/PME et les cabinets de cybersécurité, avec des campagnes réalistes et des KPI clairs.</p>
           <div className="mt-8 flex gap-4">
-            <a href="/login" className="rounded-full bg-sky-600 px-6 py-3 font-medium text-white hover:bg-sky-500">Démarrer</a>
+            <a href="/signup" className="rounded-full bg-sky-600 px-6 py-3 font-medium text-white hover:bg-sky-500">Démarrer</a>
             <a href="#features" className="rounded-full border border-slate-700 px-6 py-3 font-medium text-slate-200">Voir les fonctionnalités</a>
           </div>
         </div>

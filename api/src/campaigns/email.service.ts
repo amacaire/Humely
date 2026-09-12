@@ -3,8 +3,12 @@ import nodemailer, { Transporter } from 'nodemailer';
 
 export type SimulationEmail = {
   to: string;
-  campaignName: string;
-  trackingUrl: string;
+  subject: string;
+  senderName: string;
+  senderEmail: string;
+  bodyHtml: string;
+  clickUrl: string;
+  pixelUrl: string;
 };
 
 @Injectable()
@@ -27,19 +31,28 @@ export class EmailService {
   }
 
   async sendSimulationEmail(email: SimulationEmail) {
+    const html = `${this.injectClickLinks(email.bodyHtml, email.clickUrl)}<img src="${email.pixelUrl}" width="1" height="1" alt="" style="display:none" />`;
+
     if (!this.transporter) {
-      this.logger.log(`[dev] Simulation email queued for ${email.to}: ${email.campaignName}`);
+      this.logger.log(`[dev] Simulation email queued for ${email.to}: ${email.subject}`);
       return { delivered: false, mode: 'development' };
     }
 
     await this.transporter.sendMail({
-      from: process.env.EMAIL_FROM ?? 'no-reply@example.com',
+      from: `"${email.senderName}" <${process.env.EMAIL_FROM ?? 'no-reply@example.com'}>`,
       to: email.to,
-      subject: email.campaignName,
-      text: `Ceci est une simulation de sensibilisation. Lien de suivi : ${email.trackingUrl}`,
-      html: `<p>Ceci est une simulation de sensibilisation.</p><p><a href="${email.trackingUrl}">Consulter le message</a></p>`,
+      subject: email.subject,
+      html,
     });
 
     return { delivered: true, mode: 'smtp' };
+  }
+
+  /** Replaces any {{link}} placeholder in the scenario body with the real tracking link; falls back to appending a CTA. */
+  private injectClickLinks(bodyHtml: string, clickUrl: string) {
+    if (bodyHtml.includes('{{link}}')) {
+      return bodyHtml.replaceAll('{{link}}', clickUrl);
+    }
+    return `${bodyHtml}<p><a href="${clickUrl}">Consulter le message</a></p>`;
   }
 }

@@ -1,13 +1,19 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
+
+export type AuthenticatedUser = {
+  sub: string;
+  email: string;
+  name?: string;
+  role: 'OWNER' | 'ADMIN' | 'ANALYST';
+  tenantId: string;
+};
 
 @Injectable()
 export class TenantService {
-  getCurrentTenantId(tenantId?: string) {
-    return tenantId ?? process.env.DEFAULT_TENANT_ID ?? '00000000-0000-0000-0000-000000000001';
-  }
-
-  ensureAccess(tenantId: string, currentTenantId?: string) {
-    const effectiveTenant = this.getCurrentTenantId(currentTenantId);
-    return tenantId === effectiveTenant;
+  requireTenantId(user?: AuthenticatedUser): string {
+    if (!user?.tenantId) {
+      throw new UnauthorizedException('Contexte organisation manquant.');
+    }
+    return user.tenantId;
   }
 }
