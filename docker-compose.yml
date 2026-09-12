@@ -1,0 +1,24 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: phishaware-postgres
+    environment:
+      POSTGRES_DB: phishaware
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - phishaware-postgres:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    container_name: phishaware-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - phishaware-redis:/data
+
+volumes:
+  phishaware-postgres:
+  phishaware-redis:
