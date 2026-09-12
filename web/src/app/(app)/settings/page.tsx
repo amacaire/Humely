@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { Mail } from 'lucide-react';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth-context';
@@ -23,14 +25,13 @@ export default function SettingsPage() {
   const { data: members = [] } = useQuery<Member[]>({ queryKey: ['members'], queryFn: () => apiFetch('/organizations/members') });
   const { data: emailDomain } = useQuery<EmailDomain>({ queryKey: ['email-domain'], queryFn: () => apiFetch('/onboarding/email-domain') });
 
-  const [orgName, setOrgName] = useState('');
+  // No effect needed: the input is "controlled" by the query result until the user edits it,
+  // at which point the local override takes over — this survives the async data load cleanly.
+  const [orgNameOverride, setOrgNameOverride] = useState<string | null>(null);
+  const orgName = orgNameOverride ?? organization?.name ?? '';
   const [domain, setDomain] = useState('');
   const [dnsRecord, setDnsRecord] = useState<{ name: string; value: string } | null>(null);
   const [error, setError] = useState('');
-
-  useEffect(() => {
-    if (organization) setOrgName(organization.name);
-  }, [organization]);
 
   const updateOrg = useMutation({
     mutationFn: () => apiFetch('/organizations/me', { method: 'PATCH', body: JSON.stringify({ name: orgName }) }),
@@ -106,9 +107,17 @@ export default function SettingsPage() {
       <section className="rounded-2xl border border-slate-200 bg-white p-6">
         <h3 className="text-sm font-bold text-slate-900">Organisation</h3>
         <div className="mt-4 flex flex-wrap gap-3">
-          <input value={orgName} onChange={(e) => setOrgName(e.target.value)} disabled={!canManage} className="min-w-[240px] flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm disabled:bg-slate-50" />
+          <input value={orgName} onChange={(e) => setOrgNameOverride(e.target.value)} disabled={!canManage} className="min-w-[240px] flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm disabled:bg-slate-50" />
           {canManage && <button onClick={() => updateOrg.mutate()} disabled={updateOrg.isPending} className="rounded-lg bg-slate-950 px-4 py-2 text-sm font-semibold text-white">Enregistrer</button>}
         </div>
+      </section>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-6">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-bold text-slate-900">Configuration SMTP</h3>
+          <Link href="/settings/smtp" className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"><Mail size={13} />Configurer</Link>
+        </div>
+        <p className="mt-1 text-sm text-slate-500">Envoyez vos campagnes depuis votre propre serveur d’envoi.</p>
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-6">

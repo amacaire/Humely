@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'PhishAware | Human Risk Management',
+  title: 'Humely | Human Risk Management',
   description: 'SaaS de sensibilisation au phishing et d’éducation des employés.',
 };
 

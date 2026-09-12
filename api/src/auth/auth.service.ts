@@ -107,6 +107,7 @@ export class AuthService {
       name: payload.name,
       role: payload.role,
       tenantId: payload.tenantId,
+      isPlatformAdmin: Boolean(payload.isPlatformAdmin),
       permissions: this.permissionsForRole(payload.role),
     };
   }
@@ -118,6 +119,7 @@ export class AuthService {
       name: storedUser.name,
       role: storedUser.role,
       tenantId: storedUser.organizationId,
+      isPlatformAdmin: storedUser.isPlatformAdmin,
       permissions: this.permissionsForRole(storedUser.role),
     };
 
@@ -128,6 +130,7 @@ export class AuthService {
         name: user.name,
         role: user.role,
         tenantId: user.tenantId,
+        isPlatformAdmin: user.isPlatformAdmin,
       }),
       user,
     };

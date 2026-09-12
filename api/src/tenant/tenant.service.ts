@@ -6,6 +6,7 @@ export type AuthenticatedUser = {
   name?: string;
   role: 'OWNER' | 'ADMIN' | 'ANALYST';
   tenantId: string;
+  isPlatformAdmin?: boolean;
 };
 
 @Injectable()

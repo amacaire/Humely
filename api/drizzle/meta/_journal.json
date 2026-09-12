@@ -8,6 +8,13 @@
       "when": 1789205714471,
       "tag": "0000_fearless_rockslide",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1789218828645,
+      "tag": "0001_hard_kree",
+      "breakpoints": true
     }
   ]
 }

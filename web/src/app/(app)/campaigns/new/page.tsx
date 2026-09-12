@@ -11,6 +11,8 @@ type Scenario = { id: string; name: string; category: string; difficulty: string
 type Employee = { id: string; email: string; firstName: string; lastName: string };
 type Group = { id: string; name: string; memberCount: number };
 type Training = { id: string; title: string; isSystem: boolean };
+type EmailTemplate = { id: string; name: string; category: string };
+type PageTemplate = { id: string; name: string; category: string };
 
 const OBJECTIVES = [
   { value: 'REDUCE_CLICKS', label: 'Réduire les clics' },
@@ -24,6 +26,8 @@ export default function NewCampaignPage() {
   const [name, setName] = useState('');
   const [objective, setObjective] = useState('REDUCE_CLICKS');
   const [scenarioId, setScenarioId] = useState('');
+  const [emailTemplateId, setEmailTemplateId] = useState('');
+  const [landingPageTemplateId, setLandingPageTemplateId] = useState('');
   const [trainingId, setTrainingId] = useState('');
   const [groupIds, setGroupIds] = useState<string[]>([]);
   const [employeeIds, setEmployeeIds] = useState<string[]>([]);
@@ -34,10 +38,14 @@ export default function NewCampaignPage() {
   const employeesQuery = useQuery<{ data: Employee[] }>({ queryKey: ['employees-list'], queryFn: () => apiFetch('/employees') });
   const groupsQuery = useQuery<Group[]>({ queryKey: ['groups'], queryFn: () => apiFetch('/groups') });
   const trainingQuery = useQuery<Training[]>({ queryKey: ['training'], queryFn: () => apiFetch('/training') });
+  const emailTemplatesQuery = useQuery<EmailTemplate[]>({ queryKey: ['email-templates'], queryFn: () => apiFetch('/email-templates') });
+  const pageTemplatesQuery = useQuery<PageTemplate[]>({ queryKey: ['page-templates'], queryFn: () => apiFetch('/page-templates') });
 
   const employeeList = employeesQuery.data?.data ?? [];
   const groups = groupsQuery.data ?? [];
   const trainings = trainingQuery.data ?? [];
+  const emailTemplates = emailTemplatesQuery.data ?? [];
+  const pageTemplates = pageTemplatesQuery.data ?? [];
 
   const groupMemberTotal = groups.filter((g) => groupIds.includes(g.id)).reduce((sum, g) => sum + g.memberCount, 0);
   const recipientEstimate = groupMemberTotal + employeeIds.length;
@@ -51,6 +59,8 @@ export default function NewCampaignPage() {
           objective,
           scenarioId,
           trainingId: trainingId || undefined,
+          emailTemplateId: emailTemplateId || undefined,
+          landingPageTemplateId: landingPageTemplateId || undefined,
           employeeIds,
           groupIds,
           scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : undefined,
@@ -129,7 +139,25 @@ export default function NewCampaignPage() {
         </section>
 
         <section className="border-t border-slate-100 pt-6">
-          <h3 className="text-sm font-bold text-slate-900">4. Formation associée (optionnel)</h3>
+          <h3 className="text-sm font-bold text-slate-900">4. Modèle d’e-mail personnalisé (optionnel)</h3>
+          <select value={emailTemplateId} onChange={(e) => setEmailTemplateId(e.target.value)} className="mt-3 h-11 w-full rounded-lg border border-slate-200 px-3.5 text-sm">
+            <option value="">Utiliser l&apos;e-mail par défaut du scénario</option>
+            {emailTemplates.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.category})</option>)}
+          </select>
+          <p className="mt-2 text-[11px] text-slate-400">Remplace le contenu de l’e-mail du scénario par un de vos modèles.</p>
+        </section>
+
+        <section className="border-t border-slate-100 pt-6">
+          <h3 className="text-sm font-bold text-slate-900">5. Page de simulation (optionnel)</h3>
+          <select value={landingPageTemplateId} onChange={(e) => setLandingPageTemplateId(e.target.value)} className="mt-3 h-11 w-full rounded-lg border border-slate-200 px-3.5 text-sm">
+            <option value="">Aucune — accès direct à la page pédagogique</option>
+            {pageTemplates.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.category})</option>)}
+          </select>
+          <p className="mt-2 text-[11px] text-slate-400">Affichée juste après le clic, avant la révélation pédagogique. Tout formulaire y est automatiquement neutralisé.</p>
+        </section>
+
+        <section className="border-t border-slate-100 pt-6">
+          <h3 className="text-sm font-bold text-slate-900">6. Formation associée (optionnel)</h3>
           <select value={trainingId} onChange={(e) => setTrainingId(e.target.value)} className="mt-3 h-11 w-full rounded-lg border border-slate-200 px-3.5 text-sm">
             <option value="">Aucune formation</option>
             {trainings.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
@@ -138,7 +166,7 @@ export default function NewCampaignPage() {
         </section>
 
         <section className="border-t border-slate-100 pt-6">
-          <h3 className="text-sm font-bold text-slate-900">5. Planification (optionnel)</h3>
+          <h3 className="text-sm font-bold text-slate-900">7. Planification (optionnel)</h3>
           <input type="datetime-local" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)} className="mt-3 h-11 w-full max-w-xs rounded-lg border border-slate-200 px-3.5 text-sm" />
           <p className="mt-2 text-[11px] text-slate-400">Laissez vide pour créer un brouillon à lancer manuellement.</p>
         </section>

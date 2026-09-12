@@ -6,21 +6,16 @@ import { AuthUser, clearSession, getAccessToken, getStoredUser } from './api';
 
 type AuthContextValue = {
   user: AuthUser | null;
-  loading: boolean;
   logout: () => void;
 };
 
-const AuthContext = createContext<AuthContextValue>({ user: null, loading: true, logout: () => {} });
+const AuthContext = createContext<AuthContextValue>({ user: null, logout: () => {} });
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [loading, setLoading] = useState(true);
+  // Lazy initializer runs once per mount (server: window is undefined, getStoredUser
+  // returns null; client hydration: reads the real value) — no effect/render cascade needed.
+  const [user, setUser] = useState<AuthUser | null>(() => getStoredUser());
   const router = useRouter();
-
-  useEffect(() => {
-    setUser(getStoredUser());
-    setLoading(false);
-  }, []);
 
   function logout() {
     clearSession();
@@ -28,7 +23,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     router.push('/login');
   }
 
-  return <AuthContext.Provider value={{ user, loading, logout }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, logout }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {
@@ -38,15 +33,13 @@ export function useAuth() {
 /** Client-side guard: redirects to /login when no session token is present. */
 export function useRequireAuth() {
   const router = useRouter();
-  const [ready, setReady] = useState(false);
+  const [ready] = useState(() => Boolean(getAccessToken()));
 
   useEffect(() => {
-    if (!getAccessToken()) {
+    if (!ready) {
       router.replace('/login');
-      return;
     }
-    setReady(true);
-  }, [router]);
+  }, [ready, router]);
 
   return ready;
 }

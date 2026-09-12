@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { FileText, LayoutDashboard, LogOut, Settings, ShieldCheck, Sparkles, Target, Users } from 'lucide-react';
+import { FileText, LayoutDashboard, LogOut, Mail, MonitorSmartphone, Settings, ShieldCheck, ShieldHalf, Sparkles, Target, Users } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../../lib/api';
 import { useAuth, useRequireAuth } from '../../lib/auth-context';
@@ -13,6 +13,11 @@ const navItems = [
   { label: 'Employés', href: '/employees', icon: Users },
   { label: 'Formation', href: '/training', icon: Sparkles },
   { label: 'Rapports', href: '/reports', icon: FileText },
+];
+
+const templateNavItems = [
+  { label: 'Pages de simulation', href: '/page-templates', icon: MonitorSmartphone },
+  { label: "Modèles d'e-mails", href: '/email-templates', icon: Mail },
 ];
 
 type Organization = { name: string };
@@ -50,7 +55,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <div className="flex h-[72px] items-center border-b border-slate-100 px-6">
           <Link href="/dashboard" className="flex items-center gap-2.5">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-violet-600 to-indigo-600 shadow-lg shadow-violet-500/20"><ShieldCheck size={19} className="text-white" /></span>
-            <span><span className="block text-[15px] font-bold tracking-tight">Phish<span className="text-violet-600">Aware</span></span><span className="block text-[9px] font-semibold uppercase tracking-[0.14em] text-slate-400">Security platform</span></span>
+            <span><span className="block text-[15px] font-bold tracking-tight">Hume<span className="text-violet-600">ly</span></span><span className="block text-[9px] font-semibold uppercase tracking-[0.14em] text-slate-400">Security platform</span></span>
           </Link>
         </div>
         <div className="px-4 pt-5"><div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-900 text-[11px] font-bold text-white">{initials(orgName)}</span><span className="min-w-0 flex-1"><span className="block truncate text-xs font-semibold text-slate-800">{orgName}</span><span className="text-[10px] text-slate-400">Organisation</span></span></div></div>
@@ -62,7 +67,17 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             </Link>
           ))}
           <div className="my-5 border-t border-slate-100" />
+          <div className="mb-2 px-3 text-[10px] font-bold uppercase tracking-[0.13em] text-slate-400">Templates</div>
+          {templateNavItems.map(({ label, href, icon: Icon }) => (
+            <Link key={href} href={href} className={`mb-1 flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-medium transition ${pathname?.startsWith(href) ? 'bg-violet-50 text-violet-700' : 'text-slate-500 hover:bg-violet-50 hover:text-violet-700'}`}>
+              <Icon size={17} />{label}
+            </Link>
+          ))}
+          <div className="my-5 border-t border-slate-100" />
           <Link href="/settings" className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-medium ${pathname?.startsWith('/settings') ? 'bg-violet-50 text-violet-700' : 'text-slate-500 hover:bg-slate-50'}`}><Settings size={17} />Paramètres</Link>
+          {user?.isPlatformAdmin && (
+            <Link href="/admin" className={`mt-1 flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-medium ${pathname?.startsWith('/admin') ? 'bg-amber-50 text-amber-700' : 'text-slate-500 hover:bg-slate-50'}`}><ShieldHalf size={17} />Administration Humely</Link>
+          )}
         </nav>
         <div className="p-4">
           <div className="flex items-center gap-3 rounded-xl border border-slate-200 px-3 py-2.5">

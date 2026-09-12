@@ -42,7 +42,7 @@ export default function SimulationPage() {
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-12">
       <div className="mx-auto max-w-2xl space-y-6">
-        <div className="flex items-center gap-2 text-slate-500"><ShieldCheck size={18} className="text-violet-600" /><span className="text-xs font-semibold uppercase tracking-wide">PhishAware · {data.organizationName}</span></div>
+        <div className="flex items-center gap-2 text-slate-500"><ShieldCheck size={18} className="text-violet-600" /><span className="text-xs font-semibold uppercase tracking-wide">Humely · {data.organizationName}</span></div>
 
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6">
           <div className="flex items-start gap-3">

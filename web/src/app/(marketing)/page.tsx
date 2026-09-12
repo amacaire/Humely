@@ -2,7 +2,7 @@ export default function MarketingPage() {
   return (
     <main className="min-h-screen bg-slate-950 text-white">
       <header className="mx-auto flex max-w-6xl items-center justify-between px-6 py-8">
-        <div className="text-xl font-semibold">PhishAware</div>
+        <div className="text-xl font-semibold">Humely</div>
         <nav className="flex gap-6 text-sm text-slate-300">
           <a href="#features">Fonctionnalités</a>
           <a href="#security">Sécurité</a>

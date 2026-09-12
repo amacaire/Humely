@@ -10,11 +10,22 @@ import { AuthController } from './auth/auth.controller';
 import { AuthService } from './auth/auth.service';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { RolesGuard } from './auth/roles.guard';
+import { PlatformAdminGuard } from './auth/platform-admin.guard';
 import { TenantService } from './tenant/tenant.service';
 import { DatabaseService } from './db/database.service';
 import { DatabaseSeedService } from './db/database-seed.service';
 import { AuditService } from './audit/audit.service';
 import { CacheService } from './common/cache.service';
+import { PreviewController } from './common/preview.controller';
+
+import { PageTemplatesController, AdminPageTemplatesController } from './page-templates/page-templates.controller';
+import { PageTemplatesService } from './page-templates/page-templates.service';
+
+import { EmailTemplatesController, AdminEmailTemplatesController } from './email-templates/email-templates.controller';
+import { EmailTemplatesService } from './email-templates/email-templates.service';
+
+import { SmtpConfigController } from './smtp/smtp-config.controller';
+import { SmtpConfigService } from './smtp/smtp-config.service';
 
 import { GroupsController } from './groups/groups.controller';
 import { GroupsService } from './groups/groups.service';
@@ -67,6 +78,12 @@ import { DashboardRepository } from './dashboard/dashboard.repository';
     EmployeesController,
     ScenariosController,
     TrainingController,
+    PageTemplatesController,
+    AdminPageTemplatesController,
+    EmailTemplatesController,
+    AdminEmailTemplatesController,
+    SmtpConfigController,
+    PreviewController,
     CampaignsController,
     TrackingController,
     PublicSimulationController,
@@ -77,6 +94,7 @@ import { DashboardRepository } from './dashboard/dashboard.repository';
     AppService,
     JwtAuthGuard,
     RolesGuard,
+    PlatformAdminGuard,
     TenantService,
     DatabaseService,
     DatabaseSeedService,
@@ -90,6 +108,9 @@ import { DashboardRepository } from './dashboard/dashboard.repository';
     EmployeesService,
     ScenariosService,
     TrainingService,
+    PageTemplatesService,
+    EmailTemplatesService,
+    SmtpConfigService,
     CampaignsService,
     CampaignQueueService,
     CampaignSchedulerService,

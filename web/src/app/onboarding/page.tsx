@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { CheckCircle2, Circle, ShieldCheck } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../../lib/api';
 import { useRequireAuth } from '../../lib/auth-context';
@@ -21,18 +21,16 @@ export default function OnboardingPage() {
   const ready = useRequireAuth();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const [industry, setIndustry] = useState('');
-  const [companySize, setCompanySize] = useState('');
+  // Overrides take precedence once the user edits a field; before that, the query result drives
+  // the displayed value directly — no effect needed to "catch up" once the org data loads.
+  const [industryOverride, setIndustryOverride] = useState<string | null>(null);
+  const [companySizeOverride, setCompanySizeOverride] = useState<string | null>(null);
 
   const { data: status } = useQuery<OnboardingStatus>({ queryKey: ['onboarding'], queryFn: () => apiFetch('/onboarding'), enabled: ready });
   const { data: organization } = useQuery<Organization>({ queryKey: ['organization', 'me'], queryFn: () => apiFetch('/organizations/me'), enabled: ready });
 
-  useEffect(() => {
-    if (organization) {
-      setIndustry(organization.industry ?? '');
-      setCompanySize(organization.companySize ?? '');
-    }
-  }, [organization]);
+  const industry = industryOverride ?? organization?.industry ?? '';
+  const companySize = companySizeOverride ?? organization?.companySize ?? '';
 
   const saveOrg = useMutation({
     mutationFn: () => apiFetch('/onboarding/organization', { method: 'PATCH', body: JSON.stringify({ industry, companySize }) }),
@@ -55,7 +53,7 @@ export default function OnboardingPage() {
     <main className="min-h-screen bg-[#f7f8fc] px-4 py-12">
       <div className="mx-auto max-w-2xl space-y-6">
         <div className="flex items-center gap-2 text-violet-600"><ShieldCheck size={20} /><span className="text-xs font-bold uppercase tracking-wide">Configuration de votre espace</span></div>
-        <h1 className="text-3xl font-bold tracking-tight text-slate-950">Bienvenue sur PhishAware</h1>
+        <h1 className="text-3xl font-bold tracking-tight text-slate-950">Bienvenue sur Humely</h1>
         <p className="text-sm text-slate-500">Quelques étapes pour lancer votre première campagne de sensibilisation.</p>
 
         <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6">
@@ -68,9 +66,9 @@ export default function OnboardingPage() {
         <div className="rounded-2xl border border-slate-200 bg-white p-6">
           <h2 className="text-sm font-bold text-slate-900">Votre organisation</h2>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            <input value={industry} onChange={(e) => setIndustry(e.target.value)} placeholder="Secteur d'activité" className="h-11 rounded-lg border border-slate-200 px-3 text-sm" />
-            <select value={companySize} onChange={(e) => setCompanySize(e.target.value)} className="h-11 rounded-lg border border-slate-200 px-3 text-sm">
-              <option value="">Taille de l'entreprise</option>
+            <input value={industry} onChange={(e) => setIndustryOverride(e.target.value)} placeholder="Secteur d'activité" className="h-11 rounded-lg border border-slate-200 px-3 text-sm" />
+            <select value={companySize} onChange={(e) => setCompanySizeOverride(e.target.value)} className="h-11 rounded-lg border border-slate-200 px-3 text-sm">
+              <option value="">Taille de l&apos;entreprise</option>
               {SIZES.map((size) => <option key={size} value={size}>{size} employés</option>)}
             </select>
           </div>

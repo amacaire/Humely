@@ -11,11 +11,12 @@ export type AuthUser = {
   name: string;
   role: Role;
   tenantId: string;
+  isPlatformAdmin?: boolean;
   permissions: string[];
 };
 
-const TOKEN_KEY = 'phishaware_access_token';
-const USER_KEY = 'phishaware_user';
+const TOKEN_KEY = 'humely_access_token';
+const USER_KEY = 'humely_user';
 
 export function getAccessToken() {
   if (typeof window === 'undefined') return null;

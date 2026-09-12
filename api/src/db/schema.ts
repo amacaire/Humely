@@ -43,6 +43,7 @@ export const eventTypeEnum = pgEnum('event_type', [
   'OPENED',
   'CLICKED',
   'REPORTED',
+  'FORM_SUBMITTED',
   'TRAINING_STARTED',
   'TRAINING_COMPLETED',
   'QUIZ_STARTED',
@@ -72,6 +73,12 @@ export const emailDomainStatusEnum = pgEnum('email_domain_status', [
   'FAILED',
 ]);
 
+export const templateContentTypeEnum = pgEnum('template_content_type', ['PLAINTEXT', 'HTML']);
+
+export const smtpEncryptionEnum = pgEnum('smtp_encryption', ['NONE', 'STARTTLS', 'TLS']);
+
+export const smtpTestStatusEnum = pgEnum('smtp_test_status', ['UNTESTED', 'SUCCESS', 'FAILED']);
+
 export const organizations = pgTable('organizations', {
   id: uuid('id').primaryKey().defaultRandom(),
   name: varchar('name', { length: 255 }).notNull(),
@@ -92,6 +99,7 @@ export const users = pgTable('users', {
   name: varchar('name', { length: 255 }).notNull(),
   passwordHash: text('password_hash').notNull(),
   role: roleEnum('role').notNull().default('ANALYST'),
+  isPlatformAdmin: boolean('is_platform_admin').notNull().default(false),
   createdAt: timestamp('created_at').notNull().defaultNow(),
 });
 
@@ -155,6 +163,51 @@ export const scenarios = pgTable('scenarios', {
   createdAt: timestamp('created_at').notNull().defaultNow(),
 });
 
+export const pageTemplates = pgTable('page_templates', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  organizationId: uuid('organization_id').references(() => organizations.id),
+  name: varchar('name', { length: 255 }).notNull(),
+  description: text('description').notNull().default(''),
+  category: varchar('category', { length: 60 }).notNull().default('Général'),
+  contentType: templateContentTypeEnum('content_type').notNull().default('HTML'),
+  body: text('body').notNull(),
+  isActive: boolean('is_active').notNull().default(true),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+});
+
+export const emailTemplates = pgTable('email_templates', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  organizationId: uuid('organization_id').references(() => organizations.id),
+  name: varchar('name', { length: 255 }).notNull(),
+  subject: varchar('subject', { length: 255 }).notNull(),
+  category: varchar('category', { length: 60 }).notNull().default('Général'),
+  contentType: templateContentTypeEnum('content_type').notNull().default('HTML'),
+  body: text('body').notNull(),
+  isActive: boolean('is_active').notNull().default(true),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+});
+
+export const smtpConfigs = pgTable('smtp_configs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  organizationId: uuid('organization_id').notNull().unique().references(() => organizations.id),
+  host: varchar('host', { length: 255 }).notNull(),
+  port: integer('port').notNull().default(587),
+  encryption: smtpEncryptionEnum('encryption').notNull().default('STARTTLS'),
+  username: varchar('username', { length: 255 }).notNull(),
+  passwordEncrypted: text('password_encrypted').notNull(),
+  fromEmail: varchar('from_email', { length: 255 }).notNull(),
+  fromName: varchar('from_name', { length: 255 }).notNull(),
+  lastTestStatus: smtpTestStatusEnum('last_test_status').notNull().default('UNTESTED'),
+  lastTestedAt: timestamp('last_tested_at'),
+  lastTestError: text('last_test_error'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+});
+
 export const trainingModules = pgTable('training_modules', {
   id: uuid('id').primaryKey().defaultRandom(),
   organizationId: uuid('organization_id').references(() => organizations.id),
@@ -173,6 +226,8 @@ export const campaigns = pgTable('campaigns', {
   objective: varchar('objective', { length: 60 }).notNull().default('REDUCE_CLICKS'),
   scenarioId: uuid('scenario_id').references(() => scenarios.id),
   trainingId: uuid('training_id').references(() => trainingModules.id),
+  emailTemplateId: uuid('email_template_id').references(() => emailTemplates.id),
+  landingPageTemplateId: uuid('landing_page_template_id').references(() => pageTemplates.id),
   status: campaignStatusEnum('status').notNull().default('DRAFT'),
   scheduledAt: timestamp('scheduled_at'),
   startedAt: timestamp('started_at'),
@@ -257,6 +312,9 @@ export const schema = {
   employeeGroups,
   emailDomains,
   scenarios,
+  pageTemplates,
+  emailTemplates,
+  smtpConfigs,
   trainingModules,
   campaigns,
   campaignRecipients,

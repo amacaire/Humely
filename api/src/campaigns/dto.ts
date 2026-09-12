@@ -18,6 +18,14 @@ export class CreateCampaignDto {
   trainingId?: string;
 
   @IsOptional()
+  @IsUUID()
+  emailTemplateId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  landingPageTemplateId?: string;
+
+  @IsOptional()
   @IsArray()
   @IsUUID('4', { each: true })
   employeeIds?: string[];

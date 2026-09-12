@@ -7,12 +7,15 @@ import {
   campaigns,
   employees,
   organizations,
+  pageTemplates,
   scenarios,
   trainingAssignments,
   trainingModules,
 } from '../db/schema';
 import { hashToken } from '../common/tokens';
 import { TrainingService } from '../training/training.service';
+import { escapeHtml, neuterFormActions } from '../common/html-sanitizer';
+import { renderTemplate } from '../common/template-renderer';
 
 const STATUS_RANK: Record<string, number> = {
   PENDING: 0,
@@ -72,7 +75,7 @@ export class TrackingService {
     });
   }
 
-  async recordClickAndGetRedirect(rawToken: string, appUrl: string) {
+  async recordClickAndGetRedirect(rawToken: string, appUrl: string, apiUrl: string) {
     const { recipient, campaign, employee } = await this.resolve(rawToken);
     await this.bumpStatus(recipient.id, recipient.status, 'CLICKED');
     await this.database.client.insert(campaignEvents).values({
@@ -86,6 +89,59 @@ export class TrackingService {
     if (campaign.trainingId) {
       await this.trainingService.assign(campaign.organizationId, campaign.trainingId, employee.id, campaign.id);
     }
+
+    // A configured landing page template is shown first (the realistic replica); it always funnels
+    // into the pedagogical reveal (/s/:token) either via its neutered form or the injected footer link.
+    if (campaign.landingPageTemplateId) {
+      return `${apiUrl.replace(/\/$/, '')}/p/${rawToken}`;
+    }
+    return `${appUrl.replace(/\/$/, '')}/s/${rawToken}`;
+  }
+
+  async getLandingPage(rawToken: string, apiUrl: string, appUrl: string) {
+    const { campaign, employee, organization } = await this.resolve(rawToken);
+    if (!campaign.landingPageTemplateId) {
+      throw new GoneException('Cette campagne ne propose pas de page de simulation.');
+    }
+
+    const [template] = await this.database.client.select().from(pageTemplates).where(eq(pageTemplates.id, campaign.landingPageTemplateId));
+    if (!template) {
+      throw new GoneException('Le template de page associé est introuvable.');
+    }
+
+    const variables = {
+      first_name: employee.firstName,
+      last_name: employee.lastName,
+      company_name: organization.name,
+      campaign_name: campaign.name,
+    };
+
+    const submitUrl = `${apiUrl.replace(/\/$/, '')}/p/${rawToken}/submit`;
+    const revealUrl = `${appUrl.replace(/\/$/, '')}/s/${rawToken}`;
+    const rawBody = template.contentType === 'PLAINTEXT' ? escapeHtml(template.body).replace(/\n/g, '<br/>') : template.body;
+    const rendered = renderTemplate(rawBody, variables);
+    const withNeuteredForms = neuterFormActions(rendered, submitUrl);
+    const hasForm = /<form\b/i.test(withNeuteredForms);
+
+    const footer = hasForm
+      ? ''
+      : `<div style="position:fixed;bottom:16px;right:16px;font-family:sans-serif;"><a href="${revealUrl}" style="background:#0f172a;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-size:13px;">Continuer</a></div>`;
+
+    return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(campaign.name)}</title></head><body>${withNeuteredForms}${footer}</body></html>`;
+  }
+
+  async recordFormSubmission(rawToken: string, appUrl: string) {
+    const { recipient, campaign, employee } = await this.resolve(rawToken);
+    // Deliberately: no posted field values are read, logged, or stored — only the fact that a
+    // submission happened. This is what makes it architecturally impossible for a simulated
+    // "password" to ever reach our database, regardless of what the template author configured.
+    await this.database.client.insert(campaignEvents).values({
+      organizationId: campaign.organizationId,
+      campaignId: campaign.id,
+      campaignRecipientId: recipient.id,
+      employeeId: employee.id,
+      eventType: 'FORM_SUBMITTED',
+    });
 
     return `${appUrl.replace(/\/$/, '')}/s/${rawToken}`;
   }

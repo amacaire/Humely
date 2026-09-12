@@ -4,14 +4,17 @@ import Redis from 'ioredis';
 import { DatabaseService } from '../db/database.service';
 import { campaignEvents } from '../db/schema';
 import { EmailService } from './email.service';
-import { CampaignsService } from './campaigns.service';
+import { CampaignsService, ResolvedCampaignEmail } from './campaigns.service';
+import { escapeHtml } from '../common/html-sanitizer';
+import { renderTemplate } from '../common/template-renderer';
 
 export type CampaignDeliveryJob = {
   campaignId: string;
   organizationId: string;
   campaignName: string;
-  scenario: { subject: string; senderName: string; senderEmail: string; bodyHtml: string };
-  recipients: Array<{ recipientId: string; email: string; firstName: string; rawToken: string }>;
+  companyName: string;
+  email: ResolvedCampaignEmail;
+  recipients: Array<{ recipientId: string; email: string; firstName: string; lastName: string; rawToken: string }>;
 };
 
 @Injectable()
@@ -57,18 +60,14 @@ export class CampaignQueueService implements OnModuleDestroy {
 
   /** Shared by the manual launch endpoint and the scheduled-campaign cron so both go through one path. */
   async launchCampaign(organizationId: string, campaignId: string) {
-    const { campaign, scenario, recipients } = await this.campaignsService.launch(organizationId, campaignId);
+    const { campaign, email, companyName, recipients } = await this.campaignsService.launch(organizationId, campaignId);
 
     const result = await this.enqueue({
       campaignId: campaign.id,
       organizationId,
       campaignName: campaign.name,
-      scenario: {
-        subject: scenario.subject,
-        senderName: scenario.senderName,
-        senderEmail: scenario.senderEmail,
-        bodyHtml: scenario.bodyHtml,
-      },
+      companyName,
+      email,
       recipients,
     });
 
@@ -101,14 +100,24 @@ export class CampaignQueueService implements OnModuleDestroy {
     await this.campaignsService?.markRunning(job.campaignId);
 
     for (const recipient of job.recipients) {
-      const appUrl = process.env.APP_URL ?? 'http://localhost:3000';
       const apiUrl = process.env.API_URL ?? 'http://localhost:3001';
+      const variables = {
+        first_name: recipient.firstName,
+        last_name: recipient.lastName,
+        company_name: job.companyName,
+        campaign_name: job.campaignName,
+      };
+
+      const rawBody = job.email.contentType === 'PLAINTEXT'
+        ? escapeHtml(job.email.bodyHtml).replace(/\n/g, '<br/>')
+        : job.email.bodyHtml;
+
       await this.emailService.sendSimulationEmail({
+        organizationId: job.organizationId,
         to: recipient.email,
-        subject: job.scenario.subject,
-        senderName: job.scenario.senderName,
-        senderEmail: job.scenario.senderEmail,
-        bodyHtml: job.scenario.bodyHtml,
+        subject: renderTemplate(job.email.subject, variables),
+        senderName: job.email.senderName,
+        bodyHtml: renderTemplate(rawBody, variables),
         clickUrl: `${apiUrl}/t/${recipient.rawToken}`,
         pixelUrl: `${apiUrl}/t/${recipient.rawToken}/pixel`,
       });

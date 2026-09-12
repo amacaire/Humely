@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../../../../lib/api';
 import { useAuth } from '../../../../lib/auth-context';
@@ -23,49 +23,44 @@ type Training = {
 
 export default function TrainingDetailPage() {
   const params = useParams<{ trainingId: string }>();
-  const router = useRouter();
-  const { user } = useAuth();
-  const queryClient = useQueryClient();
 
   const { data: training, isLoading } = useQuery<Training>({
     queryKey: ['training-detail', params.trainingId],
     queryFn: () => apiFetch(`/training/${params.trainingId}`),
   });
 
-  const [title, setTitle] = useState('');
-  const [category, setCategory] = useState('');
-  const [durationMinutes, setDurationMinutes] = useState(5);
-  const [steps, setSteps] = useState<Step[]>([]);
-  const [questions, setQuestions] = useState<Question[]>([]);
+  if (isLoading) return <div className="rounded-2xl border border-slate-200 bg-white p-8 text-sm text-slate-500">Chargement…</div>;
+  if (!training) return <div className="rounded-2xl border border-rose-200 bg-rose-50 p-8 text-sm text-rose-700">Formation introuvable.</div>;
+
+  return <TrainingForm key={training.id} trainingId={params.trainingId} training={training} />;
+}
+
+function TrainingForm({ trainingId, training }: { trainingId: string; training: Training }) {
+  const router = useRouter();
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+
+  const [title, setTitle] = useState(training.title);
+  const [category, setCategory] = useState(training.category);
+  const [durationMinutes, setDurationMinutes] = useState(training.durationMinutes);
+  const [steps, setSteps] = useState<Step[]>(training.content?.steps ?? []);
+  const [questions, setQuestions] = useState<Question[]>(training.quiz?.questions ?? []);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (training) {
-      setTitle(training.title);
-      setCategory(training.category);
-      setDurationMinutes(training.durationMinutes);
-      setSteps(training.content?.steps ?? []);
-      setQuestions(training.quiz?.questions ?? []);
-    }
-  }, [training]);
-
-  const isSystem = training?.organizationId === null;
+  const isSystem = training.organizationId === null;
   const canEdit = !isSystem && (user?.role === 'OWNER' || user?.role === 'ADMIN');
 
   const saveMutation = useMutation({
-    mutationFn: () => apiFetch(`/training/${params.trainingId}`, { method: 'PATCH', body: JSON.stringify({ title, category, durationMinutes, steps, questions }) }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['training-detail', params.trainingId] }),
+    mutationFn: () => apiFetch(`/training/${trainingId}`, { method: 'PATCH', body: JSON.stringify({ title, category, durationMinutes, steps, questions }) }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['training-detail', trainingId] }),
     onError: (cause) => setError(cause instanceof Error ? cause.message : 'Enregistrement impossible'),
   });
 
   const deleteMutation = useMutation({
-    mutationFn: () => apiFetch(`/training/${params.trainingId}`, { method: 'DELETE' }),
+    mutationFn: () => apiFetch(`/training/${trainingId}`, { method: 'DELETE' }),
     onSuccess: () => router.push('/training'),
     onError: (cause) => setError(cause instanceof Error ? cause.message : 'Suppression impossible'),
   });
-
-  if (isLoading) return <div className="rounded-2xl border border-slate-200 bg-white p-8 text-sm text-slate-500">Chargement…</div>;
-  if (!training) return <div className="rounded-2xl border border-rose-200 bg-rose-50 p-8 text-sm text-rose-700">Formation introuvable.</div>;
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">

@@ -2,14 +2,17 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import { eq, isNull } from 'drizzle-orm';
 import { DatabaseService } from './database.service';
+import { sanitizeTemplateHtml } from '../common/html-sanitizer';
 import {
   campaignEvents,
   campaignRecipients,
   campaigns,
+  emailTemplates,
   employeeGroups,
   employees,
   groups,
   organizations,
+  pageTemplates,
   scenarios,
   trainingAssignments,
   trainingModules,
@@ -18,6 +21,70 @@ import {
 
 const demoOrganizationId = '00000000-0000-0000-0000-000000000001';
 const demoPassword = 'password';
+
+const SYSTEM_PAGE_TEMPLATES = [
+  {
+    name: 'Connexion Microsoft 365',
+    description: 'Réplique pédagogique d’une page de connexion Microsoft 365, formulaire neutralisé.',
+    category: 'Microsoft 365',
+    contentType: 'HTML' as const,
+    body: `<div style="max-width:400px;margin:60px auto;padding:32px;border:1px solid #d1d1d1;border-radius:4px;font-family:Segoe UI,Arial,sans-serif;">
+  <p style="font-size:20px;color:#1b1b1b;margin-bottom:24px;">Se connecter</p>
+  <p style="color:#1b1b1b;margin-bottom:16px;">{{first_name}}, votre session a expiré sur le compte de {{company_name}}.</p>
+  <form>
+    <input type="email" name="email" placeholder="Adresse e-mail professionnelle" style="width:100%;padding:10px;margin-bottom:12px;border:1px solid #666;border-radius:2px;" />
+    <input type="password" name="password" placeholder="Mot de passe" style="width:100%;padding:10px;margin-bottom:16px;border:1px solid #666;border-radius:2px;" />
+    <button type="submit" style="background-color:#0067b8;color:#ffffff;padding:10px 24px;border-radius:2px;">Se connecter</button>
+  </form>
+</div>`,
+  },
+  {
+    name: 'Portail RH — Authentification requise',
+    description: 'Page de vérification imitant un portail RH interne, formulaire neutralisé.',
+    category: 'RH',
+    contentType: 'HTML' as const,
+    body: `<div style="max-width:420px;margin:60px auto;padding:32px;border-radius:8px;background-color:#f4f6f8;font-family:Arial,sans-serif;">
+  <p style="font-size:18px;color:#1f2937;margin-bottom:8px;">Portail RH — {{company_name}}</p>
+  <p style="color:#4b5563;margin-bottom:20px;">Bonjour {{first_name}}, merci de confirmer votre identité pour accéder au document.</p>
+  <form>
+    <input type="text" name="employee_id" placeholder="Identifiant salarié" style="width:100%;padding:10px;margin-bottom:12px;border-radius:4px;border:1px solid #9ca3af;" />
+    <input type="password" name="password" placeholder="Mot de passe" style="width:100%;padding:10px;margin-bottom:16px;border-radius:4px;border:1px solid #9ca3af;" />
+    <button type="submit" style="background-color:#111827;color:#ffffff;padding:10px 24px;border-radius:4px;">Accéder au document</button>
+  </form>
+</div>`,
+  },
+  {
+    name: 'Général — Vérification de compte',
+    description: 'Page de vérification générique, sans identité visuelle particulière.',
+    category: 'Général',
+    contentType: 'HTML' as const,
+    body: `<div style="max-width:420px;margin:60px auto;padding:32px;border:1px solid #e5e7eb;border-radius:8px;font-family:Arial,sans-serif;text-align:center;">
+  <p style="font-size:18px;color:#111827;margin-bottom:12px;">Vérification requise</p>
+  <p style="color:#4b5563;margin-bottom:20px;">{{first_name}}, merci de confirmer vos informations pour continuer.</p>
+  <form>
+    <input type="email" name="email" placeholder="Adresse e-mail" style="width:100%;padding:10px;margin-bottom:12px;border-radius:4px;border:1px solid #d1d5db;" />
+    <button type="submit" style="background-color:#2563eb;color:#ffffff;padding:10px 24px;border-radius:4px;">Continuer</button>
+  </form>
+</div>`,
+  },
+];
+
+const SYSTEM_EMAIL_TEMPLATES = [
+  {
+    name: 'Alerte sécurité générique',
+    subject: 'Action requise concernant votre compte {{company_name}}',
+    category: 'Général',
+    contentType: 'HTML' as const,
+    body: '<p>Bonjour {{first_name}},</p><p>Une activité inhabituelle a été détectée sur votre compte. Merci de vérifier votre accès dès que possible.</p><p>{{link}}</p><p>— Support {{company_name}}</p>',
+  },
+  {
+    name: 'Facture fournisseur en attente',
+    subject: 'Facture en attente — {{campaign_name}}',
+    category: 'Finance',
+    contentType: 'HTML' as const,
+    body: '<p>Bonjour {{first_name}},</p><p>Une facture fournisseur est en attente de validation avant blocage du compte. Merci de la consulter rapidement.</p><p>{{link}}</p>',
+  },
+];
 
 const SYSTEM_SCENARIOS = [
   {
@@ -153,7 +220,29 @@ export class DatabaseSeedService implements OnModuleInit {
 
     await this.seedSystemScenarios();
     await this.seedSystemTrainings();
+    await this.seedSystemPageTemplates();
+    await this.seedSystemEmailTemplates();
     await this.seedDemoOrganization();
+  }
+
+  private async seedSystemPageTemplates() {
+    const [existing] = await this.database.client.select({ id: pageTemplates.id }).from(pageTemplates).where(isNull(pageTemplates.organizationId));
+    if (existing) return;
+
+    await this.database.client.insert(pageTemplates).values(
+      SYSTEM_PAGE_TEMPLATES.map((template) => ({ ...template, body: sanitizeTemplateHtml(template.body) })),
+    );
+    this.logger.log('Seeded system page template library.');
+  }
+
+  private async seedSystemEmailTemplates() {
+    const [existing] = await this.database.client.select({ id: emailTemplates.id }).from(emailTemplates).where(isNull(emailTemplates.organizationId));
+    if (existing) return;
+
+    await this.database.client.insert(emailTemplates).values(
+      SYSTEM_EMAIL_TEMPLATES.map((template) => ({ ...template, body: sanitizeTemplateHtml(template.body) })),
+    );
+    this.logger.log('Seeded system email template library.');
   }
 
   private async seedSystemScenarios() {
@@ -190,8 +279,8 @@ export class DatabaseSeedService implements OnModuleInit {
 
     await this.database.client.insert(organizations).values({
       id: demoOrganizationId,
-      name: 'PhishAware Demo',
-      slug: 'phishaware-demo',
+      name: 'Humely Demo',
+      slug: 'humely-demo',
       industry: 'Services numériques',
       companySize: '11-50',
       country: 'FR',
@@ -203,9 +292,9 @@ export class DatabaseSeedService implements OnModuleInit {
     const [owner, , ] = await this.database.client
       .insert(users)
       .values([
-        { organizationId: demoOrganizationId, email: 'clara@phishaware.fr', name: 'Clara Dupont', passwordHash, role: 'OWNER' },
-        { organizationId: demoOrganizationId, email: 'admin@phishaware.fr', name: 'Adam Petit', passwordHash, role: 'ADMIN' },
-        { organizationId: demoOrganizationId, email: 'analyst@phishaware.fr', name: 'Ana Leroy', passwordHash, role: 'ANALYST' },
+        { organizationId: demoOrganizationId, email: 'clara@humely.io', name: 'Clara Dupont', passwordHash, role: 'OWNER', isPlatformAdmin: true },
+        { organizationId: demoOrganizationId, email: 'admin@humely.io', name: 'Adam Petit', passwordHash, role: 'ADMIN' },
+        { organizationId: demoOrganizationId, email: 'analyst@humely.io', name: 'Ana Leroy', passwordHash, role: 'ANALYST' },
       ])
       .returning();
 
@@ -219,16 +308,16 @@ export class DatabaseSeedService implements OnModuleInit {
       .returning();
 
     const employeeSeed = [
-      { email: 'alice.martin@phishaware-demo.fr', firstName: 'Alice', lastName: 'Martin', groupId: financeGroup.id },
-      { email: 'bruno.roux@phishaware-demo.fr', firstName: 'Bruno', lastName: 'Roux', groupId: financeGroup.id },
-      { email: 'chloe.simon@phishaware-demo.fr', firstName: 'Chloé', lastName: 'Simon', groupId: itGroup.id },
-      { email: 'david.morel@phishaware-demo.fr', firstName: 'David', lastName: 'Morel', groupId: itGroup.id },
-      { email: 'emma.girard@phishaware-demo.fr', firstName: 'Emma', lastName: 'Girard', groupId: directionGroup.id },
-      { email: 'felix.bonnet@phishaware-demo.fr', firstName: 'Félix', lastName: 'Bonnet', groupId: directionGroup.id },
-      { email: 'gabrielle.dupuis@phishaware-demo.fr', firstName: 'Gabrielle', lastName: 'Dupuis', groupId: financeGroup.id },
-      { email: 'hugo.lefevre@phishaware-demo.fr', firstName: 'Hugo', lastName: 'Lefèvre', groupId: itGroup.id },
-      { email: 'ines.faure@phishaware-demo.fr', firstName: 'Inès', lastName: 'Faure', groupId: null },
-      { email: 'julien.blanc@phishaware-demo.fr', firstName: 'Julien', lastName: 'Blanc', groupId: null },
+      { email: 'alice.martin@humely-demo.fr', firstName: 'Alice', lastName: 'Martin', groupId: financeGroup.id },
+      { email: 'bruno.roux@humely-demo.fr', firstName: 'Bruno', lastName: 'Roux', groupId: financeGroup.id },
+      { email: 'chloe.simon@humely-demo.fr', firstName: 'Chloé', lastName: 'Simon', groupId: itGroup.id },
+      { email: 'david.morel@humely-demo.fr', firstName: 'David', lastName: 'Morel', groupId: itGroup.id },
+      { email: 'emma.girard@humely-demo.fr', firstName: 'Emma', lastName: 'Girard', groupId: directionGroup.id },
+      { email: 'felix.bonnet@humely-demo.fr', firstName: 'Félix', lastName: 'Bonnet', groupId: directionGroup.id },
+      { email: 'gabrielle.dupuis@humely-demo.fr', firstName: 'Gabrielle', lastName: 'Dupuis', groupId: financeGroup.id },
+      { email: 'hugo.lefevre@humely-demo.fr', firstName: 'Hugo', lastName: 'Lefèvre', groupId: itGroup.id },
+      { email: 'ines.faure@humely-demo.fr', firstName: 'Inès', lastName: 'Faure', groupId: null },
+      { email: 'julien.blanc@humely-demo.fr', firstName: 'Julien', lastName: 'Blanc', groupId: null },
     ];
 
     const insertedEmployees = await this.database.client

@@ -1,11 +1,27 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { and, count, eq, inArray } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service';
-import { campaignEvents, campaignRecipients, campaigns, employees, scenarios } from '../db/schema';
+import {
+  campaignEvents,
+  campaignRecipients,
+  campaigns,
+  emailTemplates,
+  employees,
+  organizations,
+  pageTemplates,
+  scenarios,
+} from '../db/schema';
 import { EmployeesService } from '../employees/employees.service';
 import { generateSecureToken, hashToken } from '../common/tokens';
 import { AppException } from '../common/app-exception';
 import { CreateCampaignDto } from './dto';
+
+export type ResolvedCampaignEmail = {
+  subject: string;
+  senderName: string;
+  bodyHtml: string;
+  contentType: 'PLAINTEXT' | 'HTML';
+};
 
 export type CampaignStatus =
   | 'DRAFT'
@@ -42,6 +58,13 @@ export class CampaignsService {
       );
     }
 
+    if (input.emailTemplateId) {
+      await this.assertTemplateAccessible(emailTemplates, organizationId, input.emailTemplateId, 'Template d’e-mail introuvable.');
+    }
+    if (input.landingPageTemplateId) {
+      await this.assertTemplateAccessible(pageTemplates, organizationId, input.landingPageTemplateId, 'Template de page introuvable.');
+    }
+
     const scheduledAt = input.scheduledAt ? new Date(input.scheduledAt) : null;
     const status: CampaignStatus = scheduledAt && scheduledAt > new Date() ? 'SCHEDULED' : 'DRAFT';
 
@@ -53,6 +76,8 @@ export class CampaignsService {
         objective: input.objective,
         scenarioId: input.scenarioId,
         trainingId: input.trainingId,
+        emailTemplateId: input.emailTemplateId,
+        landingPageTemplateId: input.landingPageTemplateId,
         status,
         scheduledAt,
         createdBy,
@@ -127,6 +152,23 @@ export class CampaignsService {
       throw new AppException('SCENARIO_REQUIRED', 'Le scénario associé est introuvable.');
     }
 
+    // A custom email template, when set, overrides the scenario's built-in email content —
+    // the scenario itself still supplies the pedagogical category/red flags either way.
+    let email: ResolvedCampaignEmail = {
+      subject: scenario.subject,
+      senderName: scenario.senderName,
+      bodyHtml: scenario.bodyHtml,
+      contentType: 'HTML',
+    };
+    if (campaign.emailTemplateId) {
+      const [template] = await this.database.client.select().from(emailTemplates).where(eq(emailTemplates.id, campaign.emailTemplateId));
+      if (template) {
+        email = { subject: template.subject, senderName: template.name, bodyHtml: template.body, contentType: template.contentType };
+      }
+    }
+
+    const [organization] = await this.database.client.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, organizationId));
+
     const rows = await this.database.client
       .select({ recipient: campaignRecipients, employee: employees })
       .from(campaignRecipients)
@@ -150,6 +192,7 @@ export class CampaignsService {
         recipientId: row.recipient.id,
         email: row.employee.email,
         firstName: row.employee.firstName,
+        lastName: row.employee.lastName,
         rawToken,
       });
     }
@@ -161,7 +204,9 @@ export class CampaignsService {
 
     return {
       campaign: { ...campaign, status: 'QUEUED' as CampaignStatus },
-      scenario,
+      email,
+      landingPageTemplateId: campaign.landingPageTemplateId,
+      companyName: organization?.name ?? '',
       recipients: recipientsWithTokens,
     };
   }
@@ -226,6 +271,22 @@ export class CampaignsService {
       throw new NotFoundException('Campagne introuvable.');
     }
     return campaign;
+  }
+
+  /** Both page_templates and email_templates share the same "system (org_id null) or own org" visibility rule. */
+  private async assertTemplateAccessible(
+    table: typeof emailTemplates | typeof pageTemplates,
+    organizationId: string,
+    id: string,
+    notFoundMessage: string,
+  ) {
+    const [row] = await this.database.client
+      .select({ id: table.id, organizationId: table.organizationId })
+      .from(table as typeof emailTemplates)
+      .where(eq(table.id, id));
+    if (!row || (row.organizationId !== null && row.organizationId !== organizationId)) {
+      throw new NotFoundException(notFoundMessage);
+    }
   }
 
   private async resolveRecipients(organizationId: string, employeeIds?: string[], groupIds?: string[]) {
