@@ -1,0 +1,5 @@
+{
+  "apiUrl": "https://api.example.invalid",
+  "credentialFile": "C:\\ProgramData\\HumelySentinel\\credential.json",
+  "collector": { "mode": "powershell" }
+}

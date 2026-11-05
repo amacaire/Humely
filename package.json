@@ -18,6 +18,19 @@
     "npm-run-all": "^4.1.5",
     "patch-package": "^8.0.1"
   },
+  "overrides": {
+    "@nestjs/core": "12.0.1",
+    "@nestjs/common": "12.0.1",
+    "@nestjs/throttler": {
+      "@nestjs/core": "12.0.1",
+      "@nestjs/common": "12.0.1"
+    },
+    "@nestjs/schedule": {
+      "@nestjs/core": "12.0.1",
+      "@nestjs/common": "12.0.1"
+    },
+    "undici": "^7.30.1"
+  },
   "main": "index.js",
   "directories": {
     "doc": "docs"

@@ -1,6 +1,6 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Header } from '@nestjs/common';
 import { IsArray, IsInt } from 'class-validator';
-import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { Throttle } from '@nestjs/throttler';
 import { TrackingService } from '../campaigns/tracking.service';
 
 class SubmitQuizDto {
@@ -11,11 +11,11 @@ class SubmitQuizDto {
 
 /** Public, unauthenticated JSON API backing the pedagogical /s/:token landing page. Never returns organization/employee/campaign IDs. */
 @Controller('api/v1/public/simulation')
-@UseGuards(ThrottlerGuard)
 export class PublicSimulationController {
   constructor(private readonly trackingService: TrackingService) {}
 
   @Get(':token')
+  @Header('Cache-Control', 'no-store')
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
   getSimulation(@Param('token') token: string) {
     return this.trackingService.getSimulationView(token);

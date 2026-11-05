@@ -1,0 +1,16 @@
+# Build context of web/Dockerfile is the repository root: send only what the image needs, and never a secret.
+**/.env
+**/.env.*
+!**/.env.example
+.git
+**/node_modules
+**/.next
+**/*.tsbuildinfo
+api
+!api/package.json
+apps
+docs
+integrations
+web/e2e
+web/test-results
+web/playwright-report

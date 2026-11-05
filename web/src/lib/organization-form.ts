@@ -1,0 +1,40 @@
+// Pure (Vitest-testable): the rules of the "Créer une organisation" form — what is a valid name, where a new organisation is by default, how the
+// time zone follows the country. The API validates the same things (api/src/organizations/dto.ts); this only spares a round trip.
+import { COUNTRY_DEFAULT_TIME_ZONE, countryForTimeZone, isTimeZone } from './geo';
+
+export const ORGANIZATION_NAME_MIN = 2;
+export const ORGANIZATION_NAME_MAX = 120;
+
+/** What is sent: inner runs of spaces collapsed, ends trimmed (the API does the same). */
+export const normalizeOrganizationName = (raw: string): string => raw.replace(/\s+/g, ' ').trim();
+
+export function organizationNameError(raw: string): string | null {
+  const name = normalizeOrganizationName(raw);
+  if (name.length === 0) return 'Donnez un nom à l’organisation.';
+  if (name.length < ORGANIZATION_NAME_MIN) return `Le nom doit contenir au moins ${ORGANIZATION_NAME_MIN} caractères.`;
+  if (name.length > ORGANIZATION_NAME_MAX) return `Le nom ne doit pas dépasser ${ORGANIZATION_NAME_MAX} caractères.`;
+  return null;
+}
+
+export type Location = { country: string; timezone: string };
+const FALLBACK: Location = { country: 'FR', timezone: 'Europe/Paris' };
+
+/**
+ * Where a new organisation is, until the person says otherwise: the browser's own zone WHEN it belongs to a country we know (the pair is then
+ * coherent), else France — the product's home market. A browser in UTC, or in a zone with no country in the table, never gives "France + UTC".
+ */
+export function defaultLocation(browserZone: string | null | undefined): Location {
+  if (browserZone && isTimeZone(browserZone)) {
+    const country = countryForTimeZone(browserZone);
+    if (country) return { country, timezone: browserZone };
+  }
+  return FALLBACK;
+}
+
+/** The zone after the country changed: the country's usual one, unless the person chose a zone by hand (then theirs stays). */
+export function timezoneAfterCountry(country: string, current: string, chosenByHand: boolean): string {
+  if (chosenByHand) return current;
+  return COUNTRY_DEFAULT_TIME_ZONE[country] ?? current;
+}
+
+export const timezoneError = (zone: string): string | null => (isTimeZone(zone) ? null : 'Choisissez un fuseau de la liste (ex. Europe/Paris).');

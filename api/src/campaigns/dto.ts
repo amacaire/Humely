@@ -1,6 +1,6 @@
-import { IsArray, IsDateString, IsIn, IsOptional, IsString, IsUUID, MinLength } from 'class-validator';
+import { IsArray, IsBoolean, IsDateString, IsEmail, IsIn, IsOptional, IsString, IsUUID, MinLength } from 'class-validator';
 
-const OBJECTIVES = ['REDUCE_CLICKS', 'IMPROVE_REPORTING', 'TEST_TEAM', 'RAISE_AWARENESS'] as const;
+export const OBJECTIVES = ['REDUCE_CLICKS', 'IMPROVE_REPORTING', 'TEST_TEAM', 'RAISE_AWARENESS'] as const;
 
 export class CreateCampaignDto {
   @IsString()
@@ -10,8 +10,12 @@ export class CreateCampaignDto {
   @IsIn(OBJECTIVES)
   objective!: (typeof OBJECTIVES)[number];
 
+  /** Optional: a "fully custom" campaign (Option A in the wizard) supplies its own email/landing
+   * templates instead and needs no scenario at all — see CampaignsService.create for the rule
+   * that at least one of scenarioId/emailTemplateId must be present. */
+  @IsOptional()
   @IsUUID()
-  scenarioId!: string;
+  scenarioId?: string;
 
   @IsOptional()
   @IsUUID()
@@ -38,4 +42,15 @@ export class CreateCampaignDto {
   @IsOptional()
   @IsDateString()
   scheduledAt?: string;
+
+  /** When true, the PDF report is e-mailed to reportRecipients as soon as this campaign reaches COMPLETED — see
+   * CampaignsService.markCompleted / CampaignReportMailerService. */
+  @IsOptional()
+  @IsBoolean()
+  sendReportEmail?: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @IsEmail({}, { each: true })
+  reportRecipients?: string[];
 }

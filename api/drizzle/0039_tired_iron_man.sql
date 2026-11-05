@@ -1,0 +1,4 @@
+ALTER TABLE "scenario_versions" ADD COLUMN "email_template_id" uuid;--> statement-breakpoint
+ALTER TABLE "scenarios" ADD COLUMN "email_template_id" uuid;--> statement-breakpoint
+ALTER TABLE "scenario_versions" ADD CONSTRAINT "scenario_versions_email_template_id_email_templates_id_fk" FOREIGN KEY ("email_template_id") REFERENCES "public"."email_templates"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "scenarios" ADD CONSTRAINT "scenarios_email_template_id_email_templates_id_fk" FOREIGN KEY ("email_template_id") REFERENCES "public"."email_templates"("id") ON DELETE no action ON UPDATE no action;

@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import { eq, isNull } from 'drizzle-orm';
 import { DatabaseService } from './database.service';
+import { slugify } from '../training/slug';
 import { sanitizeTemplateHtml } from '../common/html-sanitizer';
 import {
   campaignEvents,
@@ -11,9 +12,11 @@ import {
   employeeGroups,
   employees,
   groups,
+  organizationMembers,
   organizations,
   pageTemplates,
   scenarios,
+  scenarioVersions,
   trainingAssignments,
   trainingModules,
   users,
@@ -162,6 +165,8 @@ const SYSTEM_SCENARIOS = [
 const SYSTEM_TRAININGS = [
   {
     title: 'Reconnaître un email de phishing',
+    description: 'Apprenez à repérer les signaux qui trahissent un message frauduleux : expéditeur, urgence artificielle, liens trompeurs.',
+    difficulty: 'BEGINNER' as const,
     category: 'Fondamentaux',
     durationMinutes: 5,
     content: {
@@ -188,6 +193,8 @@ const SYSTEM_TRAININGS = [
   },
   {
     title: 'Bien réagir face à un email suspect',
+    description: 'Les bons gestes quand un doute existe : ne pas cliquer, signaler, ne pas transférer.',
+    difficulty: 'BEGINNER' as const,
     category: 'Fondamentaux',
     durationMinutes: 4,
     content: {
@@ -207,6 +214,86 @@ const SYSTEM_TRAININGS = [
       ],
     },
   },
+  {
+    title: 'Comprendre le phishing',
+    description: 'Ce qu’est le phishing, pourquoi il fonctionne et comment une attaque se déroule de l’e-mail piégé au vol d’identifiants.',
+    difficulty: 'BEGINNER' as const,
+    category: 'Phishing',
+    durationMinutes: 6,
+    content: {
+      steps: [
+        { title: 'Une arnaque qui vise les personnes', body: 'Le phishing (hameçonnage) consiste à se faire passer pour un tiers de confiance afin d’obtenir un clic, un mot de passe ou un paiement. Il exploite la confiance et la hâte, pas une faille technique.' },
+        { title: 'Le déroulé typique', body: 'Un message crédible arrive, il crée une urgence, un lien mène vers une fausse page de connexion, puis les identifiants saisis sont récupérés et réutilisés pour accéder à vos comptes.' },
+        { title: 'Pourquoi tout le monde peut être piégé', body: 'Les messages sont de plus en plus soignés et personnalisés. Se faire piéger n’est pas une faute : c’est pourquoi le réflexe de vérifier et de signaler compte plus que la vigilance parfaite.' },
+      ],
+    },
+    quiz: {
+      questions: [
+        { question: 'Que cherche à obtenir un message de phishing ?', options: ['Un clic, des identifiants ou un paiement', 'Une mise à jour de votre navigateur', 'Un simple accusé de lecture'], correctIndex: 0 },
+        { question: 'Pourquoi le phishing fonctionne-t-il si souvent ?', options: ['Il exploite une faille du réseau', 'Il joue sur la confiance et l’urgence', 'Il ne concerne que les débutants'], correctIndex: 1 },
+      ],
+    },
+  },
+  {
+    title: 'Sécuriser ses mots de passe',
+    description: 'Créer des mots de passe robustes, ne pas les réutiliser et adopter un gestionnaire de mots de passe.',
+    difficulty: 'BEGINNER' as const,
+    category: 'Mots de passe',
+    durationMinutes: 6,
+    content: {
+      steps: [
+        { title: 'Longueur avant complexité', body: 'Une phrase de passe longue (quatre mots au hasard ou plus) est plus difficile à deviner qu’un mot court rempli de symboles.' },
+        { title: 'Un mot de passe par service', body: 'Réutiliser un mot de passe transforme une fuite chez un site en accès à tous vos comptes. Chaque service doit avoir son propre mot de passe.' },
+        { title: 'Utilisez un gestionnaire', body: 'Un gestionnaire de mots de passe génère et retient des mots de passe uniques à votre place, et ne les remplit que sur le bon site, ce qui limite aussi le phishing.' },
+      ],
+    },
+    quiz: {
+      questions: [
+        { question: 'Quel mot de passe est le plus robuste ?', options: ['P@ssw0rd!', 'Une phrase de passe longue de plusieurs mots aléatoires', 'Le prénom de votre enfant suivi d’un chiffre'], correctIndex: 1 },
+        { question: 'Pourquoi ne pas réutiliser un mot de passe ?', options: ['Il expire plus vite', 'Une fuite sur un site expose tous vos autres comptes', 'Cela ralentit la connexion'], correctIndex: 1 },
+      ],
+    },
+  },
+  {
+    title: 'Comprendre le MFA',
+    description: 'L’authentification multifacteur : pourquoi elle bloque la plupart des prises de contrôle de compte et comment l’utiliser sans se faire piéger.',
+    difficulty: 'BEGINNER' as const,
+    category: 'Authentification (MFA)',
+    durationMinutes: 5,
+    content: {
+      steps: [
+        { title: 'Une deuxième preuve', body: 'Le MFA ajoute à votre mot de passe une seconde preuve (application, clé de sécurité, code). Même avec votre mot de passe, un attaquant ne peut pas se connecter.' },
+        { title: 'Préférez l’application ou la clé', body: 'Les codes reçus par SMS sont mieux que rien, mais une application d’authentification ou une clé de sécurité est bien plus résistante.' },
+        { title: 'Refusez les demandes inattendues', body: 'Si vous recevez une demande de validation que vous n’avez pas déclenchée, refusez-la et prévenez l’équipe sécurité : quelqu’un connaît probablement votre mot de passe.' },
+      ],
+    },
+    quiz: {
+      questions: [
+        { question: 'Que protège le MFA ?', options: ['Il empêche l’accès même si le mot de passe est volé', 'Il chiffre vos e-mails', 'Il supprime les virus'], correctIndex: 0 },
+        { question: 'Vous recevez une demande de validation MFA que vous n’avez pas lancée. Que faites-vous ?', options: ['Vous acceptez pour que ça s’arrête', 'Vous refusez et vous prévenez la sécurité', 'Vous ignorez sans rien dire'], correctIndex: 1 },
+      ],
+    },
+  },
+  {
+    title: 'Les risques de l’ingénierie sociale',
+    description: 'Comment les attaquants manipulent par téléphone, message ou en personne, et comment garder la main sur une demande inhabituelle.',
+    difficulty: 'INTERMEDIATE' as const,
+    category: 'Ingénierie sociale',
+    durationMinutes: 7,
+    content: {
+      steps: [
+        { title: 'Manipuler plutôt que pirater', body: 'L’ingénierie sociale exploite l’autorité, l’urgence, la sympathie ou la peur pour obtenir une information ou une action, par téléphone, message ou même en face à face.' },
+        { title: 'Repérez la pression', body: 'Un interlocuteur qui impose de faire vite, de garder le secret ou de contourner la procédure vous met sous pression volontairement : c’est le signal d’alerte.' },
+        { title: 'Vérifiez par un autre canal', body: 'Face à une demande inhabituelle (virement, accès, données), rappelez la personne sur un numéro connu ou passez par un autre canal avant d’agir.' },
+      ],
+    },
+    quiz: {
+      questions: [
+        { question: 'Quel est le signal d’alerte le plus courant d’une manipulation ?', options: ['Une demande polie', 'Une pression pour agir vite et en secret', 'Un message avec une pièce jointe'], correctIndex: 1 },
+        { question: 'Une demande de virement urgent arrive de la « direction ». Que faites-vous ?', options: ['Vous exécutez pour ne pas la retarder', 'Vous vérifiez par un autre canal avant d’agir', 'Vous répondez par e-mail pour confirmer'], correctIndex: 1 },
+      ],
+    },
+  },
 ];
 
 @Injectable()
@@ -222,7 +309,9 @@ export class DatabaseSeedService implements OnModuleInit {
     await this.seedSystemTrainings();
     await this.seedSystemPageTemplates();
     await this.seedSystemEmailTemplates();
-    await this.seedDemoOrganization();
+    // The demo organisation comes with a platform-admin account whose password is in this file: local development only, never
+    // by default — a fresh production database must not get it. SEED_DEMO_DATA=true opts in (api/.env in development).
+    if (process.env.SEED_DEMO_DATA === 'true') await this.seedDemoOrganization();
   }
 
   private async seedSystemPageTemplates() {
@@ -245,6 +334,10 @@ export class DatabaseSeedService implements OnModuleInit {
     this.logger.log('Seeded system email template library.');
   }
 
+  /** Every seeded scenario needs a real, immutable v1 PUBLISHED version the moment it exists —
+   * campaign creation now refuses any scenario without one (see CampaignsService.create), so a
+   * scenario seeded without a version would be silently unusable on a fresh database. Mirrors
+   * exactly what migration 0006's backfill did for pre-existing data. */
   private async seedSystemScenarios() {
     const [existing] = await this.database.client
       .select({ id: scenarios.id })
@@ -252,21 +345,67 @@ export class DatabaseSeedService implements OnModuleInit {
       .where(isNull(scenarios.organizationId));
     if (existing) return;
 
-    await this.database.client.insert(scenarios).values(
-      SYSTEM_SCENARIOS.map((scenario) => ({ ...scenario, source: 'SYSTEM' as const })),
-    );
+    const inserted = await this.database.client
+      .insert(scenarios)
+      .values(SYSTEM_SCENARIOS.map((scenario) => ({ ...scenario, source: 'SYSTEM' as const, status: 'PUBLISHED' as const })))
+      .returning();
+
+    for (const scenario of inserted) {
+      const [version] = await this.database.client
+        .insert(scenarioVersions)
+        .values({
+          scenarioId: scenario.id,
+          versionNumber: 1,
+          status: 'PUBLISHED',
+          name: scenario.name,
+          category: scenario.category,
+          difficulty: scenario.difficulty,
+          objective: scenario.objective,
+          subject: scenario.subject,
+          senderName: scenario.senderName,
+          senderEmail: scenario.senderEmail,
+          bodyHtml: scenario.bodyHtml,
+          redFlags: scenario.redFlags,
+          trainingId: scenario.trainingId,
+          publishedAt: scenario.createdAt,
+        })
+        .returning();
+      await this.database.client.update(scenarios).set({ publishedVersionId: version.id }).where(eq(scenarios.id, scenario.id));
+    }
     this.logger.log('Seeded system scenario library.');
   }
 
+  /** Idempotent: a Humely course is matched by title, so re-running never duplicates one, and a course already in place is only completed, never overwritten. */
   private async seedSystemTrainings() {
-    const [existing] = await this.database.client
-      .select({ id: trainingModules.id })
+    const platform = await this.database.client
+      .select({ id: trainingModules.id, title: trainingModules.title, description: trainingModules.description, difficulty: trainingModules.difficulty })
       .from(trainingModules)
       .where(isNull(trainingModules.organizationId));
-    if (existing) return;
+    const byTitle = new Map(platform.map((row) => [row.title, row]));
 
-    await this.database.client.insert(trainingModules).values(SYSTEM_TRAININGS);
-    this.logger.log('Seeded system training modules.');
+    let created = 0;
+    for (const training of SYSTEM_TRAININGS) {
+      const existing = byTitle.get(training.title);
+      if (existing) {
+        if (existing.description === '' || existing.difficulty === null) {
+          await this.database.client
+            .update(trainingModules)
+            .set({ description: existing.description === '' ? training.description : existing.description, difficulty: existing.difficulty ?? training.difficulty })
+            .where(eq(trainingModules.id, existing.id));
+        }
+        continue;
+      }
+      await this.database.client.insert(trainingModules).values({
+        organizationId: null,
+        scope: 'PLATFORM',
+        status: 'PUBLISHED',
+        publishedAt: new Date(),
+        slug: slugify(training.title),
+        ...training,
+      });
+      created += 1;
+    }
+    if (created > 0) this.logger.log(`Seeded ${created} Humely training course(s).`);
   }
 
   private async seedDemoOrganization() {
@@ -281,22 +420,28 @@ export class DatabaseSeedService implements OnModuleInit {
       id: demoOrganizationId,
       name: 'Humely Demo',
       slug: 'humely-demo',
-      industry: 'Services numériques',
-      companySize: '11-50',
       country: 'FR',
       timezone: 'Europe/Paris',
       onboardingCompletedAt: new Date(),
     });
 
     const passwordHash = await bcrypt.hash(demoPassword, 10);
-    const [owner, , ] = await this.database.client
+    const [owner, admin, analyst] = await this.database.client
       .insert(users)
       .values([
-        { organizationId: demoOrganizationId, email: 'clara@humely.io', name: 'Clara Dupont', passwordHash, role: 'OWNER', isPlatformAdmin: true },
-        { organizationId: demoOrganizationId, email: 'admin@humely.io', name: 'Adam Petit', passwordHash, role: 'ADMIN' },
-        { organizationId: demoOrganizationId, email: 'analyst@humely.io', name: 'Ana Leroy', passwordHash, role: 'ANALYST' },
+        { organizationId: demoOrganizationId, email: 'clara@humely.io', name: 'Clara Dupont', firstName: 'Clara', lastName: 'Dupont', passwordHash, role: 'OWNER', isPlatformAdmin: true, canCreateOrganizations: true },
+        { organizationId: demoOrganizationId, email: 'admin@humely.io', name: 'Adam Petit', firstName: 'Adam', lastName: 'Petit', passwordHash, role: 'ADMIN' },
+        { organizationId: demoOrganizationId, email: 'analyst@humely.io', name: 'Ana Leroy', firstName: 'Ana', lastName: 'Leroy', passwordHash, role: 'ANALYST' },
       ])
       .returning();
+
+    // Every account needs a matching organization_members row — see docs/architecture/multi-tenancy.md
+    // §3/§10: role/permissions are resolved from this table, not from users.role, on every request.
+    await this.database.client.insert(organizationMembers).values([
+      { organizationId: demoOrganizationId, userId: owner.id, role: 'OWNER' },
+      { organizationId: demoOrganizationId, userId: admin.id, role: 'ADMIN' },
+      { organizationId: demoOrganizationId, userId: analyst.id, role: 'ANALYST' },
+    ]);
 
     const [financeGroup, itGroup, directionGroup] = await this.database.client
       .insert(groups)
@@ -362,6 +507,7 @@ export class DatabaseSeedService implements OnModuleInit {
         name: 'Campagne rentrée — Microsoft 365',
         objective: 'REDUCE_CLICKS',
         scenarioId: scenario.id,
+        scenarioVersionId: scenario.publishedVersionId,
         trainingId: training.id,
         status: 'COMPLETED',
         createdBy: ownerId,
@@ -437,6 +583,7 @@ export class DatabaseSeedService implements OnModuleInit {
       name: 'Sensibilisation RH — vague 2',
       objective: 'IMPROVE_REPORTING',
       scenarioId: scenario.id,
+      scenarioVersionId: scenario.publishedVersionId,
       trainingId: training.id,
       status: 'DRAFT',
       createdBy: ownerId,

@@ -1,21 +1,33 @@
 import { GoneException, Injectable } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service';
 import {
   campaignEvents,
   campaignRecipients,
   campaigns,
   employees,
+  learningSessions,
   organizations,
   pageTemplates,
-  scenarios,
+  scenarioVersions,
   trainingAssignments,
   trainingModules,
 } from '../db/schema';
 import { hashToken } from '../common/tokens';
 import { TrainingService } from '../training/training.service';
-import { escapeHtml, neuterFormActions } from '../common/html-sanitizer';
-import { renderTemplate } from '../common/template-renderer';
+import { ensureSubmittable, escapeHtml, neuterFormActions } from '../common/html-sanitizer';
+import { formatCampaignDate, renderTemplate } from '../common/template-renderer';
+import { wrapLandingDocument } from '../library/landing-css';
+import { RiskQueueService } from '../risk/risk-queue.service';
+import { GamificationService } from '../gamification/gamification.service';
+import { PasswordHealthService } from '../password-health/password-health.service';
+import { landingStrengthScript } from './landing-strength-asset';
+import { LandingTemplateSnapshot } from './template-snapshot';
+import { classifyInteraction, minHumanClickSeconds, type InteractionKind } from './interaction-filter';
+import { observationDaysOf } from '../reports/campaign-report-timing';
+
+/** What the HTTP request tells about who followed the link (see interaction-filter.ts). */
+export type RequestContext = { method?: string; userAgent?: string | null };
 
 const STATUS_RANK: Record<string, number> = {
   PENDING: 0,
@@ -31,23 +43,30 @@ export class TrackingService {
   constructor(
     private readonly database: DatabaseService,
     private readonly trainingService: TrainingService,
+    private readonly riskQueue: RiskQueueService,
+    private readonly gamification: GamificationService,
+    private readonly passwordHealth: PasswordHealthService,
   ) {}
 
   private async resolve(rawToken: string) {
     const tokenHash = hashToken(rawToken);
+    // Joins the immutable scenario_versions snapshot (via campaigns.scenarioVersionId), not the
+    // live scenarios row — a recipient can click days or weeks after send, long after an admin
+    // may have edited or archived the scenario; the red flags shown here must stay exactly what
+    // was true when this specific email was actually sent, matching launch()'s own resolution.
     const [row] = await this.database.client
       .select({
         recipient: campaignRecipients,
         campaign: campaigns,
         employee: employees,
         organization: organizations,
-        scenario: scenarios,
+        scenario: scenarioVersions,
       })
       .from(campaignRecipients)
       .innerJoin(campaigns, eq(campaigns.id, campaignRecipients.campaignId))
       .innerJoin(employees, eq(employees.id, campaignRecipients.employeeId))
       .innerJoin(organizations, eq(organizations.id, campaigns.organizationId))
-      .leftJoin(scenarios, eq(scenarios.id, campaigns.scenarioId))
+      .leftJoin(scenarioVersions, eq(scenarioVersions.id, campaigns.scenarioVersionId))
       .where(eq(campaignRecipients.trackingTokenHash, tokenHash));
 
     if (!row) {
@@ -63,8 +82,29 @@ export class TrackingService {
     await this.database.client.update(campaignRecipients).set(patch).where(eq(campaignRecipients.id, recipientId));
   }
 
-  async recordOpen(rawToken: string) {
-    const { recipient, campaign, employee } = await this.resolve(rawToken);
+  /**
+   * Whether this interaction counts as the person's behaviour. When it does not (a link scanner, or after the observation
+   * window), it is recorded as EXCLUDED_INTERACTION — never as the event itself — so no rate, score, risk signal, status or
+   * course assignment ever follows from it, while the report can still say how many were set aside.
+   */
+  private async counts(row: Awaited<ReturnType<TrackingService['resolve']>>, kind: InteractionKind, context: RequestContext = {}): Promise<boolean> {
+    const verdict = classifyInteraction({ kind, method: context.method, userAgent: context.userAgent, sentAt: row.recipient.sentAt, completedAt: row.campaign.completedAt, observationDays: observationDaysOf(row.campaign), now: new Date() }, minHumanClickSeconds());
+    if (verdict.counted) return true;
+    await this.database.client.insert(campaignEvents).values({
+      organizationId: row.campaign.organizationId,
+      campaignId: row.campaign.id,
+      campaignRecipientId: row.recipient.id,
+      employeeId: row.employee.id,
+      eventType: 'EXCLUDED_INTERACTION',
+      metadata: { kind, reason: verdict.reason, detail: verdict.detail },
+    });
+    return false;
+  }
+
+  async recordOpen(rawToken: string, context: RequestContext = {}) {
+    const row = await this.resolve(rawToken);
+    const { recipient, campaign, employee } = row;
+    if (!(await this.counts(row, 'OPENED', context))) return;
     await this.bumpStatus(recipient.id, recipient.status, 'OPENED');
     await this.database.client.insert(campaignEvents).values({
       organizationId: campaign.organizationId,
@@ -75,8 +115,9 @@ export class TrackingService {
     });
   }
 
-  async recordClickAndGetRedirect(rawToken: string, appUrl: string, apiUrl: string) {
-    const { recipient, campaign, employee } = await this.resolve(rawToken);
+  /** A person's click: status, event and — when the campaign has one — the remedial course. */
+  private async recordHumanClick(row: Awaited<ReturnType<TrackingService['resolve']>>) {
+    const { recipient, campaign, employee } = row;
     await this.bumpStatus(recipient.id, recipient.status, 'CLICKED');
     await this.database.client.insert(campaignEvents).values({
       organizationId: campaign.organizationId,
@@ -85,10 +126,16 @@ export class TrackingService {
       employeeId: employee.id,
       eventType: 'CLICKED',
     });
-
     if (campaign.trainingId) {
       await this.trainingService.assign(campaign.organizationId, campaign.trainingId, employee.id, campaign.id);
     }
+  }
+
+  async recordClickAndGetRedirect(rawToken: string, appUrl: string, apiUrl: string, context: RequestContext = {}) {
+    const row = await this.resolve(rawToken);
+    const { campaign } = row;
+    // A scanner is sent where a person would go (so nothing looks different to it), but nothing is counted for anybody.
+    if (await this.counts(row, 'CLICKED', context)) await this.recordHumanClick(row);
 
     // A configured landing page template is shown first (the realistic replica); it always funnels
     // into the pedagogical reveal (/s/:token) either via its neutered form or the injected footer link.
@@ -98,40 +145,93 @@ export class TrackingService {
     return `${appUrl.replace(/\/$/, '')}/s/${rawToken}`;
   }
 
-  async getLandingPage(rawToken: string, apiUrl: string, appUrl: string) {
-    const { campaign, employee, organization } = await this.resolve(rawToken);
+  async getLandingPage(rawToken: string, apiUrl: string, appUrl: string, context: RequestContext = {}) {
+    const row = await this.resolve(rawToken);
+    const { recipient, campaign, employee, organization } = row;
     if (!campaign.landingPageTemplateId) {
       throw new GoneException('Cette campagne ne propose pas de page de simulation.');
     }
 
-    const [template] = await this.database.client.select().from(pageTemplates).where(eq(pageTemplates.id, campaign.landingPageTemplateId));
-    if (!template) {
-      throw new GoneException('Le template de page associé est introuvable.');
+    if (await this.counts(row, 'VISITED', context)) {
+      await this.database.client.insert(campaignEvents).values({
+        organizationId: campaign.organizationId,
+        campaignId: campaign.id,
+        campaignRecipientId: recipient.id,
+        employeeId: employee.id,
+        eventType: 'VISITED',
+      });
+    }
+
+    // The immutable content captured at campaign creation (see the column comment in db/schema.ts)
+    // — a recipient can click days or weeks after send, long after an admin may have edited the
+    // page template; what they see here must stay exactly what existed when the campaign was
+    // created, matching prepareDelivery()'s own resolution of the e-mail content.
+    const snapshot = campaign.landingPageTemplateSnapshot as LandingTemplateSnapshot | null;
+    let template: { name: string; contentType: 'PLAINTEXT' | 'HTML'; body: string };
+    if (snapshot) {
+      template = snapshot;
+    } else {
+      // Campaign created before landingPageTemplateSnapshot existed: known, documented fallback to the live row.
+      const [live] = await this.database.client.select().from(pageTemplates).where(eq(pageTemplates.id, campaign.landingPageTemplateId));
+      if (!live) {
+        throw new GoneException('Le template de page associé est introuvable.');
+      }
+      template = live;
     }
 
     const variables = {
       first_name: employee.firstName,
       last_name: employee.lastName,
+      email: employee.email,
       company_name: organization.name,
       campaign_name: campaign.name,
+      campaign_date: formatCampaignDate(campaign.startedAt ?? new Date()),
     };
 
     const submitUrl = `${apiUrl.replace(/\/$/, '')}/p/${rawToken}/submit`;
     const revealUrl = `${appUrl.replace(/\/$/, '')}/s/${rawToken}`;
     const rawBody = template.contentType === 'PLAINTEXT' ? escapeHtml(template.body).replace(/\n/g, '<br/>') : template.body;
     const rendered = renderTemplate(rawBody, variables);
-    const withNeuteredForms = neuterFormActions(rendered, submitUrl);
+    const withNeuteredForms = neuterFormActions(ensureSubmittable(rendered, submitUrl), submitUrl);
     const hasForm = /<form\b/i.test(withNeuteredForms);
 
     const footer = hasForm
       ? ''
       : `<div style="position:fixed;bottom:16px;right:16px;font-family:sans-serif;"><a href="${revealUrl}" style="background:#0f172a;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-size:13px;">Continuer</a></div>`;
 
-    return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(campaign.name)}</title></head><body>${withNeuteredForms}${footer}</body></html>`;
+    // Opt-in (per organisation) local strength measurement: our own fixed script is added ONLY when the page really has a
+    // password field. User-authored scripts are still stripped by the sanitizer at save time, so this is the only script.
+    const hasPasswordField = /<input\b[^>]*\btype\s*=\s*["']?password/i.test(withNeuteredForms);
+    const withScript = hasPasswordField && (await this.passwordHealth.config(campaign.organizationId)).campaignStrengthEnabled && landingStrengthScript().available;
+    const scriptTag = withScript
+      ? `<script defer src="${escapeHtml(`${apiUrl.replace(/\/$/, '')}/p/_assets/landing-strength.js?v=${landingStrengthScript().version}`)}" data-endpoint="${escapeHtml(`${apiUrl.replace(/\/$/, '')}/p/${rawToken}/strength`)}"></script>`
+      : '';
+
+    // Humely library pages (`.hx-page`) get their trusted stylesheet; every other template is served exactly as before.
+    return { html: wrapLandingDocument({ title: campaign.name, body: withNeuteredForms, footer: footer + scriptTag }), withScript };
   }
 
-  async recordFormSubmission(rawToken: string, appUrl: string) {
-    const { recipient, campaign, employee } = await this.resolve(rawToken);
+  /**
+   * A simulated login page reports how strong the typed value is (one of five levels), measured in the browser. The
+   * server never receives the value: this method only ever sees the level. Always answers the same way (no oracle).
+   */
+  async recordPasswordStrength(rawToken: string, level: string) {
+    const { recipient, campaign } = await this.resolve(rawToken);
+    await this.passwordHealth.recordCampaignStrength({ organizationId: campaign.organizationId, campaignId: campaign.id, recipientId: recipient.id, level });
+  }
+
+  async recordFormSubmission(rawToken: string, appUrl: string, context: RequestContext = {}) {
+    const row = await this.resolve(rawToken);
+    const { recipient, campaign, employee } = row;
+    if (!(await this.counts(row, 'FORM_SUBMITTED', context))) return `${appUrl.replace(/\/$/, '')}/s/${rawToken}`;
+    // Typing into the page means a person followed the link, even if the only click recorded so far was set aside as a
+    // scanner's (the scanner was first, the person came after): the click is counted now, before the submission.
+    const [click] = await this.database.client
+      .select({ id: campaignEvents.id })
+      .from(campaignEvents)
+      .where(and(eq(campaignEvents.campaignRecipientId, recipient.id), eq(campaignEvents.eventType, 'CLICKED')))
+      .limit(1);
+    if (!click) await this.recordHumanClick(row);
     // Deliberately: no posted field values are read, logged, or stored — only the fact that a
     // submission happened. This is what makes it architecturally impossible for a simulated
     // "password" to ever reach our database, regardless of what the template author configured.
@@ -159,14 +259,20 @@ export class TrackingService {
         training = {
           id: module.id,
           title: module.title,
-          durationMinutes: module.durationMinutes,
-          questions: (module.quiz as { questions: unknown[] })?.questions ?? [],
+          durationMinutes: module.durationMinutes ?? 5,
+          // The correct answers stay on the server: only the wording and options are exposed.
+          questions: ((module.quiz as { questions?: Array<{ question?: string; text?: string; options?: string[] }> })?.questions ?? []).map((q) => ({
+            ...(q.question !== undefined ? { question: q.question } : {}),
+            ...(q.text !== undefined ? { text: q.text } : {}),
+            options: q.options ?? [],
+          })),
         };
       }
     }
 
     return {
       organizationName: organization.name,
+      organizationSlug: organization.slug,
       scenario: scenario
         ? { name: scenario.name, category: scenario.category, redFlags: scenario.redFlags }
         : null,
@@ -175,7 +281,28 @@ export class TrackingService {
   }
 
   async reportSuspicious(rawToken: string) {
-    const { recipient, campaign, employee } = await this.resolve(rawToken);
+    const row = await this.resolve(rawToken);
+    const { recipient, campaign, employee } = row;
+    // Once the person has started the learning page they know it is a simulation: reporting it then, whatever the route,
+    // detects nothing. Kept out of the report rate and of the rewards; the page explains how to report a real message.
+    const [session] = await this.database.client.select({ startedAt: learningSessions.startedAt }).from(learningSessions).where(eq(learningSessions.recipientId, recipient.id));
+    if (session?.startedAt && recipient.status === 'REPORTED') return { reported: false, reward: null };
+    if (session?.startedAt) {
+      await this.database.client.insert(campaignEvents).values({
+        organizationId: campaign.organizationId,
+        campaignId: campaign.id,
+        campaignRecipientId: recipient.id,
+        employeeId: employee.id,
+        eventType: 'EXCLUDED_INTERACTION',
+        metadata: { kind: 'REPORTED', reason: 'after-reveal', detail: 'reported-after-learning-page' },
+      });
+      return { reported: false, reward: null };
+    }
+    // A report after the observation window is still a good reflex (rewarded below) but no longer moves the campaign's figures.
+    if (!(await this.counts(row, 'REPORTED'))) {
+      const reward = await this.gamification.awardXP({ organizationId: campaign.organizationId, employeeId: employee.id, eventType: 'PHISHING_REPORTED', sourceId: recipient.id });
+      return { reported: true, reward };
+    }
     await this.bumpStatus(recipient.id, recipient.status, 'REPORTED');
     await this.database.client.insert(campaignEvents).values({
       organizationId: campaign.organizationId,
@@ -184,7 +311,10 @@ export class TrackingService {
       employeeId: employee.id,
       eventType: 'REPORTED',
     });
-    return { reported: true };
+    this.riskQueue.requestRecalculation(campaign.organizationId, 'REPORT');
+    // Immediate reward, derived by the server from the recorded facts (never from anything the client sent). Never blocks the report.
+    const reward = await this.gamification.awardXP({ organizationId: campaign.organizationId, employeeId: employee.id, eventType: 'PHISHING_REPORTED', sourceId: recipient.id });
+    return { reported: true, reward };
   }
 
   async submitQuiz(rawToken: string, answers: number[]) {
@@ -199,9 +329,20 @@ export class TrackingService {
       .from(trainingModules)
       .where(eq(trainingModules.id, campaign.trainingId));
 
+    // Idempotent: a reload/double submit must not create duplicate events nor re-trigger the risk recalculation.
+    const [alreadyDone] = await this.database.client
+      .select({ id: campaignEvents.id, metadata: campaignEvents.metadata })
+      .from(campaignEvents)
+      .where(and(eq(campaignEvents.campaignId, campaign.id), eq(campaignEvents.employeeId, employee.id), eq(campaignEvents.eventType, 'QUIZ_COMPLETED')))
+      .limit(1);
     const questions = ((module?.quiz as { questions: Array<{ correctIndex: number }> })?.questions ?? []);
     const total = questions.length || 1;
     const correct = questions.reduce((acc, question, index) => (answers[index] === question.correctIndex ? acc + 1 : acc), 0);
+    if (alreadyDone) {
+      const previous = (alreadyDone.metadata as { score?: number } | null)?.score;
+      const kept = typeof previous === 'number' ? previous : Math.round((correct / total) * 100);
+      return { score: kept, passed: kept >= 70, alreadyCompleted: true };
+    }
     const score = Math.round((correct / total) * 100);
 
     await this.database.client.insert(campaignEvents).values([
@@ -232,6 +373,8 @@ export class TrackingService {
       .set({ status: 'COMPLETED', completedAt: new Date(), score })
       .where(eq(trainingAssignments.id, assignment.id));
 
-    return { score, passed: score >= 70 };
+    this.riskQueue.requestRecalculation(campaign.organizationId, 'TRAINING_COMPLETED');
+    const reward = await this.gamification.awardXP({ organizationId: campaign.organizationId, employeeId: employee.id, eventType: 'TRAINING_COMPLETED', sourceId: assignment.id });
+    return { score, passed: score >= 70, reward };
   }
 }

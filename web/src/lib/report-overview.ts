@@ -1,0 +1,91 @@
+import type { FunnelStep } from '../components/analytics/FunnelChart';
+
+/** `previous`/`delta` are null when there is nothing to compare with (api/src/reports/comparison.ts) — never a misleading 0. */
+export type Kpi = { value: number; previous: number | null; delta: number | null };
+
+export type ComparisonReason = 'NO_PREVIOUS_DATA' | 'CAMPAIGN_SELECTION' | 'SINGLE_CAMPAIGN';
+/** Same wording as api/src/reports/comparison.ts, shown when a report carries no evolution. */
+export const COMPARISON_REASON_LABELS: Record<ComparisonReason, string> = {
+  NO_PREVIOUS_DATA: 'aucune simulation envoyée sur la période précédente',
+  CAMPAIGN_SELECTION: 'comparaison indisponible pour une sélection de campagnes',
+  SINGLE_CAMPAIGN: 'rapport d’une seule campagne',
+};
+
+/** The shape ReportsService.getOverview()/getOverviewForRange() returns (api/src/reports/reports.service.ts) — shared by
+ * the live filterable report and every archived snapshot, since ReportOverviewView renders either identically. */
+export type ReportOverview = {
+  organization: { name: string };
+  /** The organisation's time zone the report's days and months were cut in (absent: UTC, reports archived before it). */
+  timeZone?: string;
+  period: { from: string; to: string };
+  /** Absent in reports archived before it existed (their figures are kept as generated). */
+  comparison?: { available: boolean; reason: ComparisonReason | null };
+  hasData: boolean;
+  /** Confidentiality threshold (api/src/common/privacy-settings.ts). Absent in reports archived before it existed — they used 2. */
+  privacy?: { minGroupSize: number; suppressedGroup: boolean };
+  /** The reader's groups when their access is limited to some (api/src/reports/report-audience.ts): figures cover them only. */
+  restrictedToGroups?: string[] | null;
+  /** 'final': figures cover the campaigns with final results only; `pending` are the period's others (api/src/reports/measurement.ts).
+   * Absent in reports archived before it existed. */
+  measurement?: { mode: 'final' | 'all'; observationDays: number; pending: Array<{ campaignId: string; name: string; status: string; measuredAt: string | null }> };
+  kpis: {
+    campaignCount: Kpi; participantCount: Kpi; sent: Kpi;
+    openRate: Kpi; clickRate: Kpi; submissionRate: Kpi; reportRate: Kpi; awarenessScore: Kpi;
+  };
+  funnel: FunnelStep[];
+  /** One point per SEND day (`sent`: how many people received a simulation that day; absent in reports archived before it existed). */
+  trend: Array<{ date: string; sent?: number; clickRate: number; submissionRate: number; reportRate: number }>;
+  scoreTrend: Array<{ campaignId: string; name: string; score: number }>;
+  behaviorBreakdown: Record<string, number>;
+  population: Array<{ groupId: string; name: string; people?: number; sent: number; openRate: number; clickRate: number; submissionRate: number; reportRate: number }>;
+  campaigns: Array<{ campaignId: string; name: string; status: string; kpis: { targeted: number; openRate: number; clickRate: number; submissionRate: number; reportRate: number; awarenessScore: number } }>;
+  insights: string[];
+  recommendations: string[];
+};
+
+export const STATUS_LABELS: Record<string, string> = { DRAFT: 'Brouillon', SCHEDULED: 'Planifiée', QUEUED: 'En file', RUNNING: 'En cours', PAUSED: 'En pause', COMPLETED: 'Terminée', CANCELLED: 'Annulée', FAILED: 'Échec' };
+
+export const BEHAVIOR_LABELS: Record<string, { label: string; color: string }> = {
+  IGNORED: { label: 'Ignoré', color: '#3b82f6' },
+  OPENED_ONLY: { label: 'Ouvert seulement', color: '#38bdf8' },
+  CLICKED_OR_VISITED: { label: 'Cliqué', color: '#f59e0b' },
+  SUBMITTED: { label: 'Informations soumises', color: '#f43f5e' },
+  REPORTED: { label: 'Signalé', color: '#10b981' },
+};
+
+export const percent = (v: number) => `${(v * 100).toFixed(1).replace('.', ',')} %`;
+export const points = (v: number | null) => (v === null ? '' : `${Math.abs(Math.round(v * 100))} pts`);
+
+// --- report archive (Rapports → Archives des rapports) --------------------------------------------------------------------
+
+export type ReportPeriodType = 'MONTH' | 'QUARTER';
+
+/** `timeZone`: the zone the archive's month was cut in (the organisation's; UTC for archives made before that). */
+export type ReportSnapshotSummary = { id: string; name: string; periodType: ReportPeriodType; periodFrom: string; periodTo: string; emailedAt: string | null; createdAt: string; timeZone?: string };
+export type ReportSnapshotDetail = ReportSnapshotSummary & { overview: ReportOverview };
+
+export type ReportFrequency = 'MONTHLY' | 'QUARTERLY';
+export type ReportSettings = { enabled: boolean; frequency: ReportFrequency; recipients: string[]; sendOnCampaignCompletion: boolean };
+
+const MONTH_NAMES_FR = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+
+/** "août 2026" / "T3 2026" — matches api/src/reports/report-period.ts's periodLabel exactly, so the option list in the
+ * "create a report" picker reads the same way the resulting report will be named. */
+// The picker's options are LOCAL calendar months (the person's clock, normally the organisation's zone): only their year and
+// month number are sent — the server cuts the month itself in the organisation's time zone (report-period.ts).
+export function periodLabel(periodType: ReportPeriodType, from: Date): string {
+  if (periodType === 'MONTH') return `${MONTH_NAMES_FR[from.getMonth()]} ${from.getFullYear()}`;
+  return `T${Math.floor(from.getMonth() / 3) + 1} ${from.getFullYear()}`;
+}
+
+/** The last `count` calendar months (most recent first, including the current one), as local month-start dates — the
+ * options offered by the "create a report" picker. */
+export function recentMonths(count: number, reference = new Date()): Date[] {
+  return Array.from({ length: count }, (_, i) => new Date(reference.getFullYear(), reference.getMonth() - i, 1));
+}
+
+/** The last `count` calendar quarters (most recent first, including the current one), as local quarter-start dates. */
+export function recentQuarters(count: number, reference = new Date()): Date[] {
+  const currentQuarterStartMonth = Math.floor(reference.getMonth() / 3) * 3;
+  return Array.from({ length: count }, (_, i) => new Date(reference.getFullYear(), currentQuarterStartMonth - i * 3, 1));
+}

@@ -1,0 +1,82 @@
+import { Body, Controller, Get, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { IsBoolean, IsOptional } from 'class-validator';
+import { Request } from 'express';
+import { AuditService } from '../audit/audit.service';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { ModuleGuard } from '../modules/module.guard';
+import { RequireModule } from '../modules/product-modules';
+import { loadEffectivePermissions, PermissionsGuard } from '../auth/permissions.guard';
+import { RequirePermissions } from '../auth/require-permissions.decorator';
+import { DatabaseService } from '../db/database.service';
+import { AuthenticatedUser, TenantService } from '../tenant/tenant.service';
+import { ExposureQueueService } from './exposure-queue.service';
+import { ExposureService } from './exposure.service';
+
+type Req_ = Request & { user?: AuthenticatedUser };
+
+/** Body of PUT /exposure/settings: only the switch and the acknowledgement — never an organisation, a provider or an address. */
+export class ExposureSettingsDto {
+  @IsBoolean() enabled!: boolean;
+  @IsOptional() @IsBoolean() acknowledgeTransfer?: boolean;
+}
+
+const toInt = (v?: string) => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : undefined);
+
+/** Data-breach monitoring. The organisation always comes from the session; no endpoint accepts an e-mail address to look up. */
+@Controller('api/v1/exposure')
+@UseGuards(JwtAuthGuard, PermissionsGuard, ModuleGuard)
+@RequireModule('RISK')
+export class ExposureController {
+  constructor(
+    private readonly exposure: ExposureService,
+    private readonly queue: ExposureQueueService,
+    private readonly tenant: TenantService,
+    private readonly audit: AuditService,
+    private readonly database: DatabaseService,
+  ) {}
+
+  private async canSeeIndividuals(req: Req_, organizationId: string) {
+    if (req.user!.isPlatformAdmin) return true;
+    return (await loadEffectivePermissions(this.database, req.user!.sub, organizationId)).includes('risk.individual.view');
+  }
+
+  @Get('overview')
+  @RequirePermissions('risk.view')
+  async overview(@Req() req: Req_) {
+    const organizationId = this.tenant.requireTenantId(req.user);
+    return this.exposure.overview(organizationId, await this.canSeeIndividuals(req, organizationId));
+  }
+
+  @Get('employees')
+  @RequirePermissions('risk.individual.view')
+  employees(@Req() req: Req_, @Query('level') level?: string, @Query('search') search?: string, @Query('page') page?: string, @Query('limit') limit?: string) {
+    return this.exposure.list(this.tenant.requireTenantId(req.user), { level, search, page: toInt(page), limit: toInt(limit) });
+  }
+
+  /** Turning it on sends the employees' e-mail addresses to a third party: it needs the organisation-settings permission AND an explicit acknowledgement. */
+  @Put('settings')
+  @RequirePermissions('organization.settings.manage')
+  async settings(@Req() req: Req_, @Body() body: ExposureSettingsDto) {
+    const organizationId = this.tenant.requireTenantId(req.user);
+    if (body.enabled) {
+      const settings = await this.exposure.enable(organizationId, req.user!.email, body.acknowledgeTransfer === true);
+      await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'EXPOSURE_MONITORING_ENABLED', resourceType: 'organization', resourceId: organizationId });
+      this.queue.requestScan(organizationId, 0);
+      return settings;
+    }
+    const { deleted } = await this.exposure.disable(organizationId);
+    await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'EXPOSURE_MONITORING_DISABLED', resourceType: 'organization', resourceId: organizationId, metadata: { resultsDeleted: deleted } });
+    return { enabled: false, acknowledgedAt: null, acknowledgedBy: null, resultsDeleted: deleted };
+  }
+
+  @Post('scan')
+  @RequirePermissions('risk.manage')
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  async scan(@Req() req: Req_) {
+    const organizationId = this.tenant.requireTenantId(req.user);
+    if (!(await this.exposure.getSettings(organizationId)).enabled) return { queued: false, reason: 'DISABLED' };
+    this.queue.requestScan(organizationId, 0);
+    return { queued: true };
+  }
+}

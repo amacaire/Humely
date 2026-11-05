@@ -17,7 +17,31 @@ Ce produit sert exclusivement des simulations de phishing **autorisées et péda
 
 ## RBAC
 
-Rôles `OWNER > ADMIN > ANALYST`, appliqués via `@Roles(...)` + `RolesGuard` **côté backend uniquement**. Le frontend masque des boutons pour l'ergonomie, mais ce n'est jamais la protection réelle — un ANALYST qui appelle directement `POST /api/v1/campaigns` reçoit `403 FORBIDDEN`, vérifié par `api/test/smoke.mjs`.
+Rôles `OWNER > ADMIN > ANALYST`, mais le contrôle réel porte sur un catalogue de permissions granulaires (`api/src/auth/permissions.ts`), appliqué via `@RequirePermissions(...)` + `PermissionsGuard` **côté backend uniquement**, qui relit le rôle/statut/permissions en base à chaque requête (jamais depuis le JWT signé, qui peut vivre 7 jours) — une désactivation ou une révocation de permission prend donc effet immédiatement, avec le même token. Le frontend masque des boutons pour l'ergonomie, mais ce n'est jamais la protection réelle — un ANALYST qui appelle directement `POST /api/v1/campaigns` reçoit `403 FORBIDDEN`, vérifié par `api/test/smoke.mjs`. Détail complet : [docs/architecture/multi-tenancy.md](architecture/multi-tenancy.md).
+
+## MFA (authentification à deux facteurs)
+
+TOTP (RFC 6238, compatible Google/Microsoft Authenticator) + codes de secours, opt-in par
+utilisateur (`api/src/auth/mfa.ts`, `AuthController` `/auth/mfa/*`) — voir aussi le bouton
+« Signaler » qui a motivé cette passe de durcissement de l'auth
+([docs/integrations/report-button.md](integrations/report-button.md)).
+
+- Le secret TOTP est chiffré (AES-256-GCM) via le même helper que les mots de passe SMTP
+  (`common/crypto.ts`, clé dérivée de `SMTP_ENCRYPTION_KEY`/`AUTH_SECRET` avec un sel distinct par
+  usage) — jamais en clair en base, et jamais haché comme un mot de passe puisqu'il doit être relu
+  pour calculer le code attendu. Les codes de secours, eux, sont hachés (bcrypt), à usage unique.
+- Connexion en deux temps : `POST /auth/login` renvoie `{ mfaRequired, mfaToken }` (compte avec MFA
+  activée) ou `{ mfaSetupRequired, mfaToken }` (organisation l'exigeant, compte pas encore
+  configuré) au lieu d'une session directe. `mfaToken` est un JWT à part, signé 5 minutes,
+  structurellement distinct d'un vrai token de session (`mfaPending: true`) — `JwtAuthGuard` le
+  rejette explicitement sur **toute** route protégée normale ; seuls `/auth/mfa/verify` et
+  `/auth/mfa/setup`/`enable` (via `MfaSetupGuard`, dédié à ces deux routes) l'acceptent.
+- Un OWNER peut rendre la MFA obligatoire pour toute l'organisation (`organizations.require_mfa`,
+  `PATCH /organizations/me`) — un membre sans MFA personnelle est alors redirigé vers l'enrôlement
+  à sa prochaine connexion, avant d'obtenir une session.
+- Désactiver la MFA ou régénérer les codes de secours exige de reprouver le mot de passe **et** un
+  code valide — pas seulement une session active, pour limiter ce qu'une session détournée peut
+  faire.
 
 ## Validation et surface d'attaque
 
@@ -25,6 +49,8 @@ Rôles `OWNER > ADMIN > ANALYST`, appliqués via `@Roles(...)` + `RolesGuard` **
 - `helmet()` sur toutes les réponses.
 - Rate limiting global (`@nestjs/throttler`, 120 req/min/IP par défaut) avec des limites plus strictes sur les routes sensibles : login (10/min), signup (5/min), import CSV (5/min), tracking public (30/min).
 - Filtre d'exception global (`HttpExceptionFilter`) : jamais de stack trace, de détail SQL ou de secret dans une réponse d'erreur en production — uniquement `{ statusCode, code, message, requestId }`.
+
+- **Articles (centre d'aide et bibliothèque employés)** : leur HTML est rendu tel quel. Il passe donc par un sanitiseur dédié (`api/src/knowledge-base/article-html.ts`), plus strict que celui des modèles de phishing : ni formulaire, ni champ, ni image distante, ni lien `javascript:`/`data:`. Ce sanitiseur s'applique à l'écriture et à la lecture. Voir `docs/features/help-center.md`.
 
 ## Audit
 
@@ -41,6 +67,20 @@ Actions journalisées dans `audit_logs` (organisation, acteur, action, ressource
 
 - **CORS** : `origin: true` (reflète l'origine de la requête) en développement. À restreindre à une liste blanche explicite avant toute mise en production.
 - **Pas de CSRF dédié** : l'authentification est un bearer JWT en `Authorization` header (pas de cookie de session), ce qui élimine la classe d'attaque CSRF classique liée aux cookies — mais aucune protection supplémentaire n'est en place au-delà de ça.
-- **Pas de rotation/refresh token** : le JWT est valide 7 jours sans mécanisme de révocation ; un changement de mot de passe ne invalide pas les JWT déjà émis.
+- **Pas de rotation/refresh token** : le JWT est valide 7 jours sans mécanisme de révocation ; un changement de mot de passe — ou l'activation/désactivation de la MFA — n'invalide pas les JWT déjà émis.
 - **Rate limiting en mémoire** : `@nestjs/throttler` sans store Redis partagé — dans un déploiement multi-instance, chaque instance a son propre compteur.
 - **Import CSV synchrone** : adapté à la taille cible (1–50 employés), mais pas isolé dans un worker dédié — un très gros fichier bloquerait la requête HTTP le temps du traitement (plafonné à 2000 lignes).
+
+## Mot de passe oublié et fin des sessions
+
+- `POST /auth/forgot-password { email }` répond toujours la même chose, que le compte existe ou non (et avant de préparer le lien :
+  le temps de réponse ne le trahit pas non plus). Limité à 5 demandes par minute.
+- Le lien (`/reset-password?token=…`) fonctionne **une fois**, pendant **30 minutes** ; seule l'empreinte SHA-256 du jeton est
+  stockée (`password_reset_tokens`) ; une nouvelle demande annule les liens précédents. La page retire le jeton de l'URL dès qu'elle
+  l'a lu.
+- `POST /auth/reset-password { token, password }` (8 caractères minimum) : le lien est consommé atomiquement, le mot de passe changé,
+  **toutes les sessions ouvertes fermées**, un e-mail de confirmation envoyé et la réinitialisation journalisée (`PASSWORD_RESET`).
+  La double authentification n'est jamais contournée : la connexion qui suit demande toujours le code.
+- Fin des sessions : `users.sessions_valid_after`. Tout jeton émis avant cet instant est refusé par `JwtAuthGuard` (401
+  `SESSION_REVOKED`). Posé par la réinitialisation du mot de passe et par la correction de l'adresse de connexion.
+

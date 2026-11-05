@@ -7,7 +7,8 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
     ports:
-      - "5432:5432"
+      # Host-only: the database is never reachable from the local network (docs/admin-console.md).
+      - "127.0.0.1:5432:5432"
     volumes:
       - phishaware-postgres:/var/lib/postgresql/data
 
@@ -15,9 +16,41 @@ services:
     image: redis:7-alpine
     container_name: phishaware-redis
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - phishaware-redis:/data
+
+  # Platform-administration console (docs/admin-console.md): its own Next.js build and process, reachable from this machine
+  # only. Started on demand: docker compose --profile admin up -d admin-web
+  admin-web:
+    profiles: ["admin"]
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+      args:
+        NEXT_PUBLIC_APP_SURFACE: admin
+        # The API as the BROWSER reaches it (inlined in the bundle at build time). Set but empty (root .env): the API on the same
+        # host as the console page, port 3001 — works from localhost and from the LAN address alike.
+        NEXT_PUBLIC_API_URL: ${ADMIN_PUBLIC_API_URL-http://localhost:3001/api/v1}
+        # The API as THIS container reaches it (server-side rewrite of template images): the host's API.
+        API_INTERNAL_ORIGIN: http://host.docker.internal:3001
+    image: humely-admin-web:local
+    container_name: humely-admin-web
+    ports:
+      # This machine only by default; ADMIN_BIND_ADDRESS=0.0.0.0 (root .env, never committed) opens it to the local network.
+      - "${ADMIN_BIND_ADDRESS:-127.0.0.1}:3002:3000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/web/.next/cache:uid=1000,gid=1000
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 256
+    restart: unless-stopped
 
 volumes:
   phishaware-postgres:

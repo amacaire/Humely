@@ -1,0 +1,2 @@
+ALTER TABLE "campaigns" ADD COLUMN "send_report_email" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "campaigns" ADD COLUMN "report_recipients" jsonb DEFAULT '[]'::jsonb NOT NULL;

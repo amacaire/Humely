@@ -1,0 +1,452 @@
+import { Injectable } from '@nestjs/common';
+import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { DatabaseService } from '../db/database.service';
+import { campaignRecipients, campaigns, campaignStatusEnum, groups, trainingAssignments, trainingModules } from '../db/schema';
+import { THRESHOLDS } from './thresholds';
+import { previousRange, rollingPeriod, type ReportPeriodType } from './report-period';
+import { safeTimeZone } from '../common/zoned-time';
+import { isBelowThreshold } from '../common/privacy-settings';
+import { ORGANIZATION_AUDIENCE, type ReportAudience } from './report-audience';
+import { measuredAt, splitByMeasurement, type PendingCampaign } from './measurement';
+import { observationDaysOf } from './campaign-report-timing';
+
+type CampaignStatus = (typeof campaignStatusEnum.enumValues)[number];
+const VALID_STATUSES = new Set<string>(campaignStatusEnum.enumValues);
+import { CampaignAnalyticsService } from '../campaigns/campaign-analytics.service';
+import { EmployeesService } from '../employees/employees.service';
+import { OrganizationsService } from '../organizations/organizations.service';
+import { PrivacySettingsService } from '../privacy/privacy-settings.service';
+
+export type ReportPeriod = '7d' | '30d' | '90d';
+const PERIOD_DAYS: Record<ReportPeriod, number> = { '7d': 7, '30d': 30, '90d': 90 };
+
+export type ReportFilters = {
+  period?: ReportPeriod;
+  campaignIds?: string[];
+  groupId?: string;
+  status?: string;
+};
+
+import { decideComparison, kpi, type Comparison, type Kpi } from './comparison';
+
+/** Explicit shared shape — not inferred from a single method's return type — because two methods
+ * (org-wide getOverview, single-campaign getCampaignOverview) both produce it and `scope` must be
+ * a real union ('organization' | 'campaign'), which an inferred type would collapse to whichever
+ * method happened to be inferred from. ReportPdfService renders either shape identically except
+ * where `scope` says to skip a section. */
+export type ReportOverview = {
+  scope: 'organization' | 'campaign';
+  campaignName: string | null;
+  organization: { name: string };
+  /** The organisation's time zone: days of the curve, months of the archive and dates of the PDF are cut in it (T7). Absent
+   * in reports archived before it existed (they were cut in UTC). */
+  timeZone?: string;
+  period: { from: string; to: string; comparisonFrom: string; comparisonTo: string; preset: ReportPeriod | ReportPeriodType };
+  filters: { campaignIds: string[]; groupId: string | null; status: string | null };
+  /** Whether the KPIs carry an evolution vs the previous period, and why not when they don't (see comparison.ts). */
+  comparison: Comparison;
+  /** The organisation's confidentiality threshold applied to group figures, and whether this report was blanked because
+   * its group filter covers fewer people (common/privacy-settings.ts). Absent in reports archived before it existed. */
+  privacy?: { minGroupSize: number; suppressedGroup: boolean };
+  /** Set when the reader's membership is limited to some groups (report-audience.ts): every figure covers their people only. */
+  restrictedToGroups?: string[] | null;
+  /** 'final' (the live views, without a campaign or status filter): every figure covers the campaigns whose results are
+   * final (reports/measurement.ts); the period's other sent campaigns are listed in `pending`, outside every figure.
+   * 'all': every campaign retained by the filters. Absent in reports archived before it existed. */
+  measurement?: { mode: 'final' | 'all'; observationDays: number; pending: PendingCampaign[] };
+  hasData: boolean;
+  kpis: {
+    campaignCount: Kpi; participantCount: Kpi; sent: Kpi;
+    openRate: Kpi; clickRate: Kpi; submissionRate: Kpi; reportRate: Kpi; awarenessScore: Kpi;
+  };
+  scoreExplanation: string;
+  funnel: Awaited<ReturnType<CampaignAnalyticsService['getReport']>>['funnel'];
+  /** One point per SEND day — see dashboard/trend.ts. `sent` is absent in reports archived before it existed. */
+  trend: Array<{ date: string; sent?: number; clickRate: number; submissionRate: number; reportRate: number }>;
+  scoreTrend: Awaited<ReturnType<CampaignAnalyticsService['scoreTrend']>>;
+  behaviorBreakdown: Record<string, number>;
+  population: Awaited<ReturnType<CampaignAnalyticsService['getPopulationBreakdown']>>;
+  campaigns: Awaited<ReturnType<CampaignAnalyticsService['compareCampaigns']>>;
+  narrative: string[];
+  insights: string[];
+  recommendations: string[];
+  // --- Read by the PDF only (report-pdf/), all optional: reports archived before they existed simply lack them. ---
+  /** The group filter's name, when the report is filtered on one. */
+  groupName?: string | null;
+  /** The raw counts behind the rates, per send (one campaign × one person), as buildKpis computes them. Null when blanked. */
+  counts?: ReportCounts | null;
+  /** Single-campaign reports: the campaign's own facts (dates, scenario, measurement window). */
+  campaign?: ReportCampaignFacts;
+  /** Follow-up trainings recorded in Humely for the report's campaigns (assigned after a click), within the report's people. */
+  followUp?: ReportFollowUp[] | null;
+};
+
+export type ReportCounts = { targeted: number; sent: number; failed: number; openedDetected: number; openedInferred: number; clicked: number; visited: number; submitted: number; reported: number };
+export type ReportCampaignFacts = {
+  id: string; status: string; objective: string | null; scheduledAt: string | null; startedAt: string | null; completedAt: string | null;
+  scenario: { name: string; category: string } | null; hasLandingPage: boolean;
+  /** End of the observation window after the last sending (measurement.ts); null while the campaign is still sending. */
+  measuredAt: string | null;
+  /** This campaign's observation window, in days. */
+  observationDays?: number;
+};
+export type ReportFollowUp = { title: string; assigned: number; completed: number };
+
+const countsOf = (k: { targeted: number; sent: number; failed: number; openDetectedUnique: number; openInferredUnique: number; clickedUnique: number; visitedUnique: number; submittedUnique: number; reportedUnique: number }): ReportCounts => ({
+  targeted: k.targeted, sent: k.sent, failed: k.failed, openedDetected: k.openDetectedUnique, openedInferred: k.openInferredUnique,
+  clicked: k.clickedUnique, visited: k.visitedUnique, submitted: k.submittedUnique, reported: k.reportedUnique,
+});
+
+/** Thresholds behind the report's automatically-generated points of attention and
+ * recommendations — documented here, in one place, so the PDF and the web page can never
+ * disagree about what counts as "worth flagging." Not a statistical model: fixed, explainable
+ * cutoffs an administrator can question and understand. Now lives in ./thresholds.ts (re-exported
+ * here for existing importers) so ProgramDecisionService can use the exact same "high click rate"
+ * / "low report rate" definitions without pulling in this file's NestJS/DB imports. */
+export { THRESHOLDS };
+
+@Injectable()
+export class ReportsService {
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly analytics: CampaignAnalyticsService,
+    private readonly employeesService: EmployeesService,
+    private readonly organizationsService: OrganizationsService,
+    private readonly privacy: PrivacySettingsService,
+  ) {}
+
+  /** "The last N days" is a duration ending now — N × 24 h, whatever the server's own time zone (`setDate` used to follow
+   * it: a server in another zone, or a DST change, moved the window by an hour). Calendar days only matter where days are
+   * drawn or named (the curve, the archive), and those follow the organisation's time zone. */
+  private resolvePeriod(period: ReportPeriod = '30d', now = new Date()) {
+    return rollingPeriod(PERIOD_DAYS[period] ?? 30, now);
+  }
+
+  /** A campaign is "in" a period by when it was SENT (launched: `startedAt`) — a campaign created 35 days ago and sent 5
+   * days ago belongs to the last 30 days. One never launched is placed by its planned date, else by its creation (it has sent
+   * nothing, so it adds no figure; it only stays findable through the status filter). */
+  private async resolveCampaigns(organizationId: string, from: Date, to: Date, status?: string) {
+    const sentOn = sql`coalesce(${campaigns.startedAt}, ${campaigns.scheduledAt}, ${campaigns.createdAt})`;
+    // A raw expression has no column type to encode a Date parameter with: bound as ISO text (timestamps are UTC).
+    const conditions = [eq(campaigns.organizationId, organizationId), gte(sentOn, from.toISOString()), lt(sentOn, to.toISOString())];
+    if (status && VALID_STATUSES.has(status)) conditions.push(eq(campaigns.status, status as CampaignStatus));
+    // Most recent first: the order of the report's campaign table.
+    return this.database.client
+      .select({ id: campaigns.id, name: campaigns.name, status: campaigns.status, completedAt: campaigns.completedAt, observationDays: campaigns.observationDays })
+      .from(campaigns)
+      .where(and(...conditions))
+      .orderBy(desc(sentOn));
+  }
+
+  private async resolveCampaignIds(organizationId: string, from: Date, to: Date, status?: string): Promise<string[]> {
+    return (await this.resolveCampaigns(organizationId, from, to, status)).map((r) => r.id);
+  }
+
+  /** The period's campaigns split into those with final results and those still being measured (measurement.ts). */
+  private async measuredCampaigns(organizationId: string, from: Date, to: Date, employeeIds: string[] | undefined, now: Date) {
+    const rows = await this.resolveCampaigns(organizationId, from, to);
+    const reached = new Set(await this.reaching(organizationId, rows.map((r) => r.id), employeeIds));
+    return splitByMeasurement(rows.filter((r) => reached.has(r.id)), now);
+  }
+
+  /** The campaigns among `campaignIds` that reached at least one of `employeeIds` (all of them without a people scope). */
+  private async reaching(organizationId: string, campaignIds: string[], employeeIds: string[] | undefined): Promise<string[]> {
+    if (!employeeIds || campaignIds.length === 0) return campaignIds;
+    if (employeeIds.length === 0) return [];
+    const rows = await this.database.client
+      .selectDistinct({ id: campaignRecipients.campaignId })
+      .from(campaignRecipients)
+      .innerJoin(campaigns, and(eq(campaigns.id, campaignRecipients.campaignId), eq(campaigns.organizationId, organizationId)))
+      .where(and(inArray(campaignRecipients.campaignId, campaignIds), inArray(campaignRecipients.employeeId, employeeIds)));
+    const reached = new Set(rows.map((r) => r.id));
+    return campaignIds.filter((id) => reached.has(id));
+  }
+
+  private async assertOwnedCampaignIds(organizationId: string, campaignIds: string[]): Promise<string[]> {
+    if (campaignIds.length === 0) return [];
+    const rows = await this.database.client
+      .select({ id: campaigns.id })
+      .from(campaigns)
+      .where(and(inArray(campaigns.id, campaignIds), eq(campaigns.organizationId, organizationId)))
+      .orderBy(desc(campaigns.createdAt));
+    return rows.map((r) => r.id);
+  }
+
+  /** Trainings assigned through the report's campaigns (a click on a campaign with a follow-up training), as recorded —
+   * limited to the report's people. Read-only. */
+  private async followUpOf(organizationId: string, campaignIds: string[], employeeIds: string[] | undefined): Promise<ReportFollowUp[]> {
+    if (campaignIds.length === 0 || (employeeIds && employeeIds.length === 0)) return [];
+    const rows = await this.database.client
+      .select({
+        title: trainingModules.title,
+        assigned: sql<number>`count(*)::int`,
+        completed: sql<number>`(count(*) filter (where ${trainingAssignments.status} = 'COMPLETED'))::int`,
+      })
+      .from(trainingAssignments)
+      .innerJoin(trainingModules, eq(trainingModules.id, trainingAssignments.trainingId))
+      .where(and(eq(trainingAssignments.organizationId, organizationId), inArray(trainingAssignments.campaignId, campaignIds), employeeIds ? inArray(trainingAssignments.employeeId, employeeIds) : undefined))
+      .groupBy(trainingModules.title)
+      .orderBy(desc(sql`count(*)`));
+    return rows.map((r) => ({ title: r.title, assigned: Number(r.assigned), completed: Number(r.completed) }));
+  }
+
+  /** `scope` says what the figures cover, so a sentence never calls a group's rate "global": "global", "du groupe « Finance »"
+   * or "des campagnes sélectionnées". */
+  private buildInsights(
+    kpis: Awaited<ReturnType<CampaignAnalyticsService['getAggregateFunnelAndKpis']>>['kpis'],
+    previousKpis: Awaited<ReturnType<CampaignAnalyticsService['getAggregateFunnelAndKpis']>>['kpis'] | null,
+    population: Awaited<ReturnType<CampaignAnalyticsService['getPopulationBreakdown']>>,
+    scope = 'global',
+  ): string[] {
+    const insights: string[] = [];
+    if (kpis.sent === 0) return insights;
+
+    if (kpis.clickRate > THRESHOLDS.HIGH_CLICK_RATE) {
+      insights.push(`Le taux de clic ${scope} (${Math.round(kpis.clickRate * 100)}%) dépasse le seuil de vigilance de ${Math.round(THRESHOLDS.HIGH_CLICK_RATE * 100)}%.`);
+    }
+    if (kpis.submissionRate > THRESHOLDS.HIGH_SUBMISSION_RATE) {
+      insights.push(`Le taux de saisie d’identifiants ${scope} (${Math.round(kpis.submissionRate * 100)}%) dépasse le seuil de vigilance de ${Math.round(THRESHOLDS.HIGH_SUBMISSION_RATE * 100)}%.`);
+    }
+    if (kpis.reportRate < THRESHOLDS.LOW_REPORT_RATE) {
+      insights.push(`Le taux de signalement ${scope} (${Math.round(kpis.reportRate * 100)}%) reste inférieur au seuil de ${Math.round(THRESHOLDS.LOW_REPORT_RATE * 100)}%.`);
+    }
+    if (previousKpis && previousKpis.sent > 0) {
+      const delta = kpis.awarenessScore - previousKpis.awarenessScore;
+      if (Math.abs(delta) >= THRESHOLDS.SCORE_CHANGE) {
+        insights.push(delta > 0
+          ? `Le score de sensibilisation progresse de ${delta} points par rapport à la période précédente.`
+          : `Le score de sensibilisation recule de ${Math.abs(delta)} points par rapport à la période précédente.`);
+      }
+    }
+    const worseGroups = population.filter((g) => g.clickRate - kpis.clickRate >= THRESHOLDS.GROUP_DEVIATION);
+    for (const g of worseGroups) {
+      insights.push(`Le groupe « ${g.name} » présente un taux de clic (${Math.round(g.clickRate * 100)}%) nettement supérieur à la moyenne ${scope} (${Math.round(kpis.clickRate * 100)}%).`);
+    }
+    return insights;
+  }
+
+  private buildRecommendations(insights: string[], kpis: { sent: number; clickRate: number; submissionRate: number; reportRate: number }): string[] {
+    if (kpis.sent === 0) return [];
+    const recommendations: string[] = [];
+    if (kpis.clickRate > THRESHOLDS.HIGH_CLICK_RATE || kpis.submissionRate > THRESHOLDS.HIGH_SUBMISSION_RATE) {
+      recommendations.push("Organiser une nouvelle simulation ciblée sur les scénarios ayant généré le plus de clics, avec un rappel des indices de phishing à surveiller.");
+    }
+    if (kpis.reportRate < THRESHOLDS.LOW_REPORT_RATE) {
+      recommendations.push("Rappeler à l'ensemble des collaborateurs la procédure de signalement d'un e-mail suspect et sa localisation dans l'outil de messagerie.");
+    }
+    if (insights.some((i) => i.includes('nettement supérieur'))) {
+      recommendations.push('Cibler en priorité les groupes identifiés ci-dessus pour la prochaine campagne de sensibilisation.');
+    }
+    recommendations.push('Suivre l’évolution du taux de clic, du taux de saisie d’identifiants et du taux de signalement lors de la prochaine campagne pour mesurer la progression.');
+    return recommendations;
+  }
+
+  /** `canSeeIndividuals` (reports.individual.view): without it, a group filter covering fewer people than the organisation's
+   * threshold yields no figures — a "group" of 2 would otherwise show those 2 people's own results. Off by default. */
+  /** Without a campaign or status filter (the dashboard, the Reports page as it opens), figures cover the campaigns whose
+   * results are final only (measurement.ts): a campaign sent yesterday does not lift the score with its "ignored" recipients.
+   * A filter is an explicit question about those campaigns: it gets them all, as they stand. */
+  async getOverview(organizationId: string, filters: ReportFilters, audience: ReportAudience = ORGANIZATION_AUDIENCE, now = new Date()): Promise<ReportOverview> {
+    const { from, to, comparisonFrom, comparisonTo } = this.resolvePeriod(filters.period, now);
+    const measurement = (filters.campaignIds?.length ?? 0) === 0 && !filters.status ? 'final' : 'all';
+    return this.buildOverview(organizationId, { from, to, comparisonFrom, comparisonTo, preset: filters.period ?? '30d' }, filters, audience, measurement, now);
+  }
+
+  /** The archive's counterpart to getOverview: an explicit CALENDAR month/quarter (see report-period.ts) instead of a
+   * rolling window from "now" — so a report generated today for last month keeps the exact same boundaries whenever it is
+   * regenerated or re-read. Same aggregation, same comparison-to-previous-period logic, just a different way to land on
+   * `{from, to, comparisonFrom, comparisonTo}`. Never persisted itself — ReportSnapshotsService freezes the RESULT. */
+  async getOverviewForRange(organizationId: string, periodType: ReportPeriodType, from: Date, to: Date, filters: Omit<ReportFilters, 'period'> = {}): Promise<ReportOverview> {
+    const timeZone = safeTimeZone((await this.organizationsService.getCurrent(organizationId)).timezone);
+    const { from: comparisonFrom, to: comparisonTo } = previousRange(periodType, from, timeZone);
+    return this.buildOverview(organizationId, { from, to, comparisonFrom, comparisonTo, preset: periodType }, filters);
+  }
+
+  private async buildOverview(organizationId: string, range: { from: Date; to: Date; comparisonFrom: Date; comparisonTo: Date; preset: ReportPeriod | ReportPeriodType }, filters: Omit<ReportFilters, 'period'>, audience: ReportAudience = ORGANIZATION_AUDIENCE, measurement: 'final' | 'all' = 'all', now = new Date()): Promise<ReportOverview> {
+    const { from, to, comparisonFrom, comparisonTo, preset } = range;
+
+    // One scope for EVERY block — KPIs, funnel, behaviours, curves, campaigns, groups, insights, and so the PDF: the campaigns
+    // retained by the period/status/campaign filters, and the people of the group filter and/or of the reader's own groups
+    // (a membership limited to some groups never sees anyone else's figures). A block computed on a different population
+    // than the KPIs above it would contradict them.
+    let employeeIds: string[] | undefined;
+    let groupName: string | null = null;
+    if (filters.groupId) {
+      employeeIds = await this.employeesService.listMemberIdsOfGroup(organizationId, filters.groupId);
+      const [group] = await this.database.client.select({ name: groups.name }).from(groups).where(and(eq(groups.id, filters.groupId), eq(groups.organizationId, organizationId)));
+      groupName = group?.name ?? null;
+    }
+    if (audience.scope) {
+      const allowed = new Set(audience.scope.employeeIds);
+      employeeIds = employeeIds ? employeeIds.filter((id) => allowed.has(id)) : [...allowed];
+    }
+
+    // With people in scope, a campaign belongs to the report only if it reached at least one of them — otherwise "Campagnes"
+    // would count (and the campaign table could name) campaigns that are none of this report's business.
+    // A hand-picked set of campaigns has no "previous" equivalent (see comparison.ts): no previous figures are even computed.
+    const explicitCampaignSelection = Boolean(filters.campaignIds && filters.campaignIds.length > 0);
+    let campaignIds: string[];
+    let previousCampaignIds: string[];
+    let pending: PendingCampaign[] = [];
+    if (measurement === 'final') {
+      const [current, before] = await Promise.all([
+        this.measuredCampaigns(organizationId, from, to, employeeIds, now),
+        this.measuredCampaigns(organizationId, comparisonFrom, comparisonTo, employeeIds, now),
+      ]);
+      campaignIds = current.measured;
+      pending = current.pending;
+      previousCampaignIds = before.measured;
+    } else {
+      campaignIds = await this.reaching(organizationId, explicitCampaignSelection
+        ? await this.assertOwnedCampaignIds(organizationId, filters.campaignIds!)
+        : await this.resolveCampaignIds(organizationId, from, to, filters.status), employeeIds);
+      previousCampaignIds = explicitCampaignSelection ? [] : await this.reaching(organizationId, await this.resolveCampaignIds(organizationId, comparisonFrom, comparisonTo, filters.status), employeeIds);
+    }
+
+    const minGroupSize = await this.privacy.minGroupSize(organizationId);
+    const organization = await this.organizationsService.getCurrent(organizationId);
+    const timeZone = safeTimeZone(organization.timezone);
+
+    // One aggregation of the period's recipients feeds KPIs, funnel, behaviours, groups, campaigns, score trend and the
+    // send-day curve; only the previous period (other campaigns) needs its own.
+    const [blocks, previous] = await Promise.all([
+      this.analytics.overviewBlocks(organizationId, campaignIds, employeeIds, minGroupSize, timeZone),
+      this.analytics.getAggregateFunnelAndKpis(organizationId, previousCampaignIds, employeeIds),
+    ]);
+    const { aggregate: current, scoreTrend, behaviorBreakdown, population, campaigns: comparison, trend } = blocks;
+    // A group filter — or a membership limited to groups — on fewer people than the threshold shows their individual results
+    // under a "group" label: blanked for anyone who may not see individual data. (Those who may, see the people anyway.)
+    const suppressedGroup = isBelowThreshold({ narrowed: Boolean(filters.groupId) || Boolean(audience.scope), canSeeIndividuals: audience.canSeeIndividuals, people: current.participantCount, minGroupSize });
+
+    const scopeLabel = groupName ? `du groupe « ${groupName} »` : audience.scope ? 'de votre périmètre' : filters.campaignIds?.length ? 'des campagnes sélectionnées' : 'global';
+    const periodComparison = decideComparison({ explicitCampaignSelection, previousSent: previous.kpis.sent });
+    const insights = this.buildInsights(current.kpis, periodComparison.available ? previous.kpis : null, population, scopeLabel);
+    const recommendations = this.buildRecommendations(insights, current.kpis);
+
+    const overview: ReportOverview = {
+      scope: 'organization' as const,
+      campaignName: null as string | null,
+      organization: { name: organization.name },
+      timeZone,
+      period: {
+        from: from.toISOString(),
+        to: to.toISOString(),
+        comparisonFrom: comparisonFrom.toISOString(),
+        comparisonTo: comparisonTo.toISOString(),
+        preset,
+      },
+      filters: { campaignIds: filters.campaignIds ?? [], groupId: filters.groupId ?? null, status: filters.status ?? null },
+      comparison: periodComparison,
+      privacy: { minGroupSize, suppressedGroup },
+      restrictedToGroups: audience.scope?.groupNames ?? null,
+      measurement: { mode: measurement, observationDays: (await this.privacy.get(organizationId)).observationDays, pending },
+      hasData: current.kpis.sent > 0 && !suppressedGroup,
+      kpis: {
+        campaignCount: kpi(campaignIds.length, previousCampaignIds.length, periodComparison),
+        participantCount: kpi(current.participantCount, previous.participantCount, periodComparison),
+        sent: kpi(current.kpis.sent, previous.kpis.sent, periodComparison),
+        openRate: kpi(current.kpis.openRate, previous.kpis.openRate, periodComparison),
+        clickRate: kpi(current.kpis.clickRate, previous.kpis.clickRate, periodComparison),
+        submissionRate: kpi(current.kpis.submissionRate, previous.kpis.submissionRate, periodComparison),
+        reportRate: kpi(current.kpis.reportRate, previous.kpis.reportRate, periodComparison),
+        awarenessScore: kpi(current.kpis.awarenessScore, previous.kpis.awarenessScore, periodComparison),
+      },
+      scoreExplanation: current.kpis.scoreExplanation,
+      funnel: current.funnel,
+      trend,
+      scoreTrend,
+      behaviorBreakdown,
+      population,
+      campaigns: comparison,
+      narrative: [] as string[],
+      insights,
+      recommendations,
+      groupName,
+      counts: countsOf(current.kpis),
+      followUp: suppressedGroup ? null : await this.followUpOf(organizationId, campaignIds, employeeIds),
+    };
+    if (!suppressedGroup) return overview;
+    // Not a single figure leaves the server for a group under the threshold — not only hidden by the page.
+    const none = { available: false, reason: null } as Comparison;
+    const zero = kpi(0, 0, none);
+    return {
+      ...overview,
+      comparison: none,
+      kpis: { campaignCount: zero, participantCount: zero, sent: zero, openRate: zero, clickRate: zero, submissionRate: zero, reportRate: zero, awarenessScore: zero },
+      funnel: [], trend: [], scoreTrend: [], behaviorBreakdown: {}, population: [], campaigns: [], insights: [], recommendations: [], counts: null,
+    };
+  }
+
+  /** The single-campaign counterpart to getOverview — reuses CampaignAnalyticsService.getReport
+   * (same funnel/KPI/narrative/insight logic already used by the campaign's own report page) and
+   * reshapes it into the exact same ReportOverview contract, so ReportPdfService never needs a
+   * second rendering path for "one campaign" vs "many campaigns". No period/comparison-period
+   * concept applies to a single campaign — the KPI cards simply show no delta, and the
+   * time-evolution/campaign-comparison sections are skipped entirely by the PDF renderer. */
+  /** One campaign's report page (GET /campaigns/:id/report) for this reader: limited to their groups' people when their
+   * membership is, and blanked when those people are fewer than the confidentiality threshold (unless they may see
+   * individual results). */
+  async getCampaignReport(organizationId: string, campaignId: string, audience: ReportAudience = ORGANIZATION_AUDIENCE) {
+    const minGroupSize = await this.privacy.minGroupSize(organizationId);
+    const hideBelow = audience.scope && !audience.canSeeIndividuals ? minGroupSize : undefined;
+    const report = await this.analytics.getReport(organizationId, campaignId, { employeeIds: audience.scope?.employeeIds, hideBelow });
+    return { ...report, restrictedToGroups: audience.scope?.groupNames ?? null };
+  }
+
+  async getCampaignOverview(organizationId: string, campaignId: string, audience: ReportAudience = ORGANIZATION_AUDIENCE): Promise<ReportOverview> {
+    const minGroupSize = await this.privacy.minGroupSize(organizationId);
+    const employeeIds = audience.scope?.employeeIds;
+    const [organization, report, population, row] = await Promise.all([
+      this.organizationsService.getCurrent(organizationId),
+      this.getCampaignReport(organizationId, campaignId, audience),
+      this.analytics.getPopulationBreakdown(organizationId, [campaignId], employeeIds, minGroupSize),
+      this.analytics.assertOwned(organizationId, campaignId),
+    ]);
+    const suppressed = report.privacy.suppressed;
+    const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString() : null);
+
+    // One campaign has no previous period: its KPIs carry no evolution at all (null, not a 0 that reads as "stable").
+    const single: Comparison = { available: false, reason: 'SINGLE_CAMPAIGN' };
+    const noDelta = (value: number) => kpi(value, value, single);
+    const referenceDate = new Date(report.campaign.completedAt ?? report.campaign.startedAt ?? new Date()).toISOString();
+
+    return {
+      scope: 'campaign' as const,
+      campaignName: report.campaign.name,
+      organization: { name: organization.name },
+      timeZone: safeTimeZone(organization.timezone),
+      period: { from: referenceDate, to: referenceDate, comparisonFrom: referenceDate, comparisonTo: referenceDate, preset: '30d' },
+      filters: { campaignIds: [campaignId], groupId: null, status: report.campaign.status },
+      comparison: single,
+      privacy: { minGroupSize, suppressedGroup: suppressed },
+      restrictedToGroups: report.restrictedToGroups,
+      hasData: report.kpis.sent > 0 && !suppressed,
+      kpis: {
+        campaignCount: noDelta(1),
+        participantCount: noDelta(report.kpis.targeted),
+        sent: noDelta(report.kpis.sent),
+        openRate: noDelta(report.kpis.openRate),
+        clickRate: noDelta(report.kpis.clickRate),
+        submissionRate: noDelta(report.kpis.submissionRate),
+        reportRate: noDelta(report.kpis.reportRate),
+        awarenessScore: noDelta(report.kpis.awarenessScore),
+      },
+      scoreExplanation: report.kpis.scoreExplanation,
+      funnel: report.funnel,
+      trend: [],
+      scoreTrend: [],
+      behaviorBreakdown: report.behaviorBreakdown,
+      population: suppressed ? [] : population,
+      campaigns: [],
+      narrative: report.narrative,
+      insights: report.insights,
+      recommendations: suppressed ? [] : this.buildRecommendations(report.insights, report.kpis),
+      counts: suppressed ? null : countsOf(report.kpis),
+      campaign: {
+        id: row.id, status: row.status, objective: row.objective ?? null, scheduledAt: iso(row.scheduledAt), startedAt: iso(row.startedAt), completedAt: iso(row.completedAt),
+        scenario: report.campaign.scenario, hasLandingPage: Boolean(row.landingPageTemplateId), measuredAt: iso(measuredAt(row)), observationDays: observationDaysOf(row),
+      },
+      followUp: suppressed ? null : await this.followUpOf(organizationId, [campaignId], employeeIds),
+    };
+  }
+}

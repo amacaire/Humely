@@ -30,6 +30,8 @@ export class HttpExceptionFilter implements ExceptionFilter {
         statusCode: status,
         code: parsed.code ?? this.defaultCodeForStatus(status),
         message: Array.isArray(parsed.message) ? parsed.message.join(', ') : (parsed.message ?? 'Erreur'),
+        // Validation errors per field (common/validation-errors.ts), when the request body was rejected by the DTO.
+        ...(parsed.fields && typeof parsed.fields === 'object' ? { fields: parsed.fields } : {}),
         requestId,
       });
       return;

@@ -1,0 +1,1 @@
+ALTER TABLE "campaign_recipients" ADD COLUMN "password_strength_level" varchar(12);

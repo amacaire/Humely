@@ -34,6 +34,38 @@ export class CacheService implements OnModuleDestroy {
     }
   }
 
+  async del(key: string) {
+    if (!this.client) return;
+    try {
+      await this.client.del(key);
+    } catch {
+      // Best-effort.
+    }
+  }
+
+  /** Deletes every key starting with `prefix` (SCAN in batches — never KEYS). Callers must always
+   * pass a tenant-scoped prefix (e.g. `risk:organization:{orgId}:`). */
+  async delByPrefix(prefix: string) {
+    if (!this.client) return;
+    try {
+      let cursor = '0';
+      do {
+        const [next, keys] = await this.client.scan(cursor, 'MATCH', `${prefix}*`, 'COUNT', 200);
+        cursor = next;
+        if (keys.length > 0) await this.client.del(...keys);
+      } while (cursor !== '0');
+    } catch {
+      // Best-effort, like every other cache operation.
+    }
+  }
+
+  /** Called when an organisation's campaigns change state (launched, sent, deleted) or its onboarding completes — not on each
+   * tracked open or click: those flushed the cache at the very moment of peak load, while the dashboard counts only campaigns
+   * whose results are final (reports/measurement.ts), which a fresh click never changes. The 60 s lifetime bounds the rest. */
+  async invalidateDashboard(organizationId: string) {
+    await Promise.all((['7d', '30d', '90d'] as const).map((period) => this.del(`dashboard:${organizationId}:${period}`)));
+  }
+
   async onModuleDestroy() {
     await this.client?.quit().catch(() => undefined);
   }

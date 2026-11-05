@@ -39,3 +39,18 @@ npm --prefix api run db:studio     # (si configuré) explorateur visuel Drizzle
 
 - Pas de table `organization_members` séparée : un utilisateur appartient à une seule organisation via `users.organization_id`. Suffisant pour la cible TPE/PME et évite la complexité d'une adhésion multi-organisations non demandée par le cahier des charges.
 - Pas de table `dashboard_daily_metrics` pré-agrégée : les métriques sont calculées à la volée depuis `campaign_events` (mis en cache Redis 60s), ce qui reste largement suffisant au volume d'une TPE/PME et évite un pipeline d'agrégation à maintenir.
+
+
+## Human Risk Management (migration 0015)
+
+`risk_snapshots`, `risk_aggregate_snapshots`, `risk_recommendations`, `risk_interventions`, `risk_intervention_outcomes`, `risk_calculation_runs` — voir
+[docs/security/human-risk-model.md](security/human-risk-model.md) §12. Toutes les tables portent `organization_id` (cascade). Snapshots et agrégats sont
+idempotents (upsert sur `(org, [employé|groupe], jour, version)`), versionnés (`calculation_version`) et dérivés : `campaign_events` reste la source de vérité immuable.
+Index ajoutés sur les tables existantes : `campaign_recipients(employee_id)`, `training_assignments(organization_id, employee_id)`.
+
+
+## Apprentissage post-simulation (migration 0016)
+
+`learning_sessions` (unique par `recipient_id`, `completed_at` posé une seule fois), `learning_events` (append‑only, `unique(recipient_id, dedupe_key)`, `metadata` en liste blanche),
+`organizations.learning_settings jsonb`. Cascade depuis organisation/campagne/destinataire/employé. Volontairement séparé de `campaign_events`. Voir
+[product/post-phishing-teachable-moment.md](product/post-phishing-teachable-moment.md).

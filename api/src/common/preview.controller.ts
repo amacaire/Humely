@@ -1,31 +1,91 @@
-import { Body, Controller, Post, UseGuards } from '@nestjs/common';
-import { IsIn, IsOptional, IsString } from 'class-validator';
+import { BadRequestException, Body, Controller, Post, UseGuards } from '@nestjs/common';
+import { IsIn, IsObject, IsOptional, IsString, ValidateIf } from 'class-validator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { sanitizeTemplateHtml, escapeHtml } from './html-sanitizer';
+import { sanitizeTemplateHtmlAllowingStyle, escapeHtml } from './html-sanitizer';
+import { compileEmailHtml } from './template-compiler/email-compiler';
+import { validateBlockDocument } from './template-compiler/block-schema';
+import { renderBlocksToEmailHtml, renderBlocksToLandingHtml } from './template-compiler/blocks-renderer';
 import { renderTemplate, SAMPLE_TEMPLATE_VARIABLES } from './template-renderer';
+import { wrapLandingDocument } from '../library/landing-css';
 
 class PreviewDto {
+  // Not required for a VISUAL preview (blocks have no PLAINTEXT/HTML distinction — always HTML).
+  @ValidateIf((o) => o.editorMode !== 'VISUAL')
   @IsIn(['PLAINTEXT', 'HTML'])
-  contentType!: 'PLAINTEXT' | 'HTML';
+  contentType?: 'PLAINTEXT' | 'HTML';
 
+  @ValidateIf((o) => o.editorMode !== 'VISUAL')
   @IsString()
-  body!: string;
+  body?: string;
+
+  @IsOptional()
+  @IsIn(['HTML', 'VISUAL'])
+  editorMode?: 'HTML' | 'VISUAL';
+
+  // Deep-validated by validateBlockDocument — see the identical note on CreatePageTemplateDto.
+  @ValidateIf((o) => o.editorMode === 'VISUAL')
+  @IsObject()
+  blocks?: Record<string, unknown>;
 
   @IsOptional()
   @IsString()
   subject?: string;
+
+  // EMAIL is compiled through the exact same CSS-inlining pipeline used at send time
+  // (common/template-compiler/) — otherwise a draft's preview could show a <style> block
+  // rendering fine in the browser iframe while the real send (inlined, e-mail-client-safe)
+  // looks different. LANDING_PAGE renders in a real browser (the served page itself), so its
+  // <style> block is kept as-is, never inlined.
+  @IsIn(['EMAIL', 'LANDING_PAGE'])
+  templateKind!: 'EMAIL' | 'LANDING_PAGE';
 }
 
 /** Renders unsaved draft template content for the "Prévisualiser" button in the builder UIs — the
- * content never touches the database here, only sanitization + sample-variable substitution. */
+ * content never touches the database here, only sanitization + compilation + sample-variable
+ * substitution, through the same functions used for a stored template and for a real send. */
 @Controller('api/v1/templates/preview')
 @UseGuards(JwtAuthGuard)
 export class PreviewController {
   @Post()
   preview(@Body() body: PreviewDto) {
-    const safeBody = body.contentType === 'HTML' ? sanitizeTemplateHtml(body.body) : escapeHtml(body.body).replace(/\n/g, '<br/>');
+    if (body.editorMode === 'VISUAL') {
+      let html: string;
+      try {
+        const doc = validateBlockDocument(body.blocks);
+        const raw = body.templateKind === 'EMAIL' ? compileEmailHtml(renderBlocksToEmailHtml(doc)) : renderBlocksToLandingHtml(doc);
+        html = sanitizeTemplateHtmlAllowingStyle(raw);
+      } catch (error) {
+        throw new BadRequestException((error as Error).message);
+      }
+      return {
+        html: renderTemplate(html, SAMPLE_TEMPLATE_VARIABLES),
+        subject: body.subject ? renderTemplate(escapeHtml(body.subject), SAMPLE_TEMPLATE_VARIABLES) : undefined,
+        sampleVariables: SAMPLE_TEMPLATE_VARIABLES,
+      };
+    }
+
+    if (body.contentType !== 'HTML') {
+      const rendered = renderTemplate(escapeHtml(body.body ?? '').replace(/\n/g, '<br/>'), SAMPLE_TEMPLATE_VARIABLES);
+      return {
+        html: rendered,
+        subject: body.subject ? renderTemplate(escapeHtml(body.subject), SAMPLE_TEMPLATE_VARIABLES) : undefined,
+        sampleVariables: SAMPLE_TEMPLATE_VARIABLES,
+      };
+    }
+
+    let styleAware: string;
+    try {
+      styleAware = sanitizeTemplateHtmlAllowingStyle(body.body ?? '');
+    } catch (error) {
+      throw new BadRequestException((error as Error).message);
+    }
+    const compiled = body.templateKind === 'EMAIL' ? compileEmailHtml(styleAware) : styleAware;
+    const rendered = renderTemplate(compiled, SAMPLE_TEMPLATE_VARIABLES);
     return {
-      html: renderTemplate(safeBody, SAMPLE_TEMPLATE_VARIABLES),
+      // Humely library pages (`.hx-page`) are styled by a trusted stylesheet that the sanitizer cannot keep in the stored
+      // body: add it here exactly as the real page does, so the preview and the thumbnails look like the served page.
+      // Every other template is returned untouched.
+      html: rendered.includes('hx-page') ? wrapLandingDocument({ title: 'Aperçu', body: rendered }) : rendered,
       subject: body.subject ? renderTemplate(escapeHtml(body.subject), SAMPLE_TEMPLATE_VARIABLES) : undefined,
       sampleVariables: SAMPLE_TEMPLATE_VARIABLES,
     };

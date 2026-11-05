@@ -1,0 +1,86 @@
+"use client";
+
+import { X } from 'lucide-react';
+import { useEffect, useId, useRef } from 'react';
+
+export function Modal({
+  open,
+  onClose,
+  title,
+  description,
+  children,
+  footer,
+  width = 'md',
+  layer = 'base',
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  description?: string;
+  children: React.ReactNode;
+  footer?: React.ReactNode;
+  width?: 'sm' | 'md' | 'lg' | 'xl';
+  /** 'top': above a full-screen dialog (z-100, e.g. the campaign wizard) — a confirmation asked from inside it. */
+  layer?: 'base' | 'top';
+}) {
+  const titleId = useId();
+  const descriptionId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+  // Read through a ref so a parent re-rendering with a new onClose does not re-run the focus effect below.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
+
+  // A real modal dialog: focus moves into it (the field marked data-autofocus, else its first field, or the dialog itself so its title is read), Tab stays inside,
+  // Escape closes it, and focus returns to what opened it.
+  useEffect(() => {
+    if (!open) return;
+    const opener = document.activeElement as HTMLElement | null;
+    const panel = panelRef.current;
+    const focusables = () => Array.from(panel?.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])') ?? []);
+    // `data-autofocus` names the field to start in when it is not the first one (e.g. a message under a choice of type).
+    (panel?.querySelector<HTMLElement>('[data-autofocus]') ?? panel?.querySelector<HTMLElement>('input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled])') ?? panel)?.focus();
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') { onCloseRef.current(); return; }
+      if (event.key !== 'Tab') return;
+      const items = focusables();
+      if (items.length === 0) { event.preventDefault(); return; }
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === panel)) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      if (opener && document.contains(opener)) opener.focus();
+    };
+  }, [open]);
+
+  if (!open) return null;
+
+  const widthClass = width === 'sm' ? 'max-w-sm' : width === 'xl' ? 'max-w-2xl' : width === 'lg' ? 'max-w-xl' : 'max-w-md';
+
+  return (
+    <div className={`fixed inset-0 ${layer === 'top' ? 'z-[110]' : 'z-[90]'} flex items-center justify-center p-4`}>
+      <button
+        aria-label="Fermer"
+        tabIndex={-1}
+        onClick={onClose}
+        className="absolute inset-0 bg-slate-950/40 backdrop-blur-[1px] dark:bg-black/60"
+      />
+      <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined} tabIndex={-1} className={`relative w-full ${widthClass} outline-none rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-900/10 dark:border-slate-700 dark:bg-slate-900 dark:shadow-black/30`}>
+        <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-6 py-4 dark:border-slate-800">
+          <div>
+            <h3 id={titleId} className="text-sm font-bold text-slate-900 dark:text-slate-100">{title}</h3>
+            {description && <p id={descriptionId} className="mt-1 text-xs text-slate-500 dark:text-slate-400">{description}</p>}
+          </div>
+          <button type="button" onClick={onClose} aria-label="Fermer" className="rounded-lg p-1 outline-none focus-visible:ring-2 focus-visible:ring-violet-400 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-300">
+            <X size={16} />
+          </button>
+        </div>
+        <div className="max-h-[70vh] overflow-y-auto px-6 py-5">{children}</div>
+        {footer && <div className="flex items-center justify-end gap-2 border-t border-slate-100 px-6 py-4 dark:border-slate-800">{footer}</div>}
+      </div>
+    </div>
+  );
+}

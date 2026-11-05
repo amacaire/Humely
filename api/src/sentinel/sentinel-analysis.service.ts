@@ -1,0 +1,143 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { and, desc, eq, inArray, lt, notInArray, sql } from 'drizzle-orm';
+import { DatabaseService } from '../db/database.service';
+import { sentinelConnections, sentinelControlResults, sentinelCorrelations, sentinelFindingEvents, sentinelFindings, sentinelIdentities, sentinelMetricSnapshots, sentinelPrivileges, sentinelSettings } from '../db/schema';
+import { correlate } from './engine/correlation';
+import { evaluate } from './engine/evaluate';
+import { reconcile, type ExistingFinding } from './engine/lifecycle';
+import { computeMetrics } from './engine/metrics';
+import type { AdSignals, AnalysisInput, ConnectionState, Correlation, Coverage, EntraPosture, FindingDraft, Identity, IdentityKind, MfaStatus, Privilege, Severity, Source } from './engine/types';
+
+export const DEFAULT_SETTINGS = { inactivityDays: 90, staleAfterHours: 72, retentionDays: 365 };
+const BATCH = 500;
+
+function chunks<T>(items: T[], size = BATCH): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+/**
+ * Runs the pure engine on one organisation's data and stores what follows. Always whole-organisation, so a rule can look across sources, and under an advisory lock: two connections finishing together
+ * analyse one after the other. Nothing it reads or writes can leave the organisation it was given.
+ */
+@Injectable()
+export class SentinelAnalysisService {
+  private readonly logger = new Logger(SentinelAnalysisService.name);
+
+  constructor(private readonly database: DatabaseService) {}
+
+  private get db() {
+    return this.database.client;
+  }
+
+  async settings(organizationId: string) {
+    const [row] = await this.db.select().from(sentinelSettings).where(eq(sentinelSettings.organizationId, organizationId));
+    return row ?? { organizationId, ...DEFAULT_SETTINGS, updatedAt: null };
+  }
+
+  async analyse(organizationId: string, now = new Date()): Promise<void> {
+    const settings = await this.settings(organizationId);
+    await this.db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`sentinel:${organizationId}`}))`);
+
+      const connectionRows = await tx.select().from(sentinelConnections).where(eq(sentinelConnections.organizationId, organizationId));
+      const connections: ConnectionState[] = connectionRows.map((c) => ({ id: c.id, kind: c.kind as ConnectionState['kind'], label: c.label, status: c.status, coverage: c.coverage as Coverage, posture: c.posture as EntraPosture, domainName: c.domainName, lastSuccessAt: c.lastSuccessAt, baselineAt: c.baselineAt }));
+      const activeIds = new Set(connections.filter((c) => c.status === 'ACTIVE').map((c) => c.id));
+
+      const identityRows = await tx.select().from(sentinelIdentities).where(eq(sentinelIdentities.organizationId, organizationId));
+      const identities: Identity[] = identityRows.map((row) => ({
+        id: row.id, connectionId: row.connectionId, source: row.source as Source, sourceObjectId: row.sourceObjectId, kind: row.kind as IdentityKind,
+        displayName: row.displayName, principalName: row.principalName, accountName: row.accountName, enabled: row.enabled, sid: row.sid, immutableId: row.immutableId,
+        syncedFromOnPrem: row.syncedFromOnPrem, onPremDomain: row.onPremDomain, createdAtSource: row.createdAtSource, lastActivityAt: row.lastActivityAt, lastActivitySource: row.lastActivitySource, activityObservedAt: row.activityObservedAt,
+        mfaStatus: row.mfaStatus as MfaStatus, mfaCapable: row.mfaCapable, mfaMethods: (row.mfaMethods as string[] | null) ?? null, signals: row.signals as AdSignals, serviceAccount: row.serviceAccount as Identity['serviceAccount'], missingSince: row.missingSince,
+      }));
+      const privilegeRows = await tx.select().from(sentinelPrivileges).where(eq(sentinelPrivileges.organizationId, organizationId));
+      const privileges: Privilege[] = privilegeRows.map((p) => ({ connectionId: p.connectionId, identityId: p.identityId, privilegeType: p.privilegeType as Privilege['privilegeType'], privilegeKey: p.privilegeKey, name: p.name, tier: p.tier, assignment: p.assignment as Privilege['assignment'], via: p.via as string[], firstSeenAt: p.firstSeenAt }));
+
+      // Correlation first: the rules read its result. Decisions by an administrator are read back and survive.
+      const scopeIdentities = identities.filter((i) => activeIds.has(i.connectionId));
+      const decisionRows = await tx.select().from(sentinelCorrelations).where(and(eq(sentinelCorrelations.organizationId, organizationId), sql`${sentinelCorrelations.adminDecision} is not null`));
+      const collectedDomains = connections.filter((c) => c.status === 'ACTIVE' && c.kind === 'AD' && c.domainName && c.coverage.adUsers).map((c) => c.domainName as string);
+      const correlation = correlate(scopeIdentities.filter((i) => i.source === 'ENTRA'), scopeIdentities.filter((i) => i.source === 'AD'), collectedDomains, decisionRows.map((d) => ({ cloudIdentityId: d.cloudIdentityId, localIdentityId: d.localIdentityId, adminDecision: d.adminDecision as 'CONFIRMED' | 'REJECTED' })));
+      await this.storeCorrelations(tx, organizationId, correlation.pairs, now);
+
+      const input: AnalysisInput & { uncorrelatedCloud: string[] } = { now, thresholds: { inactivityDays: settings.inactivityDays, staleAfterHours: settings.staleAfterHours }, connections, identities, privileges, correlations: correlation.pairs, uncorrelatedCloud: correlation.uncorrelatedCloud };
+      const { controls, findings } = evaluate(input);
+
+      const existingRows = await tx.select().from(sentinelFindings).where(eq(sentinelFindings.organizationId, organizationId));
+      const existing: ExistingFinding[] = existingRows.map((f) => ({ id: f.id, fingerprint: f.fingerprint, ruleId: f.ruleId, connectionId: f.connectionId, identityId: f.identityId, state: f.state as ExistingFinding['state'], severity: f.severity, reopenCount: f.reopenCount }));
+      const result = reconcile(existing, controls, findings);
+
+      for (const batch of chunks(result.inserts)) {
+        const inserted = await tx.insert(sentinelFindings).values(batch.map((draft) => this.findingValues(organizationId, draft, now))).returning({ id: sentinelFindings.id });
+        await tx.insert(sentinelFindingEvents).values(inserted.map((row) => ({ organizationId, findingId: row.id, event: 'DETECTED', at: now })));
+      }
+      for (const { existing: finding, draft, state, event } of result.observed) {
+        await tx.update(sentinelFindings).set({
+          state, severity: draft.severity, ruleVersion: draft.ruleVersion, evidence: draft.evidence, subjectScope: draft.subjectScope, subjectLabel: draft.subjectLabel.slice(0, 320), duplicateOfFingerprint: draft.duplicateOfFingerprint, collectedAt: draft.collectedAt, lastObservedAt: now, resolvedAt: null,
+          reopenCount: event === 'REOPENED' ? finding.reopenCount + 1 : finding.reopenCount, updatedAt: now,
+        }).where(and(eq(sentinelFindings.organizationId, organizationId), eq(sentinelFindings.id, finding.id)));
+        if (event) await tx.insert(sentinelFindingEvents).values({ organizationId, findingId: finding.id, event, at: now });
+      }
+      for (const { existing: finding, state, event } of result.changed) {
+        await tx.update(sentinelFindings).set({ state, resolvedAt: state === 'RESOLVED' ? now : null, updatedAt: now }).where(and(eq(sentinelFindings.organizationId, organizationId), eq(sentinelFindings.id, finding.id)));
+        await tx.insert(sentinelFindingEvents).values({ organizationId, findingId: finding.id, event, at: now });
+      }
+
+      await tx.delete(sentinelControlResults).where(eq(sentinelControlResults.organizationId, organizationId));
+      for (const batch of chunks(controls)) {
+        await tx.insert(sentinelControlResults).values(batch.map((c) => ({ organizationId, ruleId: c.ruleId, ruleVersion: c.ruleVersion, scopeKey: c.scopeKey, status: c.status, affected: c.affected, undetermined: c.undetermined, detail: c.detail, evaluatedAt: now })));
+      }
+
+      const live = await tx.select({ severity: sentinelFindings.severity, identityId: sentinelFindings.identityId, ruleId: sentinelFindings.ruleId, duplicateOfFingerprint: sentinelFindings.duplicateOfFingerprint, state: sentinelFindings.state }).from(sentinelFindings).where(and(eq(sentinelFindings.organizationId, organizationId), inArray(sentinelFindings.state, ['OPEN', 'NOT_VERIFIABLE'])));
+      const metrics = computeMetrics(input, controls, live.map((f) => ({ ...f, severity: f.severity as Severity })));
+      await tx.insert(sentinelMetricSnapshots).values({ organizationId, metrics, takenAt: now });
+    });
+  }
+
+  private findingValues(organizationId: string, draft: FindingDraft, now: Date) {
+    return {
+      organizationId, fingerprint: draft.fingerprint, ruleId: draft.ruleId, ruleVersion: draft.ruleVersion, connectionId: draft.connectionId, identityId: draft.identityId,
+      subjectScope: draft.subjectScope, subjectLabel: draft.subjectLabel.slice(0, 320), severity: draft.severity, state: 'OPEN', evidence: draft.evidence, duplicateOfFingerprint: draft.duplicateOfFingerprint,
+      collectedAt: draft.collectedAt, firstDetectedAt: now, lastObservedAt: now,
+    };
+  }
+
+  private async storeCorrelations(tx: Parameters<Parameters<DatabaseService['client']['transaction']>[0]>[0], organizationId: string, pairs: Correlation[], now: Date) {
+    const stored = await tx.select({ id: sentinelCorrelations.id, cloudIdentityId: sentinelCorrelations.cloudIdentityId, localIdentityId: sentinelCorrelations.localIdentityId, adminDecision: sentinelCorrelations.adminDecision }).from(sentinelCorrelations).where(eq(sentinelCorrelations.organizationId, organizationId));
+    const key = (cloud: string, local: string) => `${cloud}|${local}`;
+    const wanted = new Set(pairs.map((p) => key(p.cloudIdentityId, p.localIdentityId)));
+    const gone = stored.filter((row) => !row.adminDecision && !wanted.has(key(row.cloudIdentityId, row.localIdentityId))).map((row) => row.id);
+    for (const batch of chunks(gone)) await tx.delete(sentinelCorrelations).where(and(eq(sentinelCorrelations.organizationId, organizationId), inArray(sentinelCorrelations.id, batch)));
+    for (const batch of chunks(pairs)) {
+      await tx.insert(sentinelCorrelations).values(batch.map((p) => ({ organizationId, cloudIdentityId: p.cloudIdentityId, localIdentityId: p.localIdentityId, status: p.status, method: p.method, confidence: p.confidence, evidence: p.evidence, updatedAt: now })))
+        .onConflictDoUpdate({ target: [sentinelCorrelations.organizationId, sentinelCorrelations.cloudIdentityId, sentinelCorrelations.localIdentityId], set: { status: sql`excluded.status`, method: sql`excluded.method`, confidence: sql`excluded.confidence`, evidence: sql`excluded.evidence`, updatedAt: now } });
+    }
+  }
+
+  /** Applies the retention set by the organisation. Open findings and current data are never touched. */
+  async purgeExpired(organizationId: string, now = new Date()) {
+    const { retentionDays } = await this.settings(organizationId);
+    const cutoff = new Date(now.getTime() - retentionDays * 86_400_000);
+    const historyCutoff = new Date(now.getTime() - 2 * retentionDays * 86_400_000);
+    await this.db.delete(sentinelFindings).where(and(eq(sentinelFindings.organizationId, organizationId), eq(sentinelFindings.state, 'RESOLVED'), lt(sentinelFindings.resolvedAt, cutoff)));
+    await this.db.delete(sentinelIdentities).where(and(eq(sentinelIdentities.organizationId, organizationId), lt(sentinelIdentities.missingSince, cutoff)));
+    await this.db.delete(sentinelMetricSnapshots).where(and(eq(sentinelMetricSnapshots.organizationId, organizationId), lt(sentinelMetricSnapshots.takenAt, historyCutoff)));
+    this.logger.debug(`retention applied (org=${organizationId})`);
+  }
+
+  async latestMetrics(organizationId: string) {
+    const [row] = await this.db.select().from(sentinelMetricSnapshots).where(eq(sentinelMetricSnapshots.organizationId, organizationId)).orderBy(desc(sentinelMetricSnapshots.takenAt)).limit(1);
+    return row ?? null;
+  }
+
+  /** Thins the history: within a day only the last snapshot matters to a trend, so a busy day does not grow it. */
+  async thinSnapshots(organizationId: string, now = new Date()) {
+    const dayAgo = new Date(now.getTime() - 86_400_000);
+    const keep = await this.db.execute<{ id: string }>(sql`select distinct on (date_trunc('day', taken_at)) id from sentinel_metric_snapshots where organization_id = ${organizationId} and taken_at < ${dayAgo.toISOString()} order by date_trunc('day', taken_at), taken_at desc`);
+    const ids = [...keep].map((row) => row.id);
+    if (ids.length === 0) return;
+    await this.db.delete(sentinelMetricSnapshots).where(and(eq(sentinelMetricSnapshots.organizationId, organizationId), lt(sentinelMetricSnapshots.takenAt, dayAgo), notInArray(sentinelMetricSnapshots.id, ids)));
+  }
+}

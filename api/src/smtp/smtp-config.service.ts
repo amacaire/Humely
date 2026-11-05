@@ -1,10 +1,12 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import nodemailer from 'nodemailer';
 import { eq } from 'drizzle-orm';
+import { friendlySmtpError } from './smtp-errors';
 import { DatabaseService } from '../db/database.service';
 import { smtpConfigs } from '../db/schema';
 import { decryptSecret, encryptSecret } from '../common/crypto';
 import { UpsertSmtpConfigDto } from './dto';
+
 
 export type ResolvedSmtpConfig = {
   host: string;
@@ -108,13 +110,21 @@ export class SmtpConfigService {
       await this.recordTestResult(organizationId, 'SUCCESS', null);
       return { success: true };
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Connexion SMTP impossible.';
-      this.logger.warn(`SMTP test failed for org ${organizationId}: ${message}`);
-      await this.recordTestResult(organizationId, 'FAILED', message);
-      return { success: false, error: message };
+      this.logger.warn(`SMTP connection test failed for org ${organizationId}: ${error instanceof Error ? error.message : 'unknown error'}`);
+      const friendly = friendlySmtpError(error);
+      await this.recordTestResult(organizationId, 'FAILED', friendly);
+      return { success: false, error: friendly };
     } finally {
       transport.close();
     }
+  }
+
+  /** Platform-admin tooling only (e.g. "send a rendered system template to someone"), which has no
+   * single organization of its own to send from — picks any organization whose SMTP is already
+   * verified working, so the admin never has to configure a dedicated sender just for a one-off test. */
+  async findAnyWorkingOrganizationId(): Promise<string | null> {
+    const [config] = await this.database.client.select({ organizationId: smtpConfigs.organizationId }).from(smtpConfigs).where(eq(smtpConfigs.lastTestStatus, 'SUCCESS')).limit(1);
+    return config?.organizationId ?? null;
   }
 
   async sendTestEmail(organizationId: string, to: string) {
@@ -134,10 +144,10 @@ export class SmtpConfigService {
       await this.recordTestResult(organizationId, 'SUCCESS', null);
       return { success: true };
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Échec de l'envoi de l'e-mail de test.";
-      this.logger.warn(`SMTP test email failed for org ${organizationId}: ${message}`);
-      await this.recordTestResult(organizationId, 'FAILED', message);
-      return { success: false, error: message };
+      this.logger.warn(`SMTP test email failed for org ${organizationId}: ${error instanceof Error ? error.message : 'unknown error'}`);
+      const friendly = friendlySmtpError(error);
+      await this.recordTestResult(organizationId, 'FAILED', friendly);
+      return { success: false, error: friendly };
     } finally {
       transport.close();
     }

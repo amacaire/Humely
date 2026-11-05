@@ -1,0 +1,1 @@
+ALTER TABLE "risk_snapshots" ADD COLUMN "trend_window_days" integer;

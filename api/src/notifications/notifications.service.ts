@@ -1,0 +1,271 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { and, count, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
+import { DatabaseService } from '../db/database.service';
+import { customRoles, notifications, organizationMembers, organizations, userNotificationPreferences, users } from '../db/schema';
+import { effectivePermissions, type Role } from '../auth/permissions';
+import { CRITICAL_TYPES, NOTIFICATION_TYPES, PREFERENCE_COLUMN, retentionCutoffs, severityOf, SEVERITY_BY_TYPE, type ListFilter, type NotificationType } from './notification-rules';
+
+export type { NotificationType } from './notification-rules';
+
+const DEFAULT_PAGE_SIZE = 20;
+const MAX_PAGE_SIZE = 50;
+/** The notification panel (the bell) shows what needs handling first, then the latest information: a few of each, the page has the rest. */
+const PANEL_TODO = 8;
+const PANEL_RECENT = 6;
+const PURGE_BATCH = 5000;
+const TODO_TYPES = NOTIFICATION_TYPES.filter((type) => SEVERITY_BY_TYPE[type] !== 'INFO');
+const INFO_TYPES = NOTIFICATION_TYPES.filter((type) => SEVERITY_BY_TYPE[type] === 'INFO');
+
+export type NotifyInput = {
+  type: NotificationType;
+  title: string;
+  body?: string;
+  link?: string;
+  metadata?: Record<string, unknown>;
+  /** The same situation arriving again (a wave of reports of one message, a sync failing again) updates the person's open notification instead of adding one. */
+  groupKey?: string;
+  /** What a regrouped notification says instead of `body`; `{count}` is replaced by how many times the situation happened. */
+  regroupBody?: string;
+};
+
+const COLUMNS = {
+  id: notifications.id, type: notifications.type, title: notifications.title, body: notifications.body, link: notifications.link, readAt: notifications.readAt,
+  archivedAt: notifications.archivedAt, eventCount: notifications.eventCount, createdAt: notifications.createdAt, updatedAt: notifications.updatedAt,
+};
+type Row = { id: string; type: NotificationType; title: string; body: string | null; link: string | null; readAt: Date | null; archivedAt: Date | null; eventCount: number; createdAt: Date; updatedAt: Date };
+/** What the interface receives: the row and how serious it is. `metadata` stays on the server, nothing reads it there. */
+const present = (row: Row) => ({ ...row, severity: severityOf(row.type) });
+
+@Injectable()
+export class NotificationsService {
+  constructor(private readonly database: DatabaseService) {}
+
+  private get db() {
+    return this.database.client;
+  }
+
+  /** The people among `userIds` who still belong to the organisation and whose account is active: nobody else is notified (a removed member would never see it). */
+  private async activeMembers(organizationId: string, userIds: string[]): Promise<string[]> {
+    if (userIds.length === 0) return [];
+    const rows = await this.db
+      .select({ userId: organizationMembers.userId })
+      .from(organizationMembers)
+      .innerJoin(users, eq(users.id, organizationMembers.userId))
+      .where(and(eq(organizationMembers.organizationId, organizationId), eq(organizationMembers.status, 'ACTIVE'), eq(users.isActive, true), inArray(organizationMembers.userId, userIds)));
+    return rows.map((r) => r.userId);
+  }
+
+  /** Drops the recipients who opted out of this notification TYPE (personal preferences). Absence of a row means "never touched their settings", which is opted in. A type with no column is never filtered. */
+  private async optedIn(userIds: string[], type: NotificationType): Promise<string[]> {
+    const column = PREFERENCE_COLUMN[type];
+    if (!column || userIds.length === 0) return userIds;
+    const rows = await this.db
+      .select({ userId: userNotificationPreferences.userId, optedIn: userNotificationPreferences[column] })
+      .from(userNotificationPreferences)
+      .where(inArray(userNotificationPreferences.userId, userIds));
+    const optedOut = new Set(rows.filter((r) => !r.optedIn).map((r) => r.userId));
+    return userIds.filter((id) => !optedOut.has(id));
+  }
+
+  private async deliver(organizationId: string, userIds: string[], input: NotifyInput): Promise<void> {
+    const members = await this.activeMembers(organizationId, [...new Set(userIds)]);
+    const recipients = await this.optedIn(members, input.type);
+    if (recipients.length === 0) return;
+    const insert = this.db.insert(notifications).values(recipients.map((userId) => ({ organizationId, userId, type: input.type, title: input.title, body: input.body, link: input.link, metadata: input.metadata ?? {}, groupKey: input.groupKey ?? null })));
+    if (!input.groupKey) {
+      await insert;
+      return;
+    }
+    await insert.onConflictDoUpdate({
+      target: [notifications.userId, notifications.groupKey],
+      targetWhere: sql`${notifications.groupKey} is not null and ${notifications.archivedAt} is null`,
+      set: {
+        title: sql`excluded.title`,
+        body: input.regroupBody ? sql`replace(${input.regroupBody}, '{count}', (${notifications.eventCount} + 1)::text)` : sql`excluded.body`,
+        link: sql`excluded.link`,
+        metadata: sql`excluded.metadata`,
+        eventCount: sql`${notifications.eventCount} + 1`,
+        // It happened again: it is new again, even if the previous one had been read.
+        readAt: null,
+        updatedAt: sql`now()`,
+      },
+    });
+  }
+
+  /** Single known recipient — e.g. a campaign's creator. */
+  async notifyUser(organizationId: string, userId: string, input: NotifyInput) {
+    await this.deliver(organizationId, [userId], input);
+  }
+
+  /** Several known recipients at once (e.g. the owners of an organisation for a security alert). Preferences apply. */
+  async notifyUsers(organizationId: string, userIds: string[], input: NotifyInput) {
+    await this.deliver(organizationId, userIds, input);
+  }
+
+  /** One notification per active member who currently holds `permissionKey` — checked with effectivePermissions(), the same rule
+   * PermissionsGuard enforces, so the recipients can never drift from who can act. `alsoUserIds`: people to add whatever their permissions
+   * (a campaign's creator), still only if they are active members. */
+  async notifyUsersWithPermission(organizationId: string, permissionKey: string, input: NotifyInput, options: { alsoUserIds?: string[] } = {}) {
+    const members = await this.db
+      .select({
+        userId: organizationMembers.userId,
+        role: organizationMembers.role,
+        grants: organizationMembers.permissionGrants,
+        revokes: organizationMembers.permissionRevokes,
+        customRoleId: organizationMembers.customRoleId,
+        customRolePermissions: customRoles.permissions,
+      })
+      .from(organizationMembers)
+      .innerJoin(users, eq(users.id, organizationMembers.userId))
+      .leftJoin(customRoles, eq(customRoles.id, organizationMembers.customRoleId))
+      .where(and(eq(organizationMembers.organizationId, organizationId), eq(organizationMembers.status, 'ACTIVE'), eq(users.isActive, true)));
+
+    const eligibleIds = members
+      .filter((m) => effectivePermissions(m.role as Role, m.grants as string[], m.revokes as string[], m.customRoleId ? (m.customRolePermissions as string[]) : undefined).includes(permissionKey))
+      .map((m) => m.userId);
+    const alsoActive = new Set(members.map((m) => m.userId));
+    const extra = (options.alsoUserIds ?? []).filter((id) => alsoActive.has(id));
+    await this.deliver(organizationId, [...eligibleIds, ...extra], input);
+  }
+
+  /* ─── Reading ─────────────────────────────────────────────────────────────────────────────────────────────────────── */
+
+  private scope(organizationId: string, userId: string) {
+    return and(eq(notifications.organizationId, organizationId), eq(notifications.userId, userId));
+  }
+
+  async list(organizationId: string, userId: string, options: { page?: number; limit?: number; filter?: ListFilter; type?: NotificationType } = {}) {
+    const page = Math.max(1, options.page ?? 1);
+    const limit = Math.min(MAX_PAGE_SIZE, Math.max(1, options.limit ?? DEFAULT_PAGE_SIZE));
+    const filter = options.filter ?? 'open';
+    const conditions: (SQL | undefined)[] = [this.scope(organizationId, userId)];
+    if (filter === 'archived') conditions.push(isNotNull(notifications.archivedAt));
+    else {
+      conditions.push(isNull(notifications.archivedAt));
+      if (filter === 'unread') conditions.push(isNull(notifications.readAt));
+    }
+    if (options.type) conditions.push(eq(notifications.type, options.type));
+    const where = and(...conditions);
+
+    const rows = await this.db
+      .select({ ...COLUMNS, total: sql<number>`count(*) over()` })
+      .from(notifications)
+      .where(where)
+      .orderBy(desc(notifications.updatedAt), desc(notifications.id))
+      .limit(limit)
+      .offset((page - 1) * limit);
+    // A page beyond the last one has no row to carry the total.
+    const total = rows.length > 0 ? Number(rows[0].total) : page > 1 ? Number((await this.db.select({ value: count() }).from(notifications).where(where))[0]?.value ?? 0) : 0;
+    return { items: rows.map(({ total: _total, ...row }) => present(row as Row)), total };
+  }
+
+  /** The bell's panel in one request: what needs handling (critical first, then the most recent actions; read or not), then the latest information. */
+  async panel(organizationId: string, userId: string) {
+    const open = and(this.scope(organizationId, userId), isNull(notifications.archivedAt));
+    const [todo, recent, [totals]] = await Promise.all([
+      this.db.select(COLUMNS).from(notifications).where(and(open, inArray(notifications.type, TODO_TYPES))).orderBy(sql`case when ${inArray(notifications.type, CRITICAL_TYPES)} then 0 else 1 end`, desc(notifications.updatedAt)).limit(PANEL_TODO),
+      this.db.select(COLUMNS).from(notifications).where(and(open, inArray(notifications.type, INFO_TYPES))).orderBy(desc(notifications.updatedAt)).limit(PANEL_RECENT),
+      this.db
+        .select({
+          todo: sql<number>`count(*) filter (where ${inArray(notifications.type, TODO_TYPES)})`,
+          recent: sql<number>`count(*) filter (where ${inArray(notifications.type, INFO_TYPES)})`,
+        })
+        .from(notifications)
+        .where(open),
+    ]);
+    return { todo: todo.map((r) => present(r as Row)), recent: recent.map((r) => present(r as Row)), todoTotal: Number(totals?.todo ?? 0), recentTotal: Number(totals?.recent ?? 0) };
+  }
+
+  /** The badge: what is unread here, how much of it is critical, and what is waiting in the person's other organisations. */
+  async unreadCount(organizationId: string, userId: string) {
+    const unread = and(isNull(notifications.readAt), isNull(notifications.archivedAt));
+    const [[here], others] = await Promise.all([
+      this.db
+        .select({ count: count(), critical: sql<number>`count(*) filter (where ${inArray(notifications.type, CRITICAL_TYPES)})` })
+        .from(notifications)
+        .where(and(this.scope(organizationId, userId), unread)),
+      // Only organisations the person still belongs to: a removed membership must not keep announcing what it holds.
+      this.db
+        .select({ organizationId: notifications.organizationId, name: organizations.name, count: count() })
+        .from(notifications)
+        .innerJoin(organizationMembers, and(eq(organizationMembers.organizationId, notifications.organizationId), eq(organizationMembers.userId, notifications.userId), eq(organizationMembers.status, 'ACTIVE')))
+        .innerJoin(organizations, eq(organizations.id, notifications.organizationId))
+        .where(and(eq(notifications.userId, userId), ne(notifications.organizationId, organizationId), unread))
+        .groupBy(notifications.organizationId, organizations.name)
+        .orderBy(desc(count()))
+        .limit(5),
+    ]);
+    return { count: Number(here?.count ?? 0), critical: Number(here?.critical ?? 0), others: others.map((o) => ({ organizationId: o.organizationId, name: o.name, count: Number(o.count) })) };
+  }
+
+  /* ─── Handling ────────────────────────────────────────────────────────────────────────────────────────────────────── */
+
+  /** One of the person's own notifications, changed; "not found" for anything else — another person's, another organisation's or none — without telling which. */
+  private async change(organizationId: string, userId: string, id: string, set: Partial<typeof notifications.$inferInsert> | Record<string, SQL | null>) {
+    const [row] = await this.db
+      .update(notifications)
+      .set(set as never)
+      .where(and(eq(notifications.id, id), this.scope(organizationId, userId)))
+      .returning(COLUMNS);
+    if (!row) throw new NotFoundException('Notification introuvable.');
+    return present(row as Row);
+  }
+
+  markRead(organizationId: string, userId: string, id: string) {
+    return this.change(organizationId, userId, id, { readAt: sql`coalesce(${notifications.readAt}, now())` });
+  }
+
+  markUnread(organizationId: string, userId: string, id: string) {
+    return this.change(organizationId, userId, id, { readAt: null });
+  }
+
+  /** "Traité": out of the inbox. Handling something is reading it. */
+  archive(organizationId: string, userId: string, id: string) {
+    return this.change(organizationId, userId, id, { archivedAt: sql`coalesce(${notifications.archivedAt}, now())`, readAt: sql`coalesce(${notifications.readAt}, now())` });
+  }
+
+  /** Back in the inbox. It leaves its group: another open notification of the same situation may exist by now. */
+  restore(organizationId: string, userId: string, id: string) {
+    return this.change(organizationId, userId, id, { archivedAt: null, groupKey: null, updatedAt: sql`now()` });
+  }
+
+  async markAllRead(organizationId: string, userId: string) {
+    const updated = await this.db
+      .update(notifications)
+      .set({ readAt: new Date() })
+      .where(and(this.scope(organizationId, userId), isNull(notifications.readAt), isNull(notifications.archivedAt)))
+      .returning({ id: notifications.id });
+    return { updated: updated.length };
+  }
+
+  /** Everything already read is taken out of the inbox. What is still unread stays. */
+  async archiveRead(organizationId: string, userId: string) {
+    const updated = await this.db
+      .update(notifications)
+      .set({ archivedAt: new Date() })
+      .where(and(this.scope(organizationId, userId), isNotNull(notifications.readAt), isNull(notifications.archivedAt)))
+      .returning({ id: notifications.id });
+    return { updated: updated.length };
+  }
+
+  /** Deletes what the retention rules no longer keep (notification-rules.ts#RETENTION); by batches so that a large backlog never holds the table.
+   * `organizationId` limits it to one organisation (the scheduled run covers them all). */
+  async purge(now = new Date(), options: { organizationId?: string } = {}): Promise<number> {
+    const cutoffs = retentionCutoffs(now);
+    const noLongerKept = or(
+      and(isNotNull(notifications.archivedAt), lt(notifications.archivedAt, cutoffs.archivedBefore)),
+      and(isNotNull(notifications.readAt), lt(notifications.readAt, cutoffs.readBefore), inArray(notifications.type, INFO_TYPES)),
+      lt(notifications.createdAt, cutoffs.createdBefore),
+    );
+    const expired = options.organizationId ? and(eq(notifications.organizationId, options.organizationId), noLongerKept) : noLongerKept;
+    let deleted = 0;
+    for (;;) {
+      const batch = await this.db.select({ id: notifications.id }).from(notifications).where(expired).limit(PURGE_BATCH);
+      if (batch.length === 0) break;
+      await this.db.delete(notifications).where(inArray(notifications.id, batch.map((b) => b.id)));
+      deleted += batch.length;
+      if (batch.length < PURGE_BATCH) break;
+    }
+    return deleted;
+  }
+}

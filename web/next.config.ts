@@ -1,7 +1,115 @@
 import type { NextConfig } from "next";
+import path from "node:path";
+
+// Password Health handles a secret in the page: give it a tight, explicit policy. `connect-src` lists ONLY this app,
+// the Humely API (feature flag + anonymous usage counters — never the password) and the Pwned Passwords range API.
+// Never `connect-src *`.
+const apiOrigin = (() => {
+  try {
+    return new URL(process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001').origin;
+  } catch {
+    return 'http://localhost:3001';
+  }
+})();
+// Where THIS server reaches the API for the server-side rewrite below. The browser's URL (NEXT_PUBLIC_API_URL) by default; a
+// container sets API_INTERNAL_ORIGIN (e.g. http://host.docker.internal:3001), its own "localhost" being itself.
+const apiInternalOrigin = (() => {
+  try {
+    return process.env.API_INTERNAL_ORIGIN ? new URL(process.env.API_INTERNAL_ORIGIN).origin : apiOrigin;
+  } catch {
+    return apiOrigin;
+  }
+})();
+const extra = (process.env.PASSWORD_HEALTH_CSP_EXTRA_CONNECT ?? '').split(/\s+/).filter(Boolean);
+const dev = process.env.NODE_ENV !== 'production';
+const passwordHealthCsp = [
+  "default-src 'self'",
+  // Next injects inline bootstrap scripts (no nonce pipeline here); no third-party script host is allowed, and in dev only, eval for HMR.
+  `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ''}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "font-src 'self' data:",
+  `connect-src 'self' ${apiOrigin} https://api.pwnedpasswords.com ${extra.join(' ')}${dev ? ' ws: http://localhost:* http://127.0.0.1:*' : ''}`.trim(),
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+// The employee pages reach only this app and the API; in dev the API is on the machine's own address, whichever it is.
+const devApi = dev ? ' http://*:3001 ws:' : '';
+const tokenPageCsp = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ''}`,
+  "style-src 'self' 'unsafe-inline'",
+  // https: because a simulated e-mail replayed on /s can carry the images of its own template.
+  `img-src 'self' data: blob: https: ${apiOrigin}${devApi}`,
+  "font-src 'self' data:",
+  `connect-src 'self' ${apiOrigin}${devApi}`,
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
 
 const nextConfig: NextConfig = {
+  // NEXT_OUTPUT=standalone only for the container images (web/Dockerfile): a self-contained server, traced from the monorepo
+  // root (dependencies are hoisted there). Unset, `next dev` / `next build` behave exactly as before.
+  ...(process.env.NEXT_OUTPUT === 'standalone'
+    ? { output: 'standalone' as const, outputFileTracingRoot: path.join(__dirname, '..'), typescript: { tsconfigPath: 'tsconfig.image.json' } }
+    : {}),
   allowedDevOrigins: ['192.168.1.195'],
+  // Imported-template pages/e-mails reference their own re-hosted images with a path relative to
+  // the API (`/imported-templates/assets/…`, served by the API's own useStaticAssets — see
+  // api/src/main.ts). That path is correct when the API serves the template itself (a real
+  // simulation page, /t/:token → /p/:token), but every PREVIEW of that same HTML runs inside an
+  // `<iframe srcDoc>` embedded in a Next.js page — and a srcdoc document has no address of its own,
+  // so its relative URLs resolve against the PARENT page's origin (this app, :3000), not the API's.
+  // Without this rewrite, every imported template's own images 404 in any preview (modal, gallery
+  // thumbnail, campaign picker) while looking correct once actually served — confusing, since it
+  // looks fixable by editing the template when it isn't. Proxying instead of hardcoding an absolute
+  // API URL into the stored HTML keeps that HTML portable across environments (dev/staging/prod).
+  async rewrites() {
+    return [{ source: '/imported-templates/:path*', destination: `${apiInternalOrigin}/imported-templates/:path*` }];
+  },
+  // The three product pages were renamed (Leurre/Parcours/Boussole → Simulation/Sensibilisation/
+  // Risques Humains) after already being published — permanent redirects so any link or bookmark
+  // to the old slug still lands on the right page instead of a 404.
+  async redirects() {
+    return [
+      { source: '/produits/leurre', destination: '/produits/simulation', permanent: true },
+      { source: '/produits/parcours', destination: '/produits/sensibilisation', permanent: true },
+      { source: '/produits/boussole', destination: '/produits/risques-humains', permanent: true },
+      // /offres renamed to /tarification, same reasoning.
+      { source: '/offres', destination: '/tarification', permanent: true },
+    ];
+  },
+  async headers() {
+    return [
+      // Every page opened by a personal link: the token sits in the URL, so it must not leak through a referrer, a cache or a frame.
+      ...['/mon-espace/:path*', '/s/:path*', '/cours/:path*', '/league/:path*', '/recap/:path*'].map((source) => ({
+        source,
+        headers: [
+          { key: 'Content-Security-Policy', value: tokenPageCsp },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'X-Frame-Options', value: 'DENY' },
+          { key: 'Cache-Control', value: 'no-store' },
+          { key: 'X-Robots-Tag', value: 'noindex' },
+        ],
+      })),
+      {
+        source: '/password-health',
+        headers: [
+          { key: 'Content-Security-Policy', value: passwordHealthCsp },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=(), usb=()' },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Cache-Control', value: 'no-store' },
+        ],
+      },
+    ];
+  },
 };
 
 export default nextConfig;

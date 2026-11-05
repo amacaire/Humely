@@ -1,0 +1,1 @@
+ALTER TABLE "organizations" ADD COLUMN "ai_assistant_settings" jsonb DEFAULT '{}'::jsonb NOT NULL;

@@ -1,23 +1,211 @@
 "use client";
 
 import Link from 'next/link';
-import { ArrowRight, Check, Eye, EyeOff, LockKeyhole, ShieldCheck } from 'lucide-react';
-import { FormEvent, useState } from 'react';
+import { ArrowLeft, ArrowRight, Check, Copy, Eye, EyeOff, KeyRound, Loader2, LockKeyhole, Mail } from 'lucide-react';
+import { AuthShell, codeClass, fieldClass, fieldIconClass, FormError, labelClass, linkClass, Notice, primaryButtonClass, revealButtonClass, StepHeader, StepIcon, SubmitButton } from '../../../components/auth/auth-ui';
+import { FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { apiFetch, AuthUser, storeSession } from '../../../lib/api';
+import { apiFetch, apiFetchWithToken, AuthUser, LoginResult, storeSession, takeLoginNotice } from '../../../lib/api';
+import { homePath } from '../../../lib/home-path';
+
+type Step = 'credentials' | 'mfaCode' | 'mfaEnroll' | 'mfaBackupCodes';
 
 export default function LoginPage() {
   const router = useRouter();
-  const [email, setEmail] = useState('clara@humely.io');
-  const [password, setPassword] = useState('password');
+  // The local demo account is prefilled in development only — never in a production build, where it would advertise
+  // the platform-admin address on a public page.
+  const demo = process.env.NODE_ENV !== 'production';
+  const [email, setEmail] = useState(demo ? 'clara@humely.io' : '');
+  const [password, setPassword] = useState(demo ? 'password' : '');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  // Why the person is here, when a session was ended on purpose (organisation now requires MFA) — read after mount only.
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => { const id = requestAnimationFrame(() => setNotice(takeLoginNotice())); return () => cancelAnimationFrame(id); }, []);
   const [loading, setLoading] = useState(false);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  const [step, setStep] = useState<Step>('credentials');
+  const [mfaToken, setMfaToken] = useState('');
+  const [code, setCode] = useState('');
+  const [enrollment, setEnrollment] = useState<{ secret: string; qrCodeDataUrl: string } | null>(null);
+  const [backupCodes, setBackupCodes] = useState<string[]>([]);
+  const [copied, setCopied] = useState(false);
+
+  async function submitCredentials(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setLoading(true); setError('');
-    try { const result = await apiFetch<{ accessToken: string; user: AuthUser }>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }); storeSession(result); router.push('/dashboard'); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Connexion impossible'); } finally { setLoading(false); }
+    try {
+      const result = await apiFetch<LoginResult>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+      await handleLoginResult(result);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Connexion impossible');
+    } finally {
+      setLoading(false);
+    }
   }
 
-  return <main className="min-h-screen bg-[#f8fafc] text-slate-900"><div className="grid min-h-screen lg:grid-cols-[1.05fr_0.95fr]"><section className="relative hidden overflow-hidden bg-[#0b1220] lg:flex"><div className="absolute inset-0 bg-[radial-gradient(circle_at_15%_10%,rgba(99,102,241,.2),transparent_30%),radial-gradient(circle_at_90%_90%,rgba(37,99,235,.18),transparent_35%)]" /><div className="relative z-10 flex w-full flex-col justify-between p-10 xl:p-14"><Link href="/" className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500 shadow-lg shadow-indigo-500/20"><ShieldCheck className="h-5 w-5 text-white" /></span><span><span className="block text-[17px] font-semibold tracking-tight text-white">Humely</span><span className="block text-[11px] text-slate-400">Human security</span></span></Link><div className="max-w-xl"><span className="mb-6 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-300"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />Human risk management</span><h1 className="text-4xl font-semibold leading-[1.08] tracking-tight text-white xl:text-5xl">Transformez vos employés en première ligne de défense.</h1><p className="mt-6 max-w-lg text-[15px] leading-7 text-slate-400">Simulez, mesurez et améliorez les comportements face au phishing.</p><div className="mt-9 space-y-4">{['Simulations contrôlées', 'Mesure de la progression', 'Formation au bon moment'].map((item) => <div key={item} className="flex items-center gap-3"><span className="flex h-5 w-5 items-center justify-center rounded-full bg-indigo-500/15"><Check className="h-3 w-3 text-indigo-400" /></span><span className="text-sm text-slate-300">{item}</span></div>)}</div></div><div className="text-xs text-slate-500">© 2026 Humely · Sécurité humaine</div></div></section><section className="flex min-h-screen items-center justify-center px-5 py-10 sm:px-8"><div className="w-full max-w-[430px]"><div className="mb-10 flex justify-center lg:hidden"><Link href="/" className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600"><ShieldCheck className="h-5 w-5 text-white" /></span><span className="text-lg font-semibold">Humely</span></Link></div><div className="rounded-2xl border border-slate-200 bg-white p-7 shadow-[0_12px_40px_rgba(15,23,42,0.06)] sm:p-9"><h2 className="text-2xl font-semibold tracking-tight text-slate-950">Bon retour</h2><p className="mt-2 text-sm leading-6 text-slate-500">Connectez-vous à votre espace Humely.</p><form onSubmit={submit} className="mt-8 space-y-5"><div><label htmlFor="email" className="mb-2 block text-sm font-medium text-slate-700">Adresse email</label><input id="email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} className="h-11 w-full rounded-lg border border-slate-200 px-3.5 text-sm outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10" /></div><div><label htmlFor="password" className="mb-2 block text-sm font-medium text-slate-700">Mot de passe</label><div className="relative"><input id="password" type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} className="h-11 w-full rounded-lg border border-slate-200 px-3.5 pr-11 text-sm outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10" /><button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button></div></div>{error && <p className="text-sm text-rose-600">{error}</p>}<button disabled={loading} className="group flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#172554] text-sm font-medium text-white hover:bg-[#1e2f68] disabled:opacity-60">{loading ? 'Connexion...' : 'Se connecter'}<ArrowRight className="h-4 w-4" /></button></form><div className="mt-7 flex items-start gap-3 rounded-lg border border-slate-100 bg-slate-50 p-3.5"><LockKeyhole className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" /><p className="text-xs leading-5 text-slate-500">Votre espace est isolé et protégé.</p></div><div className="mt-7 border-t border-slate-100 pt-6 text-center"><p className="text-sm text-slate-500">Pas encore de compte ? <Link href="/signup" className="font-medium text-indigo-600">Créer un espace</Link></p></div></div></div></section></div></main>;
+  async function handleLoginResult(result: LoginResult) {
+    if ('mfaRequired' in result) {
+      setMfaToken(result.mfaToken);
+      setCode('');
+      setStep('mfaCode');
+      return;
+    }
+    if ('mfaSetupRequired' in result) {
+      setMfaToken(result.mfaToken);
+      const setup = await apiFetchWithToken<{ secret: string; qrCodeDataUrl: string }>('/auth/mfa/setup', result.mfaToken, { method: 'POST' });
+      setEnrollment(setup);
+      setCode('');
+      setStep('mfaEnroll');
+      return;
+    }
+    storeSession(result);
+    router.push(homePath(result.user.permissions));
+  }
+
+  async function submitMfaCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setLoading(true); setError('');
+    try {
+      const result = await apiFetch<{ accessToken: string; user: AuthUser }>('/auth/mfa/verify', { method: 'POST', body: JSON.stringify({ mfaToken, code }) });
+      storeSession(result);
+      router.push(homePath(result.user.permissions));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Code invalide');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function submitEnrollment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setLoading(true); setError('');
+    try {
+      const result = await apiFetchWithToken<{ backupCodes: string[] }>('/auth/mfa/enable', mfaToken, { method: 'POST', body: JSON.stringify({ code }) });
+      setBackupCodes(result.backupCodes);
+      setStep('mfaBackupCodes');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Code invalide');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // MFA is now enabled — this re-submits the same credentials, which now returns mfaRequired
+  // instead of mfaSetupRequired, and re-enters the same code-entry step to actually complete login.
+  async function continueAfterEnrollment() {
+    setLoading(true); setError('');
+    try {
+      const result = await apiFetch<LoginResult>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+      await handleLoginResult(result);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Connexion impossible');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function copyBackupCodes() {
+    try {
+      await navigator.clipboard.writeText(backupCodes.join('\n'));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard access can fail silently (permissions, insecure context) — the codes stay
+      // visible on screen either way, so there's nothing more useful to do here.
+    }
+  }
+
+  return (
+    <AuthShell
+      contentKey={step}
+      headerAside={step === 'credentials' && <p className="hidden text-sm text-slate-500 sm:block dark:text-slate-400">Pas encore de compte ? <Link href="/signup" className={linkClass}>Créer un espace</Link></p>}
+    >
+      {step === 'credentials' && (
+        <>
+          <StepHeader title="Content de vous revoir">Connectez-vous à votre espace Humely.</StepHeader>
+          {notice === 'session-revoked' && <Notice tone="amber">Votre session a pris fin : l’adresse de connexion ou le mot de passe de votre compte vient d’être modifié. Connectez-vous à nouveau.</Notice>}
+          {notice === 'email-changed' && <Notice tone="emerald">Votre adresse de connexion a été corrigée. Connectez-vous avec la nouvelle adresse ; votre mot de passe ne change pas.</Notice>}
+          {notice === 'password-reset' && <Notice tone="emerald">Votre mot de passe a été modifié. Connectez-vous avec le nouveau.</Notice>}
+          {notice === 'mfa-required' && <Notice tone="amber">Votre organisation exige désormais la double authentification (MFA). Connectez-vous : vous serez guidé pour la configurer avec une application d’authentification.</Notice>}
+
+          <form onSubmit={submitCredentials} className="mt-9 space-y-5">
+            <div>
+              <label htmlFor="email" className={labelClass}>Adresse e-mail</label>
+              <div className="relative">
+                <input id="email" type="email" autoComplete="email" required placeholder="vous@entreprise.com" value={email} onChange={(event) => setEmail(event.target.value)} className={fieldClass} />
+                <Mail size={17} aria-hidden className={fieldIconClass} />
+              </div>
+            </div>
+            <div>
+              <div className="mb-2 flex items-baseline justify-between gap-3">
+                <label htmlFor="password" className="block text-[13px] font-medium text-slate-700 dark:text-slate-300">Mot de passe</label>
+                <Link href="/forgot-password" className={`text-[13px] ${linkClass}`}>Mot de passe oublié ?</Link>
+              </div>
+              <div className="relative">
+                <input id="password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} className={`${fieldClass} pr-12`} />
+                <LockKeyhole size={17} aria-hidden className={fieldIconClass} />
+                <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'} aria-pressed={showPassword} className={revealButtonClass}>{showPassword ? <EyeOff size={17} aria-hidden /> : <Eye size={17} aria-hidden />}</button>
+              </div>
+            </div>
+            {error && <FormError>{error}</FormError>}
+            <div className="pt-1"><SubmitButton loading={loading} idle="Se connecter" busy="Connexion…" /></div>
+          </form>
+
+          <p className="mt-8 text-center text-sm text-slate-500 sm:hidden dark:text-slate-400">Pas encore de compte ? <Link href="/signup" className={linkClass}>Créer un espace</Link></p>
+        </>
+      )}
+
+      {step === 'mfaCode' && (
+        <>
+          <StepHeader icon={<StepIcon tone="violet"><KeyRound size={20} aria-hidden /></StepIcon>} title="Vérification en deux étapes">Entrez le code à 6 chiffres de votre application d’authentification, ou l’un de vos codes de secours.</StepHeader>
+          <form onSubmit={submitMfaCode} className="mt-8 space-y-5">
+            <div>
+              <label htmlFor="mfa-code" className={labelClass}>Code de vérification</label>
+              <input id="mfa-code" autoFocus autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value)} placeholder="123456" className={codeClass} />
+            </div>
+            {error && <FormError>{error}</FormError>}
+            <SubmitButton loading={loading} disabled={!code} idle="Vérifier" busy="Vérification…" />
+          </form>
+          <button type="button" onClick={() => { setStep('credentials'); setError(''); }} className="mt-6 inline-flex items-center gap-1.5 rounded text-sm font-medium text-slate-500 outline-none hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-violet-500 dark:text-slate-400 dark:hover:text-slate-100"><ArrowLeft size={15} aria-hidden />Utiliser un autre compte</button>
+        </>
+      )}
+
+      {step === 'mfaEnroll' && enrollment && (
+        <>
+          <StepHeader icon={<StepIcon tone="amber"><KeyRound size={20} aria-hidden /></StepIcon>} title="Configuration requise">Votre organisation exige la double authentification. Scannez ce code avec Google Authenticator, Microsoft Authenticator ou une application équivalente.</StepHeader>
+          <div className="mt-7 flex items-center gap-5 rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-900">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={enrollment.qrCodeDataUrl} alt="QR code MFA" width={132} height={132} className="shrink-0 rounded-lg bg-white p-1.5" />
+            <div className="min-w-0 text-[13px] leading-relaxed text-slate-500 dark:text-slate-400">
+              Impossible de scanner ? Saisissez cette clé manuellement :
+              <code className="mt-2 block break-all rounded-lg bg-white px-2.5 py-2 font-mono text-xs text-slate-800 ring-1 ring-slate-200 dark:bg-slate-950 dark:text-slate-200 dark:ring-slate-700">{enrollment.secret}</code>
+            </div>
+          </div>
+          <form onSubmit={submitEnrollment} className="mt-6 space-y-5">
+            <div>
+              <label htmlFor="mfa-enroll-code" className={labelClass}>Code affiché par l’application</label>
+              <input id="mfa-enroll-code" autoFocus autoComplete="one-time-code" inputMode="numeric" value={code} onChange={(event) => setCode(event.target.value)} placeholder="Code à 6 chiffres" className={codeClass} />
+            </div>
+            {error && <FormError>{error}</FormError>}
+            <SubmitButton loading={loading} disabled={!code} idle="Activer et continuer" busy="Activation…" />
+          </form>
+        </>
+      )}
+
+      {step === 'mfaBackupCodes' && (
+        <>
+          <StepHeader icon={<StepIcon tone="emerald"><Check size={20} aria-hidden /></StepIcon>} title="Codes de secours">Conservez ces codes en lieu sûr : chacun ne peut être utilisé qu’une seule fois, si vous perdez l’accès à votre application d’authentification. Ils ne seront plus jamais affichés.</StepHeader>
+          <div className="mt-7 grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-2xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200">
+            {backupCodes.map((c) => <span key={c}>{c}</span>)}
+          </div>
+          <button type="button" onClick={copyBackupCodes} className="mt-3 flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 outline-none transition-colors hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-violet-500 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">
+            {copied ? <Check size={15} aria-hidden className="text-emerald-600 dark:text-emerald-400" /> : <Copy size={15} aria-hidden />}{copied ? 'Copié' : 'Copier les codes'}
+          </button>
+          <span role="status" className="sr-only">{copied ? 'Codes copiés dans le presse-papiers' : ''}</span>
+          {error && <div className="mt-4"><FormError>{error}</FormError></div>}
+          <button type="button" onClick={continueAfterEnrollment} disabled={loading} aria-busy={loading} className={`${primaryButtonClass} mt-6`}>
+            {loading ? <><Loader2 size={17} aria-hidden className="motion-safe:animate-spin" />Connexion…</> : <>J’ai sauvegardé mes codes, continuer<ArrowRight size={17} aria-hidden /></>}
+          </button>
+        </>
+      )}
+    </AuthShell>
+  );
 }

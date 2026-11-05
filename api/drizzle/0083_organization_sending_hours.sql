@@ -1,0 +1,1 @@
+ALTER TABLE "organizations" ADD COLUMN "sending_hours" jsonb DEFAULT '{}'::jsonb NOT NULL;

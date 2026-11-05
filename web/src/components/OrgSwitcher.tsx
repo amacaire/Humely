@@ -1,0 +1,175 @@
+"use client";
+
+import Link from 'next/link';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronsUpDown, Loader2, Plus, Search, Settings2 } from 'lucide-react';
+import { OrgAvatar } from './OrgAvatar';
+import { RoleBadge } from './RoleBadge';
+import { CreateOrganizationModal } from './CreateOrganizationModal';
+
+import type { OrgSubscription } from '../lib/portfolio';
+
+/** One row of GET /organizations/mine. `subscription` and `deletionScheduledAt` are only filled for organisations the person owns or administers. */
+export type MyOrganization = { id: string; name: string; role: string; memberCount?: number; logoUrl?: string | null; createdAt?: string; customRoleName?: string | null; productAccess?: boolean; subscription?: OrgSubscription; deletionScheduledAt?: string | null };
+
+const SEARCH_THRESHOLD = 5;
+
+export function OrgSwitcher({
+  organizations,
+  currentOrgId,
+  currentOrgName,
+  canCreate,
+  onSwitch,
+  placement = 'below',
+}: {
+  organizations: MyOrganization[];
+  currentOrgId: string;
+  currentOrgName: string;
+  canCreate: boolean;
+  onSwitch: (organizationId: string) => Promise<void>;
+  /** Where the panel opens relative to the button: "above" when the switcher sits at the bottom of the sidebar. */
+  placement?: 'below' | 'above';
+}) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [switchingId, setSwitchingId] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function onClick(event: MouseEvent) {
+      if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false);
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setOpen(false);
+    }
+    document.addEventListener('mousedown', onClick);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onClick);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  function openPanel() {
+    setSearch('');
+    setOpen(true);
+    // Autofocus the search box only when it's actually rendered (enough orgs to need it).
+    if (organizations.length > SEARCH_THRESHOLD) requestAnimationFrame(() => searchRef.current?.focus());
+  }
+
+  const filtered = useMemo(() => {
+    if (!search.trim()) return organizations;
+    const q = search.trim().toLowerCase();
+    return organizations.filter((org) => org.name.toLowerCase().includes(q));
+  }, [organizations, search]);
+
+  async function handleSwitch(org: MyOrganization) {
+    if (org.id === currentOrgId) {
+      setOpen(false);
+      return;
+    }
+    setSwitchingId(org.id);
+    try {
+      await onSwitch(org.id);
+    } finally {
+      setSwitchingId(null);
+      setOpen(false);
+    }
+  }
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        onClick={() => (open ? setOpen(false) : openPanel())}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        className="flex w-full items-center gap-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800 px-2.5 py-2 text-left transition hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
+      >
+        <OrgAvatar id={currentOrgId} name={currentOrgName} logoUrl={organizations.find((o) => o.id === currentOrgId)?.logoUrl} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-xs font-semibold text-slate-800 dark:text-slate-200">{currentOrgName}</span>
+          <span className="text-[10px] text-slate-600 dark:text-slate-400">Organisation</span>
+        </span>
+        <ChevronsUpDown size={14} className="shrink-0 text-slate-400 dark:text-slate-500" />
+      </button>
+
+      {open && (
+        <div
+          role="menu"
+          className={`absolute left-0 z-30 w-[300px] overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl shadow-slate-900/10 ${placement === 'above' ? 'bottom-[calc(100%+6px)]' : 'top-[calc(100%+6px)]'}`}
+        >
+          {organizations.length > SEARCH_THRESHOLD && (
+            <div className="border-b border-slate-100 dark:border-slate-800 p-2">
+              <div className="flex items-center gap-2 rounded-lg bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5">
+                <Search size={13} className="shrink-0 text-slate-400 dark:text-slate-500" />
+                <input
+                  ref={searchRef}
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Rechercher une organisation…"
+                  className="w-full bg-transparent text-xs outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500"
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="max-h-[280px] overflow-y-auto py-1">
+            {filtered.length === 0 && <p className="px-3.5 py-4 text-center text-xs text-slate-400 dark:text-slate-500">Aucune organisation trouvée.</p>}
+            {filtered.map((org) => {
+              const isCurrent = org.id === currentOrgId;
+              const isSwitching = switchingId === org.id;
+              return (
+                <button
+                  key={org.id}
+                  role="menuitem"
+                  onClick={() => handleSwitch(org)}
+                  disabled={switchingId !== null}
+                  className={`flex w-full items-center gap-2.5 px-3 py-2 text-left transition disabled:cursor-not-allowed ${isCurrent ? 'bg-violet-50/60' : 'hover:bg-slate-50 dark:hover:bg-slate-800'}`}
+                >
+                  <OrgAvatar id={org.id} name={org.name} size="sm" logoUrl={org.logoUrl} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs font-medium text-slate-800 dark:text-slate-200">{org.name}</span>
+                  </span>
+                  <RoleBadge role={org.role} />
+                  <span className="flex w-4 shrink-0 items-center justify-center">
+                    {isSwitching ? <Loader2 size={14} className="animate-spin text-violet-600" /> : isCurrent ? <Check size={14} className="text-violet-600" /> : null}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {(canCreate || organizations.length > 1) && (
+            <div className="border-t border-slate-100 dark:border-slate-800 p-1.5">
+              {canCreate && (
+                <button
+                  onClick={() => { setOpen(false); setCreateOpen(true); }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  <span className="flex h-6 w-6 items-center justify-center rounded-md border border-dashed border-slate-300 dark:border-slate-700 text-slate-400 dark:text-slate-500"><Plus size={13} /></span>
+                  Créer une organisation
+                </button>
+              )}
+              {organizations.length > 1 && (
+                <Link
+                  href="/organizations"
+                  onClick={() => setOpen(false)}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  <span className="flex h-6 w-6 items-center justify-center rounded-md text-slate-400 dark:text-slate-500"><Settings2 size={13} /></span>
+                  Gérer les organisations
+                </Link>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      <CreateOrganizationModal open={createOpen} onClose={() => setCreateOpen(false)} />
+    </div>
+  );
+}

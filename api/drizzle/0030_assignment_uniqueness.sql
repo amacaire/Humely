@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "training_assignments_course_person_idx" ON "training_assignments" USING btree ("training_id","employee_id") WHERE "training_assignments"."version_id" is not null;

@@ -1,0 +1,2 @@
+ALTER TABLE "email_templates" ADD COLUMN "slug" varchar(100);--> statement-breakpoint
+CREATE UNIQUE INDEX "email_templates_global_slug_idx" ON "email_templates" USING btree ("slug") WHERE "email_templates"."organization_id" is null and "email_templates"."slug" is not null;

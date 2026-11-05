@@ -78,6 +78,8 @@ Le test smoke nécessite que l'API tourne (`start:dev`) et vérifie l'isolation 
 - [`docs/database.md`](docs/database.md) — schéma, tables, contraintes
 - [`docs/api.md`](docs/api.md) — endpoints REST disponibles
 - [`docs/security.md`](docs/security.md) — mesures de sécurité et limites du MVP
+- [`docs/architecture/multi-tenancy.md`](docs/architecture/multi-tenancy.md) — isolation multi-tenant en détail (RBAC, DB, cache, files de travail, admin plateforme, décisions d'architecture)
+- [`docs/integrations/report-button.md`](docs/integrations/report-button.md) — bouton « Signaler » Outlook/Gmail : principe, déploiement, limites
 
 ## Fonctionnalités du MVP
 

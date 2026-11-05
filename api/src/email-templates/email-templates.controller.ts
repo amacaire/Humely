@@ -1,35 +1,47 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { Request } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { Roles } from '../auth/roles.decorator';
-import { RolesGuard } from '../auth/roles.guard';
+import { PermissionsGuard, loadEffectivePermissions } from '../auth/permissions.guard';
+import { RequirePermissions } from '../auth/require-permissions.decorator';
 import { PlatformAdminGuard } from '../auth/platform-admin.guard';
 import { TenantService, AuthenticatedUser } from '../tenant/tenant.service';
 import { AuditService } from '../audit/audit.service';
-import { CreateEmailTemplateDto, SetActiveDto, UpdateEmailTemplateDto } from './dto';
+import { DatabaseService } from '../db/database.service';
+import { CreateEmailTemplateDto, SendTemplateTestDto, SetActiveDto, TranslateTemplateDto, UpdateEmailTemplateDto } from './dto';
 import { EmailTemplatesService } from './email-templates.service';
 
 @Controller('api/v1/email-templates')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class EmailTemplatesController {
   constructor(
     private readonly service: EmailTemplatesService,
     private readonly tenantService: TenantService,
     private readonly audit: AuditService,
+    private readonly database: DatabaseService,
   ) {}
 
   @Get()
-  list(@Req() req: Request & { user?: AuthenticatedUser }) {
-    return this.service.list(this.tenantService.requireTenantId(req.user));
+  @RequirePermissions('templates.view')
+  list(@Req() req: Request & { user?: AuthenticatedUser }, @Query('activeOnly') activeOnly?: string) {
+    return this.service.list(this.tenantService.requireTenantId(req.user), activeOnly === 'true');
   }
 
   @Get(':id')
+  @RequirePermissions('templates.view')
   get(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
     return this.service.get(this.tenantService.requireTenantId(req.user), id);
   }
 
+  /** Renders the template exactly as stored (thumbnails, "Aperçu") — see EmailTemplatesService.renderPreview
+   * for why this must NOT go through PreviewController's draft-content sanitizer. */
+  @Get(':id/preview')
+  @RequirePermissions('templates.view')
+  preview(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+    return this.service.renderPreview(this.tenantService.requireTenantId(req.user), id);
+  }
+
   @Post()
-  @Roles('OWNER', 'ADMIN')
+  @RequirePermissions('templates.create')
   async create(@Req() req: Request & { user?: AuthenticatedUser }, @Body() body: CreateEmailTemplateDto) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const template = await this.service.create(organizationId, req.user!.sub, body);
@@ -38,7 +50,7 @@ export class EmailTemplatesController {
   }
 
   @Post(':id/duplicate')
-  @Roles('OWNER', 'ADMIN')
+  @RequirePermissions('templates.create')
   async duplicate(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const template = await this.service.duplicate(organizationId, req.user!.sub, id);
@@ -46,17 +58,31 @@ export class EmailTemplatesController {
     return template;
   }
 
+  /** Same idea as duplicate(), plus a language switch and a link back to the source — the content
+   * itself is copied as-is, for the caller to translate by hand (no automatic translation). */
+  @Post(':id/translate')
+  @RequirePermissions('templates.create')
+  async translate(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string, @Body() body: TranslateTemplateDto) {
+    const organizationId = this.tenantService.requireTenantId(req.user);
+    const template = await this.service.translate(organizationId, req.user!.sub, id, body.language);
+    await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'EMAIL_TEMPLATE_CREATED', resourceType: 'email_template', resourceId: template.id, metadata: { translatedFrom: id, language: body.language } });
+    return template;
+  }
+
+  // No single @RequirePermissions here: a caller needs templates.edit_own OR templates.edit_org
+  // (an OR the guard's AND-only semantics can't express) — EmailTemplatesService.assertCanEdit is
+  // the actual authority and denies anyone holding neither key.
   @Patch(':id')
-  @Roles('OWNER', 'ADMIN')
   async update(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string, @Body() body: UpdateEmailTemplateDto) {
     const organizationId = this.tenantService.requireTenantId(req.user);
-    const template = await this.service.update(organizationId, id, body);
+    const permissions = await loadEffectivePermissions(this.database, req.user!.sub, organizationId);
+    const template = await this.service.update(organizationId, req.user!.sub, permissions, id, body);
     await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'EMAIL_TEMPLATE_UPDATED', resourceType: 'email_template', resourceId: id });
     return template;
   }
 
   @Delete(':id')
-  @Roles('OWNER', 'ADMIN')
+  @RequirePermissions('templates.delete')
   async delete(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const result = await this.service.delete(organizationId, id);
@@ -75,6 +101,18 @@ export class AdminEmailTemplatesController {
     return this.service.adminList();
   }
 
+  @Get(':id/preview')
+  preview(@Param('id') id: string) {
+    return this.service.renderSystemPreview(id);
+  }
+
+  // Temporary: one-click "send me a real inbox render of this template" for the admin gallery — see
+  // EmailTemplatesService.sendSystemTemplateTest's own doc comment. Safe to remove once no longer needed.
+  @Post(':id/send-test')
+  sendTest(@Param('id') id: string, @Body() body: SendTemplateTestDto) {
+    return this.service.sendSystemTemplateTest(id, body.to);
+  }
+
   @Post()
   create(@Req() req: Request & { user?: AuthenticatedUser }, @Body() body: CreateEmailTemplateDto) {
     return this.service.adminCreate(req.user!.sub, body);
@@ -83,6 +121,11 @@ export class AdminEmailTemplatesController {
   @Patch(':id')
   update(@Param('id') id: string, @Body() body: UpdateEmailTemplateDto) {
     return this.service.adminUpdate(id, body);
+  }
+
+  @Post(':id/translate')
+  translate(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string, @Body() body: TranslateTemplateDto) {
+    return this.service.adminTranslate(req.user!.sub, id, body.language);
   }
 
   @Patch(':id/active')

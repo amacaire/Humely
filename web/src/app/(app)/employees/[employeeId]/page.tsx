@@ -1,92 +1,60 @@
 "use client";
 
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
-import { ArrowLeft, Mail, Sparkles, Target } from 'lucide-react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
+import { useParams, useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { apiFetch } from '../../../../lib/api';
+import { EmployeeProfile } from '../../../../components/employees/EmployeeProfile';
+import { readEmployeeOrder } from '../../../../components/employees/employee-order';
 
-type Employee = {
-  id: string;
-  email: string;
-  firstName: string;
-  lastName: string;
-  status: string;
-  groups: Array<{ id: string; name: string }>;
-};
+type Group = { id: string; name: string; memberCount: number };
 
-type History = {
-  campaigns: Array<{ campaignId: string; campaignName: string; status: string; sentAt: string | null }>;
-  trainings: Array<{ trainingId: string; title: string; status: string; score: number | null; completedAt: string | null }>;
-};
-
-const recipientStatusLabels: Record<string, string> = {
-  PENDING: 'En attente', SENT: 'Envoyé', DELIVERED: 'Délivré', OPENED: 'Ouvert', CLICKED: 'A cliqué', REPORTED: 'A signalé', FAILED: 'Échec',
-};
-const trainingStatusLabels: Record<string, string> = { ASSIGNED: 'Assignée', IN_PROGRESS: 'En cours', COMPLETED: 'Complétée' };
-
+/**
+ * /employees/:id — the employee's profile. It replaces the side drawer: a real page with a durable link, tabs, and previous / next
+ * buttons (and ← → keys) that walk the very list the person came from, so reviewing several people never means going back and forth.
+ */
 export default function EmployeeDetailPage() {
+  return <Suspense fallback={<div role="status" className="h-64 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800 motion-reduce:animate-none" />}><Detail /></Suspense>;
+}
+
+function Detail() {
   const params = useParams<{ employeeId: string }>();
+  const router = useRouter();
+  const { data: groups = [] } = useQuery<Group[]>({ queryKey: ['groups'], queryFn: () => apiFetch('/groups') });
+  const [order, setOrder] = useState<{ ids: string[]; listUrl: string } | null>(null);
+  useEffect(() => { const id = requestAnimationFrame(() => setOrder(readEmployeeOrder())); return () => cancelAnimationFrame(id); }, []);
 
-  const { data: employee, isLoading } = useQuery<Employee>({
-    queryKey: ['employee', params.employeeId],
-    queryFn: () => apiFetch(`/employees/${params.employeeId}`),
-  });
-  const { data: history } = useQuery<History>({
-    queryKey: ['employee-history', params.employeeId],
-    queryFn: () => apiFetch(`/employees/${params.employeeId}/history`),
-  });
+  const position = useMemo(() => (order ? order.ids.indexOf(params.employeeId) : -1), [order, params.employeeId]);
+  const prev = order && position > 0 ? order.ids[position - 1] : null;
+  const next = order && position >= 0 && position < order.ids.length - 1 ? order.ids[position + 1] : null;
+  const listUrl = order?.listUrl ?? '/employees';
 
-  if (isLoading) return <div className="rounded-2xl border border-slate-200 bg-white p-8 text-sm text-slate-500">Chargement…</div>;
-  if (!employee) return <div className="rounded-2xl border border-rose-200 bg-rose-50 p-8 text-sm text-rose-700">Employé introuvable.</div>;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (e.metaKey || e.ctrlKey || e.altKey || el?.closest('input, textarea, select, [role="tab"], [contenteditable="true"]')) return;
+      if (e.key === 'ArrowLeft' && prev) router.push(`/employees/${prev}`);
+      if (e.key === 'ArrowRight' && next) router.push(`/employees/${next}`);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [prev, next, router]);
 
   return (
-    <div className="space-y-6">
-      <Link href="/employees" className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 hover:text-slate-800"><ArrowLeft size={14} />Retour aux employés</Link>
-
-      <div className="rounded-2xl border border-slate-200 bg-white p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h2 className="text-2xl font-semibold text-slate-900">{employee.firstName} {employee.lastName}</h2>
-            <p className="mt-1 flex items-center gap-1.5 text-sm text-slate-500"><Mail size={14} />{employee.email}</p>
-          </div>
-          <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-700">{employee.status}</span>
-        </div>
-        {employee.groups.length > 0 && (
-          <div className="mt-4 flex flex-wrap gap-2">
-            {employee.groups.map((g) => <span key={g.id} className="rounded-full border border-slate-200 px-2.5 py-1 text-xs text-slate-600">{g.name}</span>)}
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <nav aria-label="Fil d’Ariane" className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400"><Link href={listUrl} className="font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100">Employés</Link><span aria-hidden>/</span><span className="text-slate-400 dark:text-slate-500">Fiche</span></nav>
+        {order && position >= 0 && order.ids.length > 1 && (
+          <div className="flex items-center gap-1.5" role="group" aria-label="Naviguer dans la liste">
+            <button type="button" onClick={() => prev && router.push(`/employees/${prev}`)} disabled={!prev} aria-label="Employé précédent" className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-30"><ChevronLeft size={16} aria-hidden /></button>
+            <span className="min-w-[64px] text-center text-xs font-semibold tabular-nums text-slate-500 dark:text-slate-400" aria-live="polite">{position + 1} / {order.ids.length}</span>
+            <button type="button" onClick={() => next && router.push(`/employees/${next}`)} disabled={!next} aria-label="Employé suivant" className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-30"><ChevronRight size={16} aria-hidden /></button>
           </div>
         )}
       </div>
-
-      <div className="rounded-2xl border border-slate-200 bg-white p-6">
-        <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900"><Target size={15} />Campagnes reçues</h3>
-        <div className="mt-4 space-y-2">
-          {history?.campaigns.map((c) => (
-            <div key={c.campaignId} className="flex items-center justify-between rounded-lg border border-slate-100 px-4 py-2.5 text-sm">
-              <span className="font-medium text-slate-800">{c.campaignName}</span>
-              <span className="text-xs text-slate-500">{recipientStatusLabels[c.status] ?? c.status}</span>
-            </div>
-          ))}
-          {(!history || history.campaigns.length === 0) && <p className="text-sm text-slate-400">Aucune campagne reçue pour le moment.</p>}
-        </div>
-      </div>
-
-      <div className="rounded-2xl border border-slate-200 bg-white p-6">
-        <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900"><Sparkles size={15} />Formations</h3>
-        <div className="mt-4 space-y-2">
-          {history?.trainings.map((t, index) => (
-            <div key={index} className="flex items-center justify-between rounded-lg border border-slate-100 px-4 py-2.5 text-sm">
-              <span className="font-medium text-slate-800">{t.title}</span>
-              <span className="flex items-center gap-3 text-xs text-slate-500">
-                {t.score !== null && <span className="font-semibold text-emerald-700">{t.score}%</span>}
-                {trainingStatusLabels[t.status] ?? t.status}
-              </span>
-            </div>
-          ))}
-          {(!history || history.trainings.length === 0) && <p className="text-sm text-slate-400">Aucune formation assignée pour le moment.</p>}
-        </div>
-      </div>
+      <EmployeeProfile key={params.employeeId} employeeId={params.employeeId} groups={groups} onDeleted={() => router.push(listUrl)} />
     </div>
   );
 }

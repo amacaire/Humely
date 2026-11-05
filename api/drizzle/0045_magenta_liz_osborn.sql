@@ -1,0 +1,1 @@
+ALTER TABLE "employees" ADD COLUMN "league_opt_in" boolean DEFAULT false NOT NULL;

@@ -22,7 +22,7 @@ Chaque table métier porte un `organization_id`. Le frontend n'envoie jamais cet
 
 ## RBAC
 
-Trois rôles : `OWNER`, `ADMIN`, `ANALYST`, stockés sur `users.role` (enum Postgres) et embarqués dans le JWT. Le contrôle d'accès est appliqué exclusivement côté backend via le décorateur `@Roles(...)` + `RolesGuard` — jamais par du masquage frontend. Le frontend adapte l'UI (boutons cachés) uniquement pour l'ergonomie, pas pour la sécurité.
+Trois rôles : `OWNER`, `ADMIN`, `ANALYST`, stockés sur `users.role` (enum Postgres) et embarqués dans le JWT — mais le contrôle d'accès réel ne porte jamais sur ce rôle brut. Chaque route déclare les permissions granulaires qu'elle requiert (`@RequirePermissions('campaigns.create')`, catalogue complet dans `api/src/auth/permissions.ts`) et `PermissionsGuard` relit `role`/`isActive`/`permissionGrants`/`permissionRevokes` **fraîchement en base à chaque requête** — jamais depuis le JWT, qui peut vivre 7 jours. Un changement de rôle, une permission révoquée ou une désactivation prennent donc effet sur la requête suivante, avec le même token, sans attendre une reconnexion. Appliqué exclusivement côté backend, jamais par du masquage frontend : le frontend adapte l'UI (boutons cachés) uniquement pour l'ergonomie. Détail complet dans [docs/architecture/multi-tenancy.md](architecture/multi-tenancy.md).
 
 ## Cycle de vie d'une campagne
 

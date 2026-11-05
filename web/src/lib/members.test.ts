@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import { PAGE_SIZE, buildList, canActOn, paginate, parseEmails, type InvitationRow, type MemberRow } from './members';
+
+const member = (id: string, name: string, role: MemberRow['role'] = 'ANALYST'): MemberRow => ({ id, name, email: `${id}@example.com`, role, customRoleId: null });
+const invitation = (id: string, state: InvitationRow['state']): InvitationRow => ({ id, email: `${id}@example.com`, role: 'ANALYST', customRoleId: null, state, invitedByName: 'X', expiresAt: '', lastSentAt: '', sendCount: 1, canResend: true });
+
+describe('canActOn — the interface mirrors the API hierarchy', () => {
+  it('an ADMIN never acts on an OWNER; peers and lower ranks are fine', () => {
+    expect(canActOn('ADMIN', 'OWNER')).toBe(false);
+    expect(canActOn('ADMIN', 'ADMIN')).toBe(true);
+    expect(canActOn('ADMIN', 'ANALYST')).toBe(true);
+    expect(canActOn('OWNER', 'OWNER')).toBe(true);
+    expect(canActOn('ANALYST', 'ADMIN')).toBe(false);
+  });
+  it('an unknown role acts on nobody', () => {
+    expect(canActOn(undefined, 'ANALYST')).toBe(false);
+  });
+});
+
+describe('buildList', () => {
+  const members = [member('anne', 'Anne Durand'), member('bob', 'Bob Martin', 'ADMIN')];
+  const invitations = [invitation('new1', 'PENDING'), invitation('old1', 'EXPIRED')];
+  it('lists members then every open or expired invitation', () => {
+    expect(buildList(members, invitations, '', 'ALL').map((e) => e.key)).toEqual(['anne', 'bob', 'inv-new1', 'inv-old1']);
+  });
+  it('filters by status', () => {
+    expect(buildList(members, invitations, '', 'MEMBERS').map((e) => e.key)).toEqual(['anne', 'bob']);
+    expect(buildList(members, invitations, '', 'PENDING').map((e) => e.key)).toEqual(['inv-new1']);
+    expect(buildList(members, invitations, '', 'EXPIRED').map((e) => e.key)).toEqual(['inv-old1']);
+  });
+  it('searches names and addresses, case-insensitively, in both kinds', () => {
+    expect(buildList(members, invitations, 'DURAND', 'ALL').map((e) => e.key)).toEqual(['anne']);
+    expect(buildList(members, invitations, 'new1@', 'ALL').map((e) => e.key)).toEqual(['inv-new1']);
+  });
+});
+
+describe('paginate', () => {
+  const items = Array.from({ length: PAGE_SIZE * 2 + 3 }, (_, i) => i);
+  it('cuts pages and clamps the requested one', () => {
+    expect(paginate(items, 1).items).toHaveLength(PAGE_SIZE);
+    expect(paginate(items, 3).items).toHaveLength(3);
+    expect(paginate(items, 99).page).toBe(3);
+    expect(paginate(items, 0).page).toBe(1);
+    expect(paginate([], 1)).toEqual({ items: [], page: 1, pages: 1 });
+  });
+});
+
+describe('parseEmails', () => {
+  it('reads lines, commas, semicolons and spaces; de-duplicates; keeps the invalid apart', () => {
+    expect(parseEmails('A@x.fr, b@x.fr;\nc@x.fr a@x.fr oops <d@x.fr>')).toEqual({ valid: ['a@x.fr', 'b@x.fr', 'c@x.fr', 'd@x.fr'], invalid: ['oops'] });
+  });
+  it('an empty paste gives nothing', () => {
+    expect(parseEmails('  \n ')).toEqual({ valid: [], invalid: [] });
+  });
+});

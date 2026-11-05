@@ -1,15 +1,18 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Req, UseGuards } from '@nestjs/common';
 import { Request } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { Roles } from '../auth/roles.decorator';
-import { RolesGuard } from '../auth/roles.guard';
+import { ModuleGuard } from '../modules/module.guard';
+import { RequireModule } from '../modules/product-modules';
+import { PermissionsGuard } from '../auth/permissions.guard';
+import { RequirePermissions } from '../auth/require-permissions.decorator';
 import { TenantService, AuthenticatedUser } from '../tenant/tenant.service';
 import { AuditService } from '../audit/audit.service';
 import { CreateTrainingDto } from './dto';
 import { TrainingService } from './training.service';
 
 @Controller('api/v1/training')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard, ModuleGuard)
+@RequireModule('TRAINING')
 export class TrainingController {
   constructor(
     private readonly trainingService: TrainingService,
@@ -18,32 +21,19 @@ export class TrainingController {
   ) {}
 
   @Get()
+  @RequirePermissions('training.view')
   list(@Req() req: Request & { user?: AuthenticatedUser }) {
     return this.trainingService.list(this.tenantService.requireTenantId(req.user));
   }
 
   @Get(':id')
+  @RequirePermissions('training.view')
   get(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
     return this.trainingService.get(this.tenantService.requireTenantId(req.user), id);
   }
 
-  @Post()
-  @Roles('OWNER', 'ADMIN')
-  async create(@Req() req: Request & { user?: AuthenticatedUser }, @Body() body: CreateTrainingDto) {
-    const organizationId = this.tenantService.requireTenantId(req.user);
-    const training = await this.trainingService.create(organizationId, body);
-    await this.audit.record({
-      organizationId,
-      actorEmail: req.user!.email,
-      action: 'TRAINING_CREATED',
-      resourceType: 'training',
-      resourceId: training.id,
-    });
-    return training;
-  }
-
   @Patch(':id')
-  @Roles('OWNER', 'ADMIN')
+  @RequirePermissions('training.edit')
   async update(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string, @Body() body: CreateTrainingDto) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const training = await this.trainingService.update(organizationId, id, body);
@@ -52,8 +42,11 @@ export class TrainingController {
   }
 
   @Delete(':id')
-  @Roles('OWNER', 'ADMIN')
-  delete(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
-    return this.trainingService.delete(this.tenantService.requireTenantId(req.user), id);
+  @RequirePermissions('training.delete')
+  async delete(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+    const organizationId = this.tenantService.requireTenantId(req.user);
+    const result = await this.trainingService.archive(organizationId, id);
+    await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'TRAINING_ARCHIVED', resourceType: 'training', resourceId: id });
+    return result;
   }
 }

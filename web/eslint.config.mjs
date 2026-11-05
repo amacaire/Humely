@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Playwright specs need @playwright/test (not installed in the dev sandbox); linted where it is installed.
+    "e2e/**",
+    "playwright.config.ts",
   ]),
 ]);
 

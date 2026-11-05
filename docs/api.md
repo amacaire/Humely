@@ -83,6 +83,8 @@ Format d'erreur standard :
 
 Les campagnes planifiées (`scheduledAt` futur) sont auto-lancées par un cron interne (voir `docs/architecture.md`), sans appel API nécessaire.
 
+- `DELETE /campaigns/:id` — suppression définitive (permission `campaigns.delete`, audit `CAMPAIGN_DELETED`). Refusée (`409`) si la campagne est en cours d'envoi (`RUNNING`/`QUEUED`) : la mettre en pause ou l'annuler d'abord. Supprime en cascade destinataires, événements de suivi, sessions et événements d'apprentissage ; retire les interventions de risque humain liées ; recalcule les scores ; invalide les liens de suivi déjà envoyés (`410`).
+
 ## Dashboard
 
 - `GET /api/v1/dashboard?period=7d|30d|90d` — KPI réels (taux de clic, de signalement, complétion formation, nombre de campagnes), tendance quotidienne, campagnes récentes, recommandations, statut d'onboarding. Mis en cache Redis 60s par organisation/période.
@@ -99,3 +101,31 @@ Les campagnes planifiées (`scheduledAt` futur) sont auto-lancées par un cron i
 - `POST /api/v1/public/simulation/:token/quiz` `{ answers: number[] }` — calcule le score, enregistre `QUIZ_COMPLETED`/`TRAINING_COMPLETED`
 
 Un token inconnu ou expiré renvoie `410 Gone` sur ces routes, et une redirection gracieuse vers `/s/invalid` sur `/t/:token`.
+`POST /p/:token/submit` (page de connexion simulée) répond `303` ; les champs du formulaire n'ont pas d'attribut `name`, aucune valeur saisie n'est transmise.
+
+## Apprentissage post-simulation (`/api/v1/public/learning`, aucune authentification)
+
+Détails : [product/post-phishing-teachable-moment.md](product/post-phishing-teachable-moment.md). Le token est le seul identifiant ; erreurs `410 { code: 'INVALID' | 'EXPIRED' }`.
+
+- `GET /public/learning/:token?lang=fr|en` — `TeachableMoment` construit depuis les données réelles du scénario + progression ; quiz **sans** bonnes réponses
+- `POST /public/learning/:token/events` `{ type, flagId?, found?, total? }` — `TEACHABLE_MOMENT_STARTED | RED_FLAG_VIEWED | RED_FLAG_EXPLORED | SPOT_COMPLETED | QUIZ_STARTED` (idempotent)
+- `POST /public/learning/:token/quiz/answer` `{ questionId, answers[] }` — correction serveur, feedback immédiat
+- `POST /public/learning/:token/complete` — pose `completed_at` une seule fois si révélation + indices + quiz sont faits
+
+Authentifié : `GET /scenarios/:id/learning-preview` (`templates.view`), `GET|PUT /settings/learning` (`organization.settings.manage`, audité),
+`GET /campaigns/:id/report/learning` (`reports.view`) ; `GET /risk/overview` porte un bloc `learning`.
+
+
+## Risque humain (HRM) — `/api/v1/risk`
+
+Tous les endpoints sont tenant‑scopés (organisation issue de la session) et n'acceptent jamais de score. Détails : [security/human-risk-model.md](security/human-risk-model.md).
+
+| Route | Permission | Rôle |
+|---|---|---|
+| `GET /risk` , `/risk/overview?period=30d\|90d\|180d\|1y&groupId=` | `risk.view` | payload agrégé du dashboard (données individuelles redactées sans `risk.individual.view`) |
+| `GET /risk/trend`, `/distribution`, `/factors`, `/dimensions`, `/model` | `risk.view` | vues partielles / explication du modèle |
+| `GET /risk/groups`, `/risk/groups/:groupId`, `/risk/interventions` | `risk.view` | groupes (masqués si < 5 mesurés), interventions (détail nominatif avec `risk.individual.view`) |
+| `GET /risk/recommendations`, `POST /risk/recommendations/:id/dismiss` | `risk.view` / `risk.manage` | recommandations explicables |
+| `GET /risk/employees`, `/risk/employees/:employeeId` | `risk.individual.view` | table filtrable (niveau, tendance, groupe, dimension, recherche, tri) et profil |
+| `POST /risk/recalculate` | `risk.manage` | recalcul asynchrone (3/min, audité) |
+| `POST /admin/risk/backfill`, `GET /admin/risk/runs` | admin plateforme | backfill idempotent, journal des runs |

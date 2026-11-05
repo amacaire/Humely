@@ -1,0 +1,14 @@
+{
+  "domain": { "dnsName": "CORP.example", "netbiosName": "CORP", "sid": "S-1-5-21-1000-2000-3000", "forestName": "corp.example" },
+  "users": [
+    { "objectGuid": "11111111-1111-4111-8111-111111111111", "objectSid": "S-1-5-21-1000-2000-3000-1101", "samAccountName": "alice.admin", "userPrincipalName": "alice.admin@corp.example", "displayName": "Alice Exemple", "userAccountControl": 66048, "objectClass": ["top", "person", "user"], "whenCreated": "2021-02-03T10:00:00Z", "lastLogonTimestamp": "133900000000000000", "pwdLastSet": "133000000000000000", "primaryGroupId": 513, "adminCount": 1, "hasSpn": false, "hasAllowedToDelegateTo": false },
+    { "objectGuid": "22222222-2222-4222-8222-222222222222", "objectSid": "S-1-5-21-1000-2000-3000-1102", "samAccountName": "bob.old", "userPrincipalName": "bob.old@corp.example", "displayName": "Bob Exemple", "userAccountControl": 514, "objectClass": ["top", "person", "user"], "whenCreated": "2019-02-03T10:00:00Z", "lastLogonTimestamp": "0", "pwdLastSet": "9223372036854775807", "primaryGroupId": 513, "adminCount": 0, "hasSpn": false, "hasAllowedToDelegateTo": false },
+    { "objectGuid": "33333333-3333-4333-8333-333333333333", "objectSid": "S-1-5-21-1000-2000-3000-1103", "samAccountName": "svc-backup", "userPrincipalName": null, "displayName": null, "userAccountControl": 66080, "objectClass": ["top", "person", "user"], "whenCreated": "2018-02-03T10:00:00Z", "lastLogonTimestamp": "133900000000000000", "pwdLastSet": "131000000000000000", "primaryGroupId": 513, "adminCount": 1, "hasSpn": true, "hasAllowedToDelegateTo": false },
+    { "objectGuid": "44444444-4444-4444-8444-444444444444", "objectSid": "S-1-5-21-1000-2000-3000-1104", "samAccountName": "gmsa-web$", "userPrincipalName": null, "displayName": null, "userAccountControl": 4096, "objectClass": ["top", "msDS-GroupManagedServiceAccount"], "whenCreated": "2022-02-03T10:00:00Z", "lastLogonTimestamp": null, "pwdLastSet": null, "primaryGroupId": 515, "adminCount": 0, "hasSpn": true, "hasAllowedToDelegateTo": false }
+  ],
+  "groups": [
+    { "objectGuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "objectSid": "S-1-5-21-1000-2000-3000-512", "name": "Domain Admins", "sensitiveKey": "DOMAIN_ADMINS", "memberGuids": ["11111111-1111-4111-8111-111111111111", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "22222222-2222-4222-8222-222222222222"], "foreignMembers": 1 },
+    { "objectGuid": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "objectSid": "S-1-5-21-1000-2000-3000-1200", "name": "IT Tier 0", "sensitiveKey": null, "memberGuids": ["33333333-3333-4333-8333-333333333333"], "foreignMembers": 0 }
+  ],
+  "complete": { "users": true, "groups": true }
+}

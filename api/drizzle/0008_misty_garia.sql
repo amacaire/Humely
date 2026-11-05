@@ -1,0 +1,1 @@
+ALTER TABLE "email_domains" ADD CONSTRAINT "email_domains_organization_id_unique" UNIQUE("organization_id");

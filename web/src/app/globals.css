@@ -1,11 +1,39 @@
 @import 'tailwindcss';
 
+/* Dark mode is opt-in per element via the `dark:` variant, matched against the resolved theme
+ * written to <html data-theme>` by lib/theme.ts (never against the OS alone — a user who explicitly
+ * picked "Clair" must get light even on a dark system, and vice-versa; "Système" resolves once in JS
+ * and is kept in sync with a matchMedia listener, see lib/theme.ts). */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 :root {
   --background: #f8fafc;
   --foreground: #0f172a;
   --surface: #ffffff;
   --primary: #4f46e5;
   --primary-strong: #4338ca;
+}
+
+:root[data-theme='dark'] {
+  --background: #0b0f19;
+  --foreground: #e2e8f0;
+  --surface: #131826;
+}
+
+/* Dashboard chart/status colors — referenced via inline `style` (SVG fill/stroke and background
+ * tints), which `dark:` Tailwind classes cannot reach. Kept as CSS custom properties instead of a
+ * second hex constant per theme in dashboard-utils.ts, so every chart repaints from one source. */
+:root {
+  --tint-fragile: #fdecec; --tint-reinforce: #fef6e0; --tint-solid: #e6f6e6;
+  --reaction-reported: #0ca30c; --reaction-passive: #b3b2a7; --reaction-clicked: #d99000; --reaction-submitted: #d03b3b;
+  --chart-line: #2a78d6; --chart-axis: #6b6a64; --chart-axis-strong: #52514e; --chart-grid: #e1e0d9; --chart-grid-strong: #c3c2b7; --chart-crosshair: #898781; --chart-ink: #0b0b0b; --chart-dot-ring: #fcfcfb;
+  --ink-good: #006300; --ink-warn: #8a5a00; --ink-bad: #b42323; --ink-neutral: #52514e;
+}
+:root[data-theme='dark'] {
+  --tint-fragile: #3a1518; --tint-reinforce: #3a2c0d; --tint-solid: #123821;
+  --reaction-reported: #34d058; --reaction-passive: #64748b; --reaction-clicked: #fbbf24; --reaction-submitted: #f87171;
+  --chart-line: #60a5fa; --chart-axis: #94a3b8; --chart-axis-strong: #cbd5e1; --chart-grid: #1e293b; --chart-grid-strong: #334155; --chart-crosshair: #64748b; --chart-ink: #f1f5f9; --chart-dot-ring: #0f172a;
+  --ink-good: #4ade80; --ink-warn: #fbbf24; --ink-bad: #f87171; --ink-neutral: #94a3b8;
 }
 
 @theme inline {
@@ -27,10 +55,129 @@ body {
   font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
 }
 
+/* prevents a light flash on first paint for a visitor whose stored/system theme is dark — the
+ * inline script in the root layout sets data-theme before hydration, this just keeps the very
+ * first frame consistent even if that script runs a tick late. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
 * {
   box-sizing: border-box;
 }
 
-button, input, select {
-  font: inherit;
+/* In the base layer, like Tailwind's own preflight: unlayered, this rule beat every utility, so a button's `text-xs` or
+ * `text-[11px]` was silently ignored and every button took its parent's size. */
+@layer base {
+  button, input, select {
+    font: inherit;
+  }
+}
+
+/* Post-phishing learning experience: light CSS-only motion, fully disabled for people who ask for reduced motion. */
+@keyframes lx-rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes lx-halo {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--lx-accent, #4f46e5) 40%, transparent); }
+  100% { box-shadow: 0 0 0 9px transparent; }
+}
+/* Cyber League: progress bars fill from the left once, badge/level "pop" reuses lx-pop below. */
+@keyframes lx-bar-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.lx-bar { transform-origin: left center; animation: lx-bar-grow 0.9s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes lx-bar-grow-up { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+.lx-bar-up { transform-origin: bottom center; animation: lx-bar-grow-up 0.8s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes lx-medal-shine { 0% { transform: translateX(0) skewX(-20deg); } 55%, 100% { transform: translateX(190px) skewX(-20deg); } }
+@keyframes lx-medal-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+.lx-medal-shine { animation: lx-medal-shine 3.6s ease-in-out infinite; }
+.lx-medal-float { animation: lx-medal-float 3.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .lx-bar, .lx-bar-up, .lx-medal-shine, .lx-medal-float { animation: none; } }
+/* Cyber League title crest: one discreet sheen when it appears — never a permanent loop. */
+@keyframes lx-sheen-once { 0% { transform: translateX(-60px) skewX(-20deg); opacity: 0; } 25% { opacity: 0.55; } 100% { transform: translateX(170px) skewX(-20deg); opacity: 0; } }
+.lx-sheen-once { animation: lx-sheen-once 1.3s ease-out 0.7s 1 both; }
+@media (prefers-reduced-motion: reduce) { .lx-sheen-once { animation: none; opacity: 0; } }
+.lx-rise { animation: lx-rise 0.35s ease-out both; }
+.lx-halo { animation: lx-halo 1.6s ease-out 2; }
+@media (prefers-reduced-motion: reduce) {
+  .lx-rise, .lx-halo { animation: none; }
+}
+
+/* Product tour (components/tour/ProductTour.tsx). Everything below is off for reduced-motion users (last rule of this block). */
+@keyframes pt-rise { from { opacity: 0; transform: translateY(10px) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes pt-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pt-item { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
+@keyframes pt-float { 0%, 100% { transform: translateY(0) rotate(var(--pt-r, 0deg)); } 50% { transform: translateY(-6px) rotate(calc(var(--pt-r, 0deg) * -1)); } }
+@keyframes pt-drift { 0%, 100% { transform: translate3d(0, 0, 0) scale(1); } 50% { transform: translate3d(14px, -10px, 0) scale(1.08); } }
+@keyframes pt-ping { 0% { transform: scale(1); opacity: 0.6; } 70%, 100% { transform: scale(1.07); opacity: 0; } }
+@keyframes pt-pop { 0% { opacity: 0; transform: scale(0.4) rotate(-12deg); } 60% { transform: scale(1.12) rotate(4deg); } 100% { opacity: 1; transform: none; } }
+@keyframes pt-confetti { 0% { opacity: 1; transform: translate3d(0, 0, 0) rotate(0); } 100% { opacity: 0; transform: translate3d(var(--dx), var(--dy), 0) rotate(var(--rot)); } }
+@keyframes pt-load { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
+.pt-rise { animation: pt-rise 0.3s var(--lx-ease, ease-out) both; }
+.pt-fade { animation: pt-fade 0.3s ease-out both; }
+.pt-item { animation: pt-item 0.34s var(--lx-ease, ease-out) both; }
+.pt-float { animation: pt-float 5s ease-in-out infinite; }
+.pt-drift { animation: pt-drift 9s ease-in-out infinite; }
+.pt-ping { animation: pt-ping 2.2s ease-out infinite; }
+.pt-pop { animation: pt-pop 0.6s var(--lx-ease, ease-out) both; }
+.pt-confetti { animation: pt-confetti 1.7s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+.pt-load { animation: pt-load 1.1s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .pt-rise, .pt-fade, .pt-item, .pt-float, .pt-drift, .pt-ping, .pt-pop, .pt-load { animation: none; }
+  .pt-confetti { animation: none; opacity: 0; }
+}
+
+/* Guided tour: one calm stage. Text outside the current clue fades, the clue is highlighted with a sweep, the
+   explanation panel glides in from the direction of travel. Everything is off for reduced-motion users. */
+:root { --lx-ease: cubic-bezier(0.22, 1, 0.36, 1); }
+/* Humely Mail: the colours of the logo (deep blue to violet) on the application bar, one tint for the lesson, white for the message. */
+.hm { --hm-brand: #3a2bb8; --hm-surface: #ffffff; --hm-pane: #f6f6fb; --hm-tint: #f1f1fd; --hm-hover: #e6e6f9; --hm-line: #dcdcf0; --hm-ink: #181a33; --hm-muted: #52556f; --hm-link: #0f5fb0; --hm-good: #17803d; }
+[data-theme='dark'] .hm { --hm-brand: #a9a4ff; --hm-surface: #14162b; --hm-pane: #0f1124; --hm-tint: #1b1d38; --hm-hover: #272a4a; --hm-line: #30335a; --hm-ink: #eceefb; --hm-muted: #acb0cc; --hm-link: #2f7fd6; --hm-good: #1f9a4c; }
+.hm { --clue-on: #ffffff; }
+[data-theme='dark'] .hm { --clue-on: #0b1020; }
+.hm-bar { background: linear-gradient(90deg, #17307f, #2c1a7c 70%, #3a1d8f); }
+.hm [data-clue='identity'] { --clue: #1d5fd1; --clue-soft: #dbe8fd; --clue-ink: #174ea6; }
+.hm [data-clue='where'] { --clue: #0b7285; --clue-soft: #d3f0f4; --clue-ink: #0a5c6b; }
+.hm [data-clue='pressure'] { --clue: #b4530a; --clue-soft: #fdead2; --clue-ink: #93430a; }
+.hm [data-clue='request'] { --clue: #6d2fd6; --clue-soft: #e9e0fc; --clue-ink: #5b24b8; }
+[data-theme='dark'] .hm [data-clue='identity'] { --clue: #5b95ee; --clue-soft: #1c335f; --clue-ink: #a9c9f8; }
+[data-theme='dark'] .hm [data-clue='where'] { --clue: #2fb1c4; --clue-soft: #113c45; --clue-ink: #93dde8; }
+[data-theme='dark'] .hm [data-clue='pressure'] { --clue: #e0893a; --clue-soft: #4a2c10; --clue-ink: #f6c592; }
+[data-theme='dark'] .hm [data-clue='request'] { --clue: #a27ef0; --clue-soft: #33235c; --clue-ink: #cfbcf8; }
+.lx-seg { transition: opacity 0.55s var(--lx-ease); }
+/* Dimmed enough to point at the clue, not so much that the rest of the message becomes unreadable. */
+[data-tour="on"] .lx-seg:not([data-active="true"]) { opacity: 0.6; }
+/* The focus frame is ONE element that glides from clue to clue (position and size are transitioned). */
+.lx-frame { transition: opacity 0.35s var(--lx-ease); }
+.lx-frame[data-animate="true"] {
+  transition: top 0.7s var(--lx-ease), left 0.7s var(--lx-ease), width 0.7s var(--lx-ease), height 0.7s var(--lx-ease), opacity 0.35s var(--lx-ease);
+}
+/* The explanation bubble glides with the frame. */
+.lx-bubble, .lx-bubble-arrow { transition: opacity 0.35s var(--lx-ease); }
+.lx-bubble[data-animate="true"] { transition: top 0.7s var(--lx-ease), left 0.7s var(--lx-ease), width 0.7s var(--lx-ease), opacity 0.35s var(--lx-ease); }
+.lx-bubble[data-animate="true"] .lx-bubble-arrow { transition: left 0.7s var(--lx-ease); }
+@keyframes lx-shift { from { opacity: 0; transform: translate3d(var(--lx-dx, 20px), 0, 0); } to { opacity: 1; transform: none; } }
+@keyframes lx-pop { 0% { opacity: 0; transform: scale(0.6); } 65% { transform: scale(1.06); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes lx-draw { to { stroke-dashoffset: 0; } }
+.lx-shift > * { animation: lx-shift 0.55s var(--lx-ease) both; }
+.lx-shift > *:nth-child(2) { animation-delay: 0.05s; }
+.lx-shift > *:nth-child(3) { animation-delay: 0.1s; }
+.lx-shift > *:nth-child(4) { animation-delay: 0.15s; }
+.lx-shift > *:nth-child(5) { animation-delay: 0.2s; }
+.lx-pop { animation: lx-pop 0.5s var(--lx-ease) both; }
+.lx-draw { stroke-dasharray: 60; stroke-dashoffset: 60; animation: lx-draw 0.7s var(--lx-ease) 0.15s forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .lx-seg, .lx-frame, .lx-frame[data-animate="true"], .lx-bubble, .lx-bubble[data-animate="true"], .lx-bubble[data-animate="true"] .lx-bubble-arrow { transition: none; }
+  .lx-shift > *, .lx-pop { animation: none; }
+  .lx-draw { animation: none; stroke-dashoffset: 0; }
+}
+
+/* Sign-in page entrances (app/(auth)/login): one short, eased reveal, never looping — only under `motion-safe:`. */
+@keyframes login-rise {
+  from { opacity: 0; transform: translateY(14px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes login-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
 }

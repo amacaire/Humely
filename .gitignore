@@ -11,6 +11,7 @@ npm-debug.log*
 api/dist
 api/node_modules
 api/tsconfig.build.tsbuildinfo
+api/backups
 
 web/.next
 web/node_modules
