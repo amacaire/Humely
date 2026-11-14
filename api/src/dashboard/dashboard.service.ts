@@ -9,12 +9,18 @@ import type { AttentionFacts } from './dashboard.repository';
 export type DashboardPeriod = '7d' | '30d' | '90d';
 
 /** A group as the Human Risk engine computed it (risk-query.service.ts groupRows) — `reportingRate` already in %. */
-export type RiskGroupRow = { groupId: string | null; name: string; measured: number; suppressed: boolean; score: number | null; riskLevel: string | null; trend: string; reportingRate: number | null };
-export type DashboardTeam = Omit<RiskGroupRow, 'suppressed' | 'groupId'> & { groupId: string };
+export type RiskGroupRow = { groupId: string | null; name: string; measured: number | null; suppressed: boolean; maturity: number | null; band: string | null; score: number | null; riskLevel: string | null; trend: string; evolution: string; reportingRate: number | null };
+export type DashboardTeam = Omit<RiskGroupRow, 'suppressed' | 'groupId' | 'measured'> & { groupId: string; measured: number };
 
-/** The Human Risk engine's headline (higher = riskier), beside — never mixed into — the awareness score. */
+/** The Human Risk headline, beside — never mixed into — the awareness score. The reading is the MATURITY (100 − risk index; higher is better); the index stays for the detail. */
 export type DashboardHumanRisk = {
-  /** Null for a membership limited to some groups: the organisation's score is not theirs to see (S5). */
+  /** True when too few people are measured to show anything: the tile says so instead of a figure. */
+  suppressed: boolean;
+  /** 0–100, higher is better. Null for a membership limited to some groups: the organisation's figure is not theirs to see (S5). */
+  maturity: number | null;
+  band: string | null;
+  evolution: string | null;
+  /** The risk index (lower is better), kept for the detail views. */
   score: number | null;
   riskLevel: string | null;
   trend: string | null;
@@ -70,14 +76,14 @@ export type DashboardOverviewResult = {
   access: { detailed: boolean };
 };
 
-/** The riskiest groups, never one under the confidentiality threshold; `allowedGroupIds`: only those (a limited membership). */
+/** The groups where the maturity is lowest — where to act first — never one under the confidentiality threshold; `allowedGroupIds`: only those (a limited membership). */
 export function pickTeams(groups: RiskGroupRow[], allowedGroupIds: string[] | null = null, limit = 3): DashboardTeam[] {
   const allowed = allowedGroupIds ? new Set(allowedGroupIds) : null;
   return groups
-    .filter((g): g is RiskGroupRow & { groupId: string } => Boolean(g.groupId) && !g.suppressed && g.score !== null && g.riskLevel !== null && (!allowed || allowed.has(g.groupId!)))
-    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+    .filter((g): g is RiskGroupRow & { groupId: string; measured: number } => Boolean(g.groupId) && !g.suppressed && g.measured !== null && g.maturity !== null && (!allowed || allowed.has(g.groupId!)))
+    .sort((a, b) => (a.maturity ?? 0) - (b.maturity ?? 0))
     .slice(0, limit)
-    .map((g) => ({ groupId: g.groupId, name: g.name, measured: g.measured, score: g.score, riskLevel: g.riskLevel, trend: g.trend, reportingRate: g.reportingRate }));
+    .map((g) => ({ groupId: g.groupId, name: g.name, measured: g.measured, maturity: g.maturity, band: g.band, score: g.score, riskLevel: g.riskLevel, trend: g.trend, evolution: g.evolution, reportingRate: g.reportingRate }));
 }
 
 const share = (part: number, whole: number) => (whole > 0 ? Number((part / whole).toFixed(3)) : null);

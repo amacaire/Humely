@@ -8,8 +8,7 @@ import {
   type BadgeCriteria, type BadgeTier, type ChallengeObjective, type EmployeeFacts, type GamificationSettings, type XpAward, type XpEventType,
 } from './engine';
 import { GamificationFactsService, type EmployeeHistory } from './gamification-facts.service';
-import { planIncludes } from '../billing/plan-features';
-import { hasProductAccess } from '../modules/subscription-access';
+import { EntitlementsService } from '../commercial/entitlements.service';
 import { PrivacySettingsService } from '../privacy/privacy-settings.service';
 import { safeTimeZone } from '../common/zoned-time';
 
@@ -51,6 +50,7 @@ export class GamificationService {
     private readonly facts: GamificationFactsService,
     private readonly cache: CacheService,
     private readonly privacy: PrivacySettingsService,
+    private readonly entitlements: EntitlementsService,
   ) {}
 
   /** The organisation's confidentiality threshold (Paramètres → Human Risk): teams, collective goal and every aggregate of the
@@ -74,19 +74,15 @@ export class GamificationService {
     return safeTimeZone(org?.timezone);
   }
 
-  /** Whether the organisation's plan includes the Cyber League competition (rankings) — billing/plan-features.ts. */
+  /** Whether the organisation's offer includes the Cyber League competition (rankings): the `league` feature of the commercial catalogue. */
   async leagueIncluded(organizationId: string): Promise<boolean> {
     return (await this.entitlement(organizationId)).league;
   }
 
-  /** What the subscription allows: any paid feature at all (trial over without an active subscription = no), and the rankings. */
+  /** What the subscription allows: any paid feature at all (trial over without an active subscription = no), and the rankings. Both read ONE resolver. */
   private async entitlement(organizationId: string): Promise<{ access: boolean; league: boolean }> {
-    const [org] = await this.database.client
-      .select({ plan: organizations.subscriptionPlan, subscriptionStatus: organizations.subscriptionStatus, trialEndsAt: organizations.trialEndsAt })
-      .from(organizations)
-      .where(eq(organizations.id, organizationId));
-    if (!org) return { access: false, league: false };
-    return { access: hasProductAccess(org), league: planIncludes(org.plan, 'LEAGUE') };
+    const r = await this.entitlements.resolve(organizationId);
+    return { access: r.hasAccess, league: r.hasAccess && r.features.includes('league') };
   }
 
   async hasProductAccess(organizationId: string): Promise<boolean> {

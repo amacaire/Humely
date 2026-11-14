@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { BarChart3, Copy, MoreHorizontal, Pencil, Send, Undo2, Upload } from 'lucide-react';
+import { BarChart3, Copy, MoreHorizontal, Pencil, Send, Trash2, Undo2, Upload } from 'lucide-react';
 import { STATUS_LABEL, metaLine, relativeDate, type TrainingCardData, type TrainingStatus } from '../../lib/training';
 import { DropdownMenu } from '../ui/DropdownMenu';
 import { TrainingThumbnail } from './TrainingThumbnail';
@@ -32,7 +32,7 @@ export function HumelyBadge({ onBanner = false }: { onBanner?: boolean }) {
  * (continue a draft, assign a published course, copy a Humely course to adapt it); the others sit in the "…" menu. Never revealed
  * on hover only: a touch screen has no hover.
  */
-export function TrainingCard({ training, canEdit, showOrigin = true, onAssign, onDuplicate, onPublish, onUnpublish }: { training: TrainingCardData; canEdit: boolean; showOrigin?: boolean; onAssign?: (training: TrainingCardData) => void; onDuplicate?: (training: TrainingCardData) => void; onPublish?: (training: TrainingCardData) => void; onUnpublish?: (training: TrainingCardData) => void }) {
+export function TrainingCard({ training, canEdit, showOrigin = true, onAssign, onDuplicate, onPublish, onUnpublish, onDeleteDraft }: { training: TrainingCardData; canEdit: boolean; showOrigin?: boolean; onAssign?: (training: TrainingCardData) => void; onDuplicate?: (training: TrainingCardData) => void; onPublish?: (training: TrainingCardData) => void; onUnpublish?: (training: TrainingCardData) => void; onDeleteDraft?: (training: TrainingCardData) => void }) {
   const router = useRouter();
   const meta = metaLine(training);
   const isDraft = training.status === 'DRAFT';
@@ -44,22 +44,25 @@ export function TrainingCard({ training, canEdit, showOrigin = true, onAssign, o
   const publishable = Boolean(onPublish) && !training.isPlatform && isDraft;
   // Back to draft, so it stops being offered for new assignments. Nobody already assigned is affected; publishing again is instant.
   const unpublishable = Boolean(onUnpublish) && !training.isPlatform && training.status === 'PUBLISHED';
-  // Copying a Humely course into "Mes cours" (a new, independent draft) is how someone starts customizing it — never blocked by
+  // Copying a Humely course into "Mes formations" (a new, independent draft) is how someone starts customizing it — never blocked by
   // `editable`, which is about the SOURCE course itself.
   const duplicable = Boolean(onDuplicate) && training.status !== 'ARCHIVED';
   const hasReport = !isDraft;
+  // Only a draft that never reached learners (the server enforces it too). Asked for before it goes: it cannot be undone.
+  const deletable = Boolean(onDeleteDraft) && !training.isPlatform && isDraft;
 
   const primary =
     editable && isDraft ? { kind: 'link' as const, label: 'Continuer l’édition', href: `/formations/${training.id}/edit`, icon: <Pencil size={13} aria-hidden /> }
     : assignable ? { kind: 'button' as const, label: 'Assigner', run: () => onAssign?.(training), icon: <Send size={13} aria-hidden /> }
     : duplicable ? { kind: 'button' as const, label: 'Dupliquer', run: () => onDuplicate?.(training), icon: <Copy size={13} aria-hidden /> }
-    : { kind: 'link' as const, label: 'Voir le cours', href: `/formations/${training.id}`, icon: null };
+    : { kind: 'link' as const, label: 'Voir la formation', href: `/formations/${training.id}`, icon: null };
   const items = [
-    ...(publishable ? [{ label: 'Publier ce cours', icon: <Upload size={14} />, onClick: () => onPublish?.(training) }] : []),
+    ...(publishable ? [{ label: 'Publier cette formation', icon: <Upload size={14} />, onClick: () => onPublish?.(training) }] : []),
     ...(editable && !isDraft ? [{ label: 'Modifier', icon: <Pencil size={14} />, onClick: () => router.push(`/formations/${training.id}/edit`) }] : []),
     ...(duplicable && primary.label !== 'Dupliquer' ? [{ label: 'Dupliquer', icon: <Copy size={14} />, onClick: () => onDuplicate?.(training) }] : []),
     ...(hasReport ? [{ label: 'Voir le rapport', icon: <BarChart3 size={14} />, onClick: () => router.push(`/formations/reports/courses/${training.id}`) }] : []),
     ...(unpublishable ? (['separator', { label: 'Remettre en brouillon', icon: <Undo2 size={14} />, onClick: () => onUnpublish?.(training) }] as const) : []),
+    ...(deletable ? (['separator', { label: 'Supprimer le brouillon', icon: <Trash2 size={14} />, danger: true, onClick: () => { if (confirm(`Supprimer définitivement le brouillon « ${training.title} » ? Son contenu sera perdu. Cette action est irréversible.`)) onDeleteDraft?.(training); } }] as const) : []),
   ];
   const primaryClass = 'relative z-10 inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-violet-400 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800';
 

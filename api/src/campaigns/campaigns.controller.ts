@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, Get, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
 import { Request } from 'express';
 import type { Response } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -23,6 +23,7 @@ import { ReportsService } from '../reports/reports.service';
 import { assertWholeOrganization, loadReportAudience } from '../reports/report-audience';
 import { ReportPdfService } from '../reports/report-pdf.service';
 import { PasswordHealthService } from '../password-health/password-health.service';
+import { FeatureGuard, RequireFeature } from '../commercial/feature.guard';
 
 const MAX_COMPARED_CAMPAIGNS = 10;
 
@@ -31,7 +32,7 @@ class CreateReportShareDto {
 }
 
 @Controller('api/v1/campaigns')
-@UseGuards(JwtAuthGuard, PermissionsGuard, ModuleGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard, ModuleGuard, FeatureGuard)
 @RequireModule('SIMULATOR')
 export class CampaignsController {
   constructor(
@@ -80,6 +81,26 @@ export class CampaignsController {
       resourceType: 'campaign',
       resourceId: campaign.id,
     });
+    return campaign;
+  }
+
+  /** Declared before `:id` so the prefill for the edit form is never read as a campaign. */
+  @Get(':id/edit')
+  @RequirePermissions('campaigns.edit')
+  getCampaignForEdit(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+    return this.campaignsService.getEditSetup(this.tenantService.requireTenantId(req.user), id);
+  }
+
+  /** Edits a draft campaign (full setup, same validation as creation). Never creates a second campaign. */
+  @Patch(':id')
+  @RequirePermissions('campaigns.edit')
+  async updateCampaign(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string, @Body() body: CreateCampaignDto) {
+    const organizationId = this.tenantService.requireTenantId(req.user);
+    if (body.groupIds?.length) {
+      await this.groupsService.assertOwnership(organizationId, body.groupIds);
+    }
+    const campaign = await this.campaignsService.update(organizationId, id, body);
+    await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'CAMPAIGN_UPDATED', resourceType: 'campaign', resourceId: id });
     return campaign;
   }
 
@@ -145,6 +166,7 @@ export class CampaignsController {
 
   /** Anonymous, campaign-level distribution of the strength of values typed into the simulated page (hidden below 5 measurements). */
   @Get(':id/report/password-strength')
+  @RequireFeature('password.health')
   @RequirePermissions('reports.view')
   async getPasswordStrength(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
     const result = await this.passwordHealth.campaignStrength(this.tenantService.requireTenantId(req.user), id);
@@ -212,7 +234,7 @@ export class CampaignsController {
     const overview = await this.reportsService.getCampaignOverview(organizationId, id, await loadReportAudience(this.database, req.user!.sub, organizationId));
     const pdf = await this.reportPdfService.generate(overview, organizationId);
     res.set('Content-Type', 'application/pdf');
-    res.set('Content-Disposition', `attachment; filename="rapport-campagne-${id}.pdf"`);
+    res.set('Content-Disposition', `attachment; filename="${this.reportPdfService.fileName(overview)}"`);
     res.send(pdf);
   }
 

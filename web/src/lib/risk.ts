@@ -61,6 +61,77 @@ export const RISK_PERIODS = [
 ] as const;
 export type RiskPeriodKey = (typeof RISK_PERIODS)[number]['key'];
 
+// ---- Maturity and the four behaviours (the reading shown to everybody; the risk index and its five levels stay in the individual detail) ----------------
+
+/** Maturity = 100 − risk index. Solide from 75, À pratiquer from 50, À renforcer below: the same two thresholds for the headline, each behaviour and each person. */
+export const MATURITY_THRESHOLDS = { solid: 75, practice: 50 } as const;
+export type MasteryBand = 'SOLID' | 'PRACTICE' | 'REINFORCE' | 'NOT_MEASURED';
+export type BehaviorKey = 'recognize' | 'credentials' | 'report' | 'learn';
+export type Evolution = 'IMPROVING' | 'STEADY' | 'DECLINING' | 'INSUFFICIENT_DATA';
+export type SupportNeed = 'PRIORITY' | 'ADVISED' | 'FOLLOW' | 'ON_TRACK' | 'NOT_MEASURED';
+
+export const maturityBandOf = (maturity: number | null | undefined): MasteryBand => (maturity === null || maturity === undefined ? 'NOT_MEASURED' : maturity >= MATURITY_THRESHOLDS.solid ? 'SOLID' : maturity >= MATURITY_THRESHOLDS.practice ? 'PRACTICE' : 'REINFORCE');
+
+/** A word AND an icon carry the band; the colour only supports them. No red: a band describes what to practise, it does not blame. */
+export const BAND_META: Record<MasteryBand, { label: string; icon: LucideIcon; chip: string; bar: string; text: string; hex: string }> = {
+  SOLID: { label: 'Solide', icon: ShieldCheck, chip: 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30', bar: 'bg-emerald-500', text: 'text-emerald-700 dark:text-emerald-300', hex: '#10b981' },
+  PRACTICE: { label: 'À pratiquer', icon: Shield, chip: 'bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30', bar: 'bg-amber-400', text: 'text-amber-800 dark:text-amber-300', hex: '#f59e0b' },
+  REINFORCE: { label: 'À renforcer', icon: CircleAlert, chip: 'bg-orange-50 text-orange-800 ring-orange-200 dark:bg-orange-500/15 dark:text-orange-300 dark:ring-orange-500/30', bar: 'bg-orange-500', text: 'text-orange-800 dark:text-orange-300', hex: '#f97316' },
+  NOT_MEASURED: { label: 'Pas encore mesuré', icon: Info, chip: 'bg-slate-100 text-slate-600 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700', bar: 'bg-slate-300', text: 'text-slate-500 dark:text-slate-400', hex: '#94a3b8' },
+};
+
+export const EVOLUTION_META: Record<Evolution, { label: string; tone: 'good' | 'bad' | 'neutral'; symbol: string }> = {
+  IMPROVING: { label: 'En progression', tone: 'good', symbol: '↗' },
+  STEADY: { label: 'Stable', tone: 'neutral', symbol: '→' },
+  DECLINING: { label: 'En recul', tone: 'bad', symbol: '↘' },
+  INSUFFICIENT_DATA: { label: 'Pas encore comparable', tone: 'neutral', symbol: '–' },
+};
+
+/** Vocabulary of accompaniment: a need of support is never a fault. Several levels, none of them a badge of shame. */
+export const SUPPORT_META: Record<SupportNeed, { label: string; chip: string }> = {
+  PRIORITY: { label: 'Accompagnement prioritaire', chip: 'bg-violet-50 text-violet-800 ring-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:ring-violet-500/30' },
+  ADVISED: { label: 'Accompagnement conseillé', chip: 'bg-sky-50 text-sky-800 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-sky-500/30' },
+  FOLLOW: { label: 'À suivre', chip: 'bg-slate-100 text-slate-700 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700' },
+  ON_TRACK: { label: 'Sur la bonne voie', chip: 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30' },
+  NOT_MEASURED: { label: 'Pas encore mesuré', chip: 'bg-slate-100 text-slate-500 ring-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:ring-slate-700' },
+};
+export const SUPPORT_ORDER: SupportNeed[] = ['PRIORITY', 'ADVISED', 'FOLLOW', 'ON_TRACK', 'NOT_MEASURED'];
+
+export type BehaviorCard = {
+  key: BehaviorKey;
+  label: string;
+  definition: string;
+  mastery: number | null;
+  band: MasteryBand;
+  bandLabel: string;
+  evolution: Evolution;
+  evolutionLabel: string;
+  coverage: { measured: number | null; total: number; percent: number | null; belowThreshold: boolean };
+  finding: string;
+  action: { label: string; href: string } | null;
+};
+
+export type MaturityBlock = {
+  value: number;
+  band: MasteryBand;
+  bandLabel: string;
+  change: number | null;
+  evolution: Evolution;
+  evolutionLabel: string;
+  reliability: { level: 'HIGH' | 'MEDIUM' | 'LOW' | 'NONE'; label: string };
+};
+
+export type CoverageBlock = {
+  total: number;
+  measured: number | null;
+  percent: number | null;
+  belowThreshold: boolean;
+  behaviors: Array<{ key: BehaviorKey; label: string; measured: number | null }>;
+  limits: string[];
+};
+
+export type EffectsBlock = { visible: boolean; cases: number; periodDays: number; averageChange: number | null; improved: number | null; method: string; limits: string };
+
 export function levelOf(score: number | null | undefined): RiskLevel | null {
   if (score === null || score === undefined) return null;
   return LEVEL_BOUNDS.find((b) => score >= b.from && score <= b.to)?.level ?? 'VERY_HIGH';
@@ -84,15 +155,22 @@ export type EmployeeRow = {
   employeeId: string;
   name: string;
   email?: string;
+  /** The risk index (0–100, lower is better) and its five levels: kept visible, with their polarity said, for people allowed to see individuals. */
   score: number | null;
   riskLevel: RiskLevel | null;
+  riskLevelLabel: string | null;
+  maturity: number | null;
   confidence: number;
   dataState: DataState;
   trend: RiskTrend;
+  evolution: Evolution;
   trendChange: number | null;
   trendWindowDays: number | null;
   momentum: Momentum;
   priority: number;
+  support: { need: SupportNeed; label: string };
+  workOn: { key: BehaviorKey; label: string; band: MasteryBand } | null;
+  action: { label: string; href: string } | null;
   topFactor: { type: string; label: string } | null;
   lastAssessmentAt: string | null;
   nextAction: { title: string; label: string; href: string; ruleCode: string } | null;
@@ -102,29 +180,44 @@ export type GroupRow = {
   groupId: string;
   name: string;
   users: number;
-  measured: number;
+  /** null = hidden (too few measured people, or deducible from other figures shown). */
+  measured: number | null;
   suppressed: boolean;
+  suppressedReason: 'TOO_FEW' | 'COMPLEMENT' | null;
+  maturity: number | null;
+  band: MasteryBand | null;
   score: number | null;
   riskLevel: RiskLevel | null;
   trend: RiskTrend;
+  evolution: Evolution;
   confidence: number | null;
   clickRate: number | null;
   reportingRate: number | null;
-  coverage: number;
+  coverage: number | null;
+  workOn: { key: BehaviorKey; label: string; band: MasteryBand } | null;
 };
 
 export type Overview = {
+  /** Set by the server for an organisation whose offer has the global score and its trend only (no `risk.detail`): every detail field is then absent. */
+  lite?: boolean;
   learning?: import('./learning-types').LearningSummary;
   /** The organisation's confidentiality threshold (Paramètres → Human Risk) — quoted by the page, never a fixed 5. */
   minGroupSize?: number;
-  state: DataState;
+  state: DataState | 'SUPPRESSED';
   period: RiskPeriodKey;
   scope: 'ORGANIZATION' | 'GROUP';
+  /** True when nothing collective may be shown: too few measured people, or a group deducible from other figures. */
   suppressed?: boolean;
+  suppressedReason?: 'TOO_FEW' | 'COMPLEMENT' | null;
   individualAccess: boolean;
   model: { version: string; name: string };
   calculatedAt: string | null;
   calculatedOn?: string;
+  /** The maturity headline (100 − risk index). */
+  maturity: MaturityBlock | null;
+  behaviors: BehaviorCard[] | null;
+  coverage: CoverageBlock;
+  /** The risk index, internal: kept for the detail views and the assistant. */
   hero: {
     score: number | null;
     riskLevel: RiskLevel | null;
@@ -138,23 +231,11 @@ export type Overview = {
     users: number;
     measured: number;
   } | null;
-  kpis: {
-    humanRisk: { value: number | null; delta: number | null };
-    phishing: { value: number | null; delta: number | null };
-    reportingRate: { value: number | null; delta: number | null };
-    trainingEffectiveness: { averageReduction: number | null; measured: number; improved: number } | null;
-    coverage: { value: number; delta: number | null };
-  } | null;
-  series: Array<{ date: string; score: number | null; confidence: number }>;
+  series: Array<{ date: string; score: number | null; maturity: number | null; confidence: number }>;
   markers: Array<{ date: string; type: 'CAMPAIGN' | 'INTERVENTION'; label: string }>;
-  distribution: { counts: Record<RiskLevel | 'unmeasured', number>; percent: Record<RiskLevel, number> } | null;
-  dimensions: Array<{ key: string; label: string; value: number | null; configDependent?: boolean }> | null;
-  topRiskDrivers: Driver[];
-  positiveSignals: Driver[];
   recommendations: Recommendation[];
   priorityActions: Recommendation[];
   groups: GroupRow[];
-  attentionEmployees: EmployeeRow[] | null;
   executiveSummary: string;
 };
 
@@ -170,7 +251,7 @@ export const relativeDays = (iso: string | null | undefined) => {
 };
 
 
-// ---- Action Center, combinations, What-if -----------------------------------------------------------------------------------
+// ---- Action Center, combinations -----------------------------------------------------------------------------------
 
 export type PriorityBand = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
 export const PRIORITY_BANDS: PriorityBand[] = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
@@ -191,6 +272,10 @@ export type ActionItem = {
   reason: string;
   action: { type: string; label: string; href: string };
   expectedOutcome: string;
+  why: string;
+  howToKnow: string;
+  behavior: BehaviorKey | null;
+  programHref: string | null;
   affected: number | null;
   affectedHidden: boolean;
   population: number;
@@ -205,30 +290,15 @@ export type ActionCenterData = {
   /** The organisation's confidentiality threshold (Paramètres → Human Risk) — quoted by the page, never a fixed 5. */
   minGroupSize?: number;
   population: number;
-  measured: number;
+  measured: number | null;
   bands: Record<PriorityBand, number>;
   items: ActionItem[];
   resolved: Array<{ title: string; closedAt: string; ruleCode: string }>;
-};
-
-export type SimulatorOptions = {
-  calculatedOn: string | null;
-  measuredPeople: number;
-  pendingTrainingPeople: number;
-  priorityPeople: number;
-  maxPeople: number;
-  measuredEffect: { interventions: number; averageReduction: number | null; required: number; sufficient: boolean };
-};
-
-export type SimulationResult = {
-  before: number | null;
-  after: number | null;
-  change: number | null;
-  confidence: number;
-  dataState: DataState;
-  parts: { completePendingTrainings: number | null; trainPriorityPeople: number | null };
-  scenarios: Array<{ key: string; requested: boolean; people: number; applied: boolean; note: string }>;
-  disclaimer: string;
+  suppressed: boolean;
+  /** The coverage of the measure: its own block, never part of the ranking of actions. */
+  dataQuality: CoverageBlock;
+  /** What was OBSERVED after past interventions — never extrapolated. */
+  effects: EffectsBlock;
 };
 
 export type Combination = { code: string; title: string; severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'; why: string };

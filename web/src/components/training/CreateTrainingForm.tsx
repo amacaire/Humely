@@ -16,6 +16,7 @@ import {
 import { ChipGroup, type ChipOption } from './ChipGroup';
 import { CategoryIcon } from './TrainingThumbnail';
 import { PreviewLabel, TrainingPreviewCard } from './TrainingPreviewCard';
+import { CreatePathStep } from '../training-create/CreatePathStep';
 
 const THUMBNAIL_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 const MAX_THUMBNAIL_BYTES = 5 * 1024 * 1024;
@@ -62,6 +63,10 @@ export function CreateTrainingForm({ scope = ORG_SCOPE }: { scope?: TrainingScop
   const [thumbnailFileError, setThumbnailFileError] = useState('');
   const thumbnailInputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState('');
+  // An organisation's author confirms this form, then chooses how to build the formation (a model, the AI, a blank page): the formation exists only after that choice.
+  // Humely's own catalogue keeps the complete form and creates straight away.
+  const guided = scope.key === 'organization';
+  const [phase, setPhase] = useState<'form' | 'path'>('form');
   // Where the person was heading when asked to confirm leaving (Annuler, a menu link…).
   const [leavingTo, setLeavingTo] = useState<string | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
@@ -69,7 +74,7 @@ export function CreateTrainingForm({ scope = ORG_SCOPE }: { scope?: TrainingScop
   const thumbUrlRef = useRef<HTMLInputElement>(null);
 
   const durationInvalid = customDuration.trim() !== '' && (durationMinutes === null || durationMinutes < 1 || durationMinutes > 480);
-  const titleError = titleTouched && !title.trim() ? 'Donnez un titre au cours.' : null;
+  const titleError = titleTouched && !title.trim() ? 'Donnez un titre à la formation.' : null;
   const thumbnailTrimmed = thumbnailUrl.trim();
   const thumbnailInvalid = thumbnailTrimmed !== '' && !looksLikeImageUrl(thumbnailTrimmed);
 
@@ -102,6 +107,17 @@ export function CreateTrainingForm({ scope = ORG_SCOPE }: { scope?: TrainingScop
     if (thumbnailFile) removeThumbnailFile();
   };
 
+  // The cover the author picked as a file can only be uploaded once the formation exists: done right after, and a failure never undoes the creation.
+  const uploadCover = async (trainingId: string) => {
+    if (!thumbnailFile) return;
+    try {
+      const { url } = await apiUpload<{ url: string }>(`${scope.apiBase}/${trainingId}/images`, thumbnailFile);
+      await apiFetch(`${scope.apiBase}/${trainingId}`, { method: 'PATCH', body: JSON.stringify({ thumbnailUrl: `${getApiOrigin()}${url}` }) });
+    } catch (cause) {
+      toast.error(`Formation créée, mais ${cause instanceof HttpError ? cause.message.charAt(0).toLowerCase() + cause.message.slice(1) : 'l’image n’a pas pu être importée.'} Vous pouvez réessayer depuis les réglages de la formation.`);
+    }
+  };
+
   const create = useMutation({
     mutationFn: async () => {
       // Only the metadata: the organization, the scope, the status and the author are decided by the server.
@@ -116,25 +132,11 @@ export function CreateTrainingForm({ scope = ORG_SCOPE }: { scope?: TrainingScop
           ...(thumbnailTrimmed ? { thumbnailUrl: thumbnailTrimmed } : {}),
         }),
       });
-      // The upload endpoint needs an existing course to attach the file to (it is scoped to one, like every
-      // other content-image upload in the Studio) — so the file picked above is uploaded only now, the instant
-      // the course itself exists, then saved onto it. From the person's side this is still one single action:
-      // click "Créer le cours" once, nothing in the UI asks them to go find a second screen for the image.
-      if (thumbnailFile) {
-        try {
-          const { url } = await apiUpload<{ url: string }>(`${scope.apiBase}/${created.id}/images`, thumbnailFile);
-          await apiFetch(`${scope.apiBase}/${created.id}`, { method: 'PATCH', body: JSON.stringify({ thumbnailUrl: `${getApiOrigin()}${url}` }) });
-        } catch (cause) {
-          return { created, thumbnailUploadError: cause instanceof HttpError ? cause.message : 'Impossible d’importer cette image.' };
-        }
-      }
-      return { created, thumbnailUploadError: null as string | null };
+      await uploadCover(created.id);
+      return { created };
     },
-    onSuccess: ({ created, thumbnailUploadError }) => {
+    onSuccess: ({ created }) => {
       void queryClient.invalidateQueries({ queryKey: [scope.queryRoot] });
-      // The course itself was created successfully either way — a failed image upload is never a reason to make
-      // the person redo the whole form; they land in the Studio, where the image can be retried from Réglages.
-      if (thumbnailUploadError) toast.error(`Cours créé, mais ${thumbnailUploadError.charAt(0).toLowerCase()}${thumbnailUploadError.slice(1)} Vous pouvez réessayer depuis les réglages du cours.`);
       router.push(scope.editHref(created.id));
     },
     onError: (cause) => setError(friendlyError(cause, 'create')),
@@ -142,7 +144,7 @@ export function CreateTrainingForm({ scope = ORG_SCOPE }: { scope?: TrainingScop
 
   const canSubmit = title.trim().length > 0 && !durationInvalid && !thumbnailInvalid && !thumbnailFileError;
   // Something typed that "Annuler", a link or closing the tab would lose — asked first. Not once the course is being created.
-  const dirty = !create.isPending && !create.isSuccess && Boolean(title.trim() || description.trim() || category !== DEFAULT_CATEGORY || difficulty || durationMinutes !== null || thumbnailTrimmed || thumbnailFile);
+  const dirty = phase === 'form' && !create.isPending && !create.isSuccess && Boolean(title.trim() || description.trim() || category !== DEFAULT_CATEGORY || difficulty || durationMinutes !== null || thumbnailTrimmed || thumbnailFile);
   useUnsavedChangesWarning(dirty);
   useInAppLeaveGuard(dirty, setLeavingTo);
   const problems = [!title.trim() && 'le titre', durationInvalid && 'la durée', (thumbnailInvalid || thumbnailFileError) && 'l’image de couverture'].filter(Boolean) as string[];
@@ -152,16 +154,20 @@ export function CreateTrainingForm({ scope = ORG_SCOPE }: { scope?: TrainingScop
     e.preventDefault();
     setTitleTouched(true);
     setError('');
-    if (canSubmit) { create.mutate(); return; }
+    if (canSubmit) { if (guided) setPhase('path'); else create.mutate(); return; }
     const first = !title.trim() ? titleRef.current : durationInvalid ? customDurationRef.current : thumbUrlRef.current;
     first?.focus();
     first?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
 
+  if (guided && phase === 'path') {
+    return <CreatePathStep title={title.trim()} description={description.trim()} thumbnailUrl={thumbnailTrimmed} scope={scope} onBack={() => setPhase('form')} afterCreate={uploadCover} />;
+  }
+
   return (
     <div className="mx-auto max-w-[1400px] space-y-5">
       <header className="min-w-0">
-        <h2 className="text-3xl font-bold tracking-tight text-slate-950 dark:text-slate-100">Créer un cours</h2>
+        <h2 className="text-3xl font-bold tracking-tight text-slate-950 dark:text-slate-100">Créer une formation</h2>
         <p className="mt-1.5 max-w-2xl text-sm leading-6 text-slate-500 dark:text-slate-400">{scope.createCopy.subtitle}</p>
       </header>
 
@@ -174,7 +180,7 @@ export function CreateTrainingForm({ scope = ORG_SCOPE }: { scope?: TrainingScop
           <Section title="Informations générales">
             <div>
               <div className="flex items-baseline justify-between gap-2">
-                <label htmlFor="t-title" className={labelClass}>Titre du cours <span className="font-normal text-slate-500 dark:text-slate-400">(obligatoire)</span></label>
+                <label htmlFor="t-title" className={labelClass}>Titre de la formation <span className="font-normal text-slate-500 dark:text-slate-400">(obligatoire)</span></label>
                 <span aria-hidden className={counterClass}>{title.length}/160</span>
               </div>
               <input id="t-title" ref={titleRef} value={title} onChange={(e) => setTitle(e.target.value)} onBlur={() => setTitleTouched(true)} maxLength={160} required aria-required="true" aria-invalid={Boolean(titleError)} aria-describedby={titleError ? 't-title-err' : undefined} placeholder="Ex. Reconnaître une fausse facture" className={`mt-1.5 ${fieldClass} ${titleError ? 'border-rose-400 dark:border-rose-500/70' : ''}`} />
@@ -191,7 +197,8 @@ export function CreateTrainingForm({ scope = ORG_SCOPE }: { scope?: TrainingScop
             </div>
           </Section>
 
-          <Section title="Classement" description="Pour retrouver le cours dans la bibliothèque et savoir combien de temps prévoir.">
+          {!guided && (
+          <Section title="Classement" description="Pour retrouver la formation dans la bibliothèque et savoir combien de temps prévoir.">
             <div>
               <span className={labelClass}>Catégorie</span>
               <div className="mt-1.5"><ChipGroup label="Catégorie" options={CATEGORY_OPTIONS} value={category} onChange={setCategory} /></div>
@@ -218,8 +225,9 @@ export function CreateTrainingForm({ scope = ORG_SCOPE }: { scope?: TrainingScop
               {durationInvalid && <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">Une durée entre 1 et 480 minutes.</p>}
             </div>
           </Section>
+          )}
 
-          <Section title="Image de couverture" description="Facultative. Sans image, la carte du cours prend la couleur et l’icône de sa catégorie.">
+          <Section title="Image de couverture" description="Facultative. Sans image, la carte de la formation prend la couleur et l’icône de sa catégorie.">
             {thumbnailFile ? (
               <div className="flex items-center gap-3 rounded-xl border border-slate-200 dark:border-slate-800 p-2.5">
                 {/* eslint-disable-next-line @next/next/no-img-element -- a local blob: preview, not a remote image next/image would need configuring for. */}
@@ -257,7 +265,7 @@ export function CreateTrainingForm({ scope = ORG_SCOPE }: { scope?: TrainingScop
             </p>
             <div className="flex shrink-0 justify-end gap-2.5">
               <button type="button" onClick={() => (dirty ? setLeavingTo(scope.listHref) : router.push(scope.listHref))} className="inline-flex min-h-11 items-center rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">Annuler</button>
-              <button type="submit" disabled={create.isPending} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white outline-none hover:bg-slate-800 focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2 disabled:opacity-50 dark:bg-violet-600 dark:hover:bg-violet-500 dark:focus-visible:ring-offset-slate-900">{create.isPending && <Loader2 size={14} aria-hidden className="animate-spin motion-reduce:animate-none" />}{create.isPending ? (thumbnailFile ? 'Création et import…' : 'Création…') : 'Créer et ouvrir le studio'}</button>
+              <button type="submit" disabled={create.isPending} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white outline-none hover:bg-slate-800 focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2 disabled:opacity-50 dark:bg-violet-600 dark:hover:bg-violet-500 dark:focus-visible:ring-offset-slate-900">{create.isPending && <Loader2 size={14} aria-hidden className="animate-spin motion-reduce:animate-none" />}{create.isPending ? (thumbnailFile ? 'Création et import…' : 'Création…') : guided ? 'Continuer' : 'Créer et ouvrir le studio'}</button>
             </div>
           </div>
         </div>
@@ -273,8 +281,8 @@ export function CreateTrainingForm({ scope = ORG_SCOPE }: { scope?: TrainingScop
         onClose={() => setLeavingTo(null)}
         onConfirm={() => { const href = leavingTo; setLeavingTo(null); if (href) router.push(href); }}
         tone="warning"
-        title="Abandonner ce cours ?"
-        consequences={['Le cours n’a pas encore été créé : ce que vous avez saisi sera perdu.']}
+        title="Abandonner cette formation ?"
+        consequences={['La formation n’a pas encore été créée : ce que vous avez saisi sera perdu.']}
         confirmLabel="Abandonner"
       />
     </div>

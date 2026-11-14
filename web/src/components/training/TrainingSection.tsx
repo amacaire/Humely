@@ -5,6 +5,8 @@ import { useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../../lib/api';
+import { useAuth } from '../../lib/auth-context';
+import { friendlyError } from '../../lib/training';
 import { useToast } from '../../lib/toast-context';
 import { Pagination } from '../ui/Pagination';
 import type { LibrarySort, TrainingCardData, TrainingPage } from '../../lib/training';
@@ -70,11 +72,19 @@ export function TrainingSection({
     onError: (cause) => toast.error(cause instanceof Error ? cause.message : 'Remise en brouillon impossible'),
   });
   const onUnpublish = canEdit ? (training: TrainingCardData) => unpublish.mutate(training) : undefined;
+  // Permanent deletion of a draft that never reached learners (the server refuses anything else). Gated by its own permission.
+  const { hasPermission } = useAuth();
+  const removeDraft = useMutation({
+    mutationFn: (training: TrainingCardData) => apiFetch(`/trainings/${training.id}/draft`, { method: 'DELETE' }),
+    onSuccess: () => { toast.success('Brouillon supprimé.'); void queryClient.invalidateQueries({ queryKey: ['trainings', 'library'] }); },
+    onError: (cause) => toast.error(friendlyError(cause, 'delete')),
+  });
+  const onDeleteDraft = hasPermission('training.delete') ? (training: TrainingCardData) => removeDraft.mutate(training) : undefined;
   return (
     <section id={id} aria-label={`${label} — résultats`} className="space-y-3">
       <div className="flex min-h-9 flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
         <p aria-live="polite">
-          {page && total > 0 ? `${total} cours${hasFilters ? ' correspondant à ces filtres' : ''}` : ''}
+          {page && total > 0 ? `${total} formation${total > 1 ? 's' : ''}${hasFilters ? ' correspondant à ces filtres' : ''}` : ''}
           {page && total > 0 && hasFilters && <> · <button type="button" onClick={onReset} className="font-semibold text-violet-700 hover:underline dark:text-violet-300">Réinitialiser les filtres</button></>}
         </p>
         {viewSwitch}
@@ -90,7 +100,7 @@ export function TrainingSection({
       ) : !page || page.data.length === 0 ? (
         hasFilters ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center dark:border-slate-700 dark:bg-slate-900">
-            <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">Aucun cours ne correspond à ces filtres.</p>
+            <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">Aucune formation ne correspond à ces filtres.</p>
             <button type="button" onClick={onReset} className="mt-3 inline-flex min-h-10 items-center rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">Réinitialiser les filtres</button>
           </div>
         ) : empty
@@ -100,7 +110,7 @@ export function TrainingSection({
             <TrainingList courses={page.data} canEdit={canEdit} sort={sort} onSort={onSort} onAssign={setAssigning} onDuplicate={onDuplicate} showStatus={showStatus} />
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-              {page.data.map((training) => <TrainingCard key={training.id} training={training} canEdit={canEdit} showOrigin={showOrigin} onAssign={setAssigning} onDuplicate={onDuplicate} onPublish={onPublish} onUnpublish={onUnpublish} />)}
+              {page.data.map((training) => <TrainingCard key={training.id} training={training} canEdit={canEdit} showOrigin={showOrigin} onAssign={setAssigning} onDuplicate={onDuplicate} onPublish={onPublish} onUnpublish={onUnpublish} onDeleteDraft={onDeleteDraft} />)}
             </div>
           )}
           {page.pagination.totalPages > 1 && <Pagination page={page.pagination.page} pageSize={pageSize} total={total} onPageChange={onPage} />}

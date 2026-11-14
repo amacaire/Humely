@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CampaignPasswordStrengthCard } from '../../../../../components/password-health/CampaignPasswordStrengthCard';
 import { CampaignLearningCard } from '../../../../../components/learning/LearningKpis';
 import { apiFetch, getAccessToken, bearerHeaders } from '../../../../../lib/api';
+import { pdfDownloadName } from '../../../../../lib/report-pdf';
 import { useAuth } from '../../../../../lib/auth-context';
 import { useToast } from '../../../../../lib/toast-context';
 import { FunnelChart, type FunnelStep } from '../../../../../components/analytics/FunnelChart';
@@ -113,7 +114,7 @@ async function downloadPdf(campaignId: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `rapport-campagne-${campaignId}.pdf`;
+  a.download = pdfDownloadName(res, 'rapport-campagne.pdf');
   document.body.appendChild(a);
   a.click();
   a.remove();

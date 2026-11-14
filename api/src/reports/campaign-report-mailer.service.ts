@@ -78,7 +78,7 @@ export class CampaignReportMailerService {
         url: `${appBaseUrl()}/campaigns/${campaignId}/report`,
         observationDays: overview.campaign?.observationDays,
       });
-      const attachments = [{ filename: `rapport-campagne-${campaignId}.pdf`, content: pdf, contentType: 'application/pdf' }];
+      const attachments = [{ filename: this.reportPdfService.fileName(overview), content: pdf, contentType: 'application/pdf' }];
 
       for (const to of recipients) {
         try {

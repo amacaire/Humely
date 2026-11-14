@@ -9,9 +9,9 @@ const labels = (c: (p: string) => boolean) => visibleGroups(c).map((g) => [g.gro
 describe('the two product areas', () => {
   it('splits phishing simulation from training, each with its own pages', () => {
     expect(labels(everything)).toEqual([
-      ['Simulateur', ['Campagnes', 'Automatisation', 'Modèles de campagnes', 'Pages de simulation', 'Modèles d’e-mails', 'Signalements']],
-      ['Académie', ['Bibliothèque de cours', 'Mes cours', 'Rapport de formation', 'Programmes de formation']],
-      ['Risque humain', ['Vue d’ensemble', 'Actions prioritaires', 'Personnes à suivre', 'Groupes', 'Fuites de données']],
+      ['Simulateur', ['Campagnes', 'Automatisation', 'Modèles de campagnes', 'Pages de simulation', 'Modèles d’e-mails', 'Ressources visuelles', 'Signalements']],
+      ['Académie', ['Formations Humely', 'Mes formations', 'Rapport de formation', 'Programmes de formation']],
+      ['Risque humain', ['Vue d’ensemble', 'Actions prioritaires', 'Accompagnement', 'Groupes', 'Fuites de données']],
       ['Sentinel', ['Vue d’ensemble', 'Constats', 'Recommandations', 'Comptes', 'Comptes privilégiés', 'Corrélations', 'Connexions']],
       ['Employés', ['Employés', 'Groupes']],
       ['Rapports', ['Résultats de simulation', 'Archives des rapports']],
@@ -34,10 +34,31 @@ describe('the two product areas', () => {
 describe('permissions', () => {
   it('hides a page the member may not open, and a group with nothing left disappears', () => {
     const bare = labels(can());
-    expect(bare.find(([g]) => g === 'Simulateur')![1]).not.toContain('Modèles de campagnes');
+    expect(bare.find(([g]) => g === 'Simulateur')).toBeUndefined();
+    expect(labels(can('campaigns.view')).find(([g]) => g === 'Simulateur')![1]).not.toContain('Modèles de campagnes');
     expect(bare.find(([g]) => g === 'Académie')).toBeUndefined();
-    expect(bare.find(([g]) => g === 'Rapports')![1]).toEqual(['Résultats de simulation', 'Archives des rapports']);
+    expect(bare.find(([g]) => g === 'Rapports')).toBeUndefined();
     expect(bare.find(([g]) => g === 'Risque humain')).toBeUndefined();
+  });
+  it('shows a member with no permission at all nothing of the product — least privilege, not a default menu', () => {
+    expect(labels(can())).toEqual([]);
+  });
+  it('declares a permission on EVERY page of the menu: an entry with none would be shown to every role', () => {
+    const open = NAV_GROUPS.flatMap((g) => g.leaves).filter((l) => !l.permission).map((l) => l.href);
+    expect(open).toEqual([]);
+  });
+  it('a "Formation Only" member (training.view alone) sees the Académie and nothing else', () => {
+    expect(labels(can('training.view'))).toEqual([['Académie', ['Formations Humely', 'Mes formations', 'Rapport de formation']]]);
+  });
+  it('a member of several modules sees exactly those modules', () => {
+    const groups = labels(can('training.view', 'employees.view', 'campaigns.view'));
+    expect(groups.map(([g]) => g)).toEqual(['Simulateur', 'Académie', 'Employés']);
+    expect(groups.find(([g]) => g === 'Simulateur')![1]).toEqual(['Campagnes']);
+    expect(groups.find(([g]) => g === 'Employés')![1]).toEqual(['Employés']);
+  });
+  it('hides the groups page from someone who may list people but not groups', () => {
+    expect(labels(can('employees.view')).find(([g]) => g === 'Employés')![1]).toEqual(['Employés']);
+    expect(labels(can('employees.view', 'groups.view')).find(([g]) => g === 'Employés')![1]).toEqual(['Employés', 'Groupes']);
   });
   it('gives the Cyber League an area of its own, independent from the Académie', () => {
     expect(labels(can('gamification.view')).find(([g]) => g === 'Cyber League')![1]).toEqual(['Cyber League']);
@@ -47,11 +68,11 @@ describe('permissions', () => {
   it('shows the risk pages the member may open: the list of people needs the individual-scores permission', () => {
     const risk = (c: (p: string) => boolean) => labels(c).find(([g]) => g === 'Risque humain')![1];
     expect(risk(can('risk.view'))).toEqual(['Vue d’ensemble', 'Actions prioritaires', 'Groupes', 'Fuites de données']);
-    expect(risk(can('risk.view', 'risk.individual.view'))).toContain('Personnes à suivre');
+    expect(risk(can('risk.view', 'risk.individual.view'))).toContain('Accompagnement');
   });
   it('shows the Académie as soon as one of its pages is allowed', () => {
     expect(labels(can('programs.view')).find(([g]) => g === 'Académie')![1]).toEqual(['Programmes de formation']);
-    expect(labels(can('training.view')).find(([g]) => g === 'Académie')![1]).toEqual(['Bibliothèque de cours', 'Mes cours', 'Rapport de formation']);
+    expect(labels(can('training.view')).find(([g]) => g === 'Académie')![1]).toEqual(['Formations Humely', 'Mes formations', 'Rapport de formation']);
   });
   it('keeps the footer to Configuration and Help — never the admin console, which is its own app now, even for platform admins', () => {
     expect(visibleItems(FOOTER_ITEMS, everything, false).map((i) => i.label)).toEqual(['Configuration', 'Aide']);
@@ -67,14 +88,15 @@ describe('which page is highlighted', () => {
     expect(at('/campaigns/123/report')).toBe('Simulateur › Campagnes');
     expect(at('/campaigns/new')).toBe('Simulateur › Campagnes');
     expect(at('/page-templates/xyz')).toBe('Simulateur › Pages de simulation');
-    expect(at('/formations/create')).toBe('Académie › Mes cours');
-    expect(at('/formations/abc/edit')).toBe('Académie › Mes cours');
-    expect(at('/formations/abc/edit/')).toBe('Académie › Mes cours');
-    expect(at('/training/abc')).toBe('Académie › Bibliothèque de cours');
+    expect(at('/studio/assets')).toBe('Simulateur › Ressources visuelles');
+    expect(at('/formations/create')).toBe('Académie › Mes formations');
+    expect(at('/formations/abc/edit')).toBe('Académie › Mes formations');
+    expect(at('/formations/abc/edit/')).toBe('Académie › Mes formations');
+    expect(at('/training/abc')).toBe('Académie › Formations Humely');
     expect(at('/achievements')).toBe('Cyber League › Cyber League');
     expect(at('/employees/import')).toBe('Employés › Employés');
     expect(at('/risk/groups/abc')).toBe('Risque humain › Groupes');
-    expect(at('/risk/employees/abc')).toBe('Risque humain › Personnes à suivre');
+    expect(at('/risk/employees/abc')).toBe('Risque humain › Accompagnement');
     expect(at('/risk/actions')).toBe('Risque humain › Actions prioritaires');
     expect(at('/risk/exposure')).toBe('Risque humain › Fuites de données');
     expect(at('/risk')).toBe('Risque humain › Vue d’ensemble');
@@ -82,11 +104,11 @@ describe('which page is highlighted', () => {
   it('gives the most specific page to its own row (longest match wins)', () => {
     expect(at('/campaigns/library')).toBe('Simulateur › Modèles de campagnes');
     expect(at('/formations/reports')).toBe('Académie › Rapport de formation');
-    expect(at('/formations/mes-cours')).toBe('Académie › Mes cours');
-    expect(at('/formations')).toBe('Académie › Bibliothèque de cours');
+    expect(at('/formations/mes-cours')).toBe('Académie › Mes formations');
+    expect(at('/formations')).toBe('Académie › Formations Humely');
     // A course's detail page is either a Humely course or one of the organization's: the URL cannot say, so by default it is the library
-    // and the page itself declares "Mes cours" for an own course (nav-hint.ts).
-    expect(at('/formations/3f2c1a9e-0000-4000-8000-000000000000')).toBe('Académie › Bibliothèque de cours');
+    // and the page itself declares "Mes formations" for an own course (nav-hint.ts).
+    expect(at('/formations/3f2c1a9e-0000-4000-8000-000000000000')).toBe('Académie › Formations Humely');
     expect(at('/formations/reports/users/abc')).toBe('Académie › Rapport de formation');
     expect(at('/employees/groups')).toBe('Employés › Groupes');
   });
@@ -106,9 +128,27 @@ describe('which page is highlighted', () => {
 describe('navigation hint', () => {
   it('lets a page that cannot be told apart by its URL declare its entry', async () => {
     const { leafByHref } = await import('./nav-groups');
-    expect(leafByHref('/formations/mes-cours')?.leaf.label).toBe('Mes cours');
-    expect(leafByHref('/formations')?.leaf.label).toBe('Bibliothèque de cours');
+    expect(leafByHref('/formations/mes-cours')?.leaf.label).toBe('Mes formations');
+    expect(leafByHref('/formations')?.leaf.label).toBe('Formations Humely');
     expect(leafByHref('/nope')).toBeNull();
+  });
+});
+
+describe('products the offer does not include', () => {
+  const all = () => true;
+  it('keeps them visible and marks them planLocked, still openable', () => {
+    const risk = visibleGroups(all, new Set(), new Set(['RISK'])).find((g) => g.group.id === 'risk')!;
+    expect(risk.leaves.length).toBeGreaterThan(0);
+    expect(risk.leaves.every((l) => l.planLocked && !l.locked)).toBe(true);
+    const simulator = visibleGroups(all, new Set(), new Set(['RISK'])).find((g) => g.group.id === 'simulator')!;
+    expect(simulator.leaves.some((l) => l.planLocked)).toBe(false);
+  });
+  it('a product switched off by staff is "locked", never also "planLocked"', () => {
+    const risk = visibleGroups(all, new Set(['RISK']), new Set(['RISK'])).find((g) => g.group.id === 'risk')!;
+    expect(risk.leaves.every((l) => l.locked && !l.planLocked)).toBe(true);
+  });
+  it('by default nothing is plan-locked', () => {
+    expect(visibleGroups(all).every((g) => g.leaves.every((l) => !l.planLocked))).toBe(true);
   });
 });
 
@@ -120,5 +160,24 @@ describe('locked product modules', () => {
     expect(academy.leaves.every((l) => l.locked)).toBe(true);
     const simulator = groups.find((g) => g.group.id === 'simulator')!;
     expect(simulator.leaves.some((l) => l.locked)).toBe(false);
+  });
+});
+
+describe('features an offer only includes in part', () => {
+  it('marks the risk detail pages, not the overview, when the offer lacks `risk.detail` (Essentiel: the score only)', () => {
+    const risk = visibleGroups(everything, new Set(), new Set(), new Set(['risk.detail'])).find((g) => g.group.id === 'risk')!;
+    expect(risk.leaves.find((l) => l.label === 'Vue d’ensemble')!.planLocked).toBe(false);
+    for (const label of ['Actions prioritaires', 'Accompagnement', 'Groupes', 'Fuites de données']) expect(risk.leaves.find((l) => l.label === label)!.planLocked).toBe(true);
+  });
+  it('marks Mes formations and the report archive when the offer lacks Course Studio and the archive', () => {
+    const groups = visibleGroups(everything, new Set(), new Set(), new Set(['course.studio', 'reports.archive']));
+    expect(groups.find((g) => g.group.id === 'academy')!.leaves.find((l) => l.label === 'Mes formations')!.planLocked).toBe(true);
+    expect(groups.find((g) => g.group.id === 'insights')!.leaves.find((l) => l.label === 'Archives des rapports')!.planLocked).toBe(true);
+    expect(groups.find((g) => g.group.id === 'academy')!.leaves.find((l) => l.label === 'Formations Humely')!.planLocked).toBe(false);
+  });
+  it('marks nothing when no feature is missing, and never marks a page staff switched off as plan-locked', () => {
+    expect(visibleGroups(everything).flatMap((g) => g.leaves).some((l) => l.planLocked)).toBe(false);
+    const off = visibleGroups(everything, new Set(['RISK']), new Set(), new Set(['risk.detail'])).find((g) => g.group.id === 'risk')!;
+    expect(off.leaves.every((l) => l.locked && !l.planLocked)).toBe(true);
   });
 });

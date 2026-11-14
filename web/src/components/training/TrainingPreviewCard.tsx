@@ -19,7 +19,7 @@ export function TrainingPreviewCard({ draft }: { draft: PreviewDraft }) {
           <span className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">{draft.category}</span>
           <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-800/60">Brouillon</span>
         </div>
-        <h3 className="mt-2 text-[15px] font-bold leading-snug text-slate-950 dark:text-slate-100">{draft.title.trim() || 'Titre du cours'}</h3>
+        <h3 className="mt-2 text-[15px] font-bold leading-snug text-slate-950 dark:text-slate-100">{draft.title.trim() || 'Titre de la formation'}</h3>
         <p className="mt-1 line-clamp-2 min-h-[2.5rem] text-xs leading-5 text-slate-500 dark:text-slate-400">{draft.description.trim() || 'La description apparaîtra ici.'}</p>
         {meta && <p className="mt-3 flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-400"><Clock size={12} aria-hidden />{meta}</p>}
       </div>
@@ -28,5 +28,5 @@ export function TrainingPreviewCard({ draft }: { draft: PreviewDraft }) {
 }
 
 export function PreviewLabel() {
-  return <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300"><Sparkles size={13} aria-hidden className="text-violet-500" />Aperçu de la carte dans « Mes cours »</p>;
+  return <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300"><Sparkles size={13} aria-hidden className="text-violet-500" />Aperçu de la carte dans « Mes formations »</p>;
 }

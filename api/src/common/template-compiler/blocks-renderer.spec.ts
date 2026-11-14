@@ -30,11 +30,13 @@ describe('renderBlocksToEmailHtml', () => {
     expect((html.match(/<td/g) ?? []).length).toBeGreaterThanOrEqual(3); // outer + 2 columns
   });
 
-  it('only ever uses width/valign via CSS, never as bare HTML attributes on <table>/<td>', () => {
+  it('uses width/valign via CSS, with one exception: the content table also carries a width attribute, because Outlook ignores max-width', () => {
     const doc = validateBlockDocument({ version: 1, blocks: [columns] });
     const html = renderBlocksToEmailHtml(doc);
-    expect(html).not.toMatch(/<table[^>]*\swidth=/);
     expect(html).not.toMatch(/<td[^>]*\svalign=/);
+    const widthTables = html.match(/<table[^>]*\swidth="[^"]*"/g) ?? [];
+    expect(widthTables).toHaveLength(1);
+    expect(widthTables[0]).toContain(`width="${doc.designTokens.contentWidth}"`);
   });
 });
 
@@ -87,10 +89,13 @@ describe('column width ratios', () => {
     expect(html).toContain('width:70%');
   });
 
-  it('respects the same ratio in landing via flex-basis', () => {
+  it('respects the same ratio in landing through flex-grow over a zero basis', () => {
     const html = renderBlocksToLandingHtml(validateBlockDocument({ version: 1, blocks: [asymmetric] }));
-    expect(html).toContain('flex:1 1 30%');
-    expect(html).toContain('flex:1 1 70%');
+    // A percentage basis plus a gap adds up to more than the row and wraps the second column onto its own line on a wide
+    // screen; a zero basis shares what is left after the gap, in the configured ratio.
+    expect(html).toContain('flex:30 1 0%');
+    expect(html).toContain('flex:70 1 0%');
+    expect(html).not.toMatch(/flex:1 1 \d+%/);
   });
 
   it('falls back to an even split when widths are missing, wrong count, or absurd', () => {

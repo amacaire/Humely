@@ -22,8 +22,10 @@ describe('validateBlockDocument', () => {
     expect(doc.blocks).toHaveLength(1);
   });
 
-  it('rejects an empty block list', () => {
-    expect(() => validateBlockDocument({ version: 1, blocks: [] })).toThrow();
+  it('accepts an empty block list (a blank canvas is a valid document) but still rejects a block list that is not a list', () => {
+    expect(validateBlockDocument({ version: 1, blocks: [] }).blocks).toEqual([]);
+    expect(() => validateBlockDocument({ version: 1, blocks: 'x' })).toThrow();
+    expect(() => validateBlockDocument({ version: 1 })).toThrow();
   });
 
   it('rejects an unsupported version', () => {
@@ -145,9 +147,9 @@ describe('validateBlockDocument', () => {
       expect(() => validateBlockDocument({ version: 1, blocks: [social] })).toThrow();
     });
 
-    it('rejects an empty links list', () => {
+    it('accepts an empty links list: the person removed every logo, the block renders nothing', () => {
       const social = { id: 's1', type: 'SOCIAL', props: { links: [], align: 'center' } };
-      expect(() => validateBlockDocument({ version: 1, blocks: [social] })).toThrow();
+      expect(validateBlockDocument({ version: 1, blocks: [social] }).blocks[0].type).toBe('SOCIAL');
     });
   });
 

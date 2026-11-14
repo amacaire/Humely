@@ -1,8 +1,8 @@
 "use client";
 
 import Link from 'next/link';
-import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft, Archive, BarChart3, Clock, FileText, Info, Pencil, Play, RotateCcw, Send } from 'lucide-react';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { ArrowLeft, Archive, BarChart3, Clock, FileText, Info, Pencil, Play, RotateCcw, Send, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useDeclareNavEntry } from '../../../../components/nav/nav-hint';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -22,7 +22,9 @@ export default function TrainingDetailPage() {
   const toast = useToast();
   const { hasPermission } = useAuth();
   const canManage = hasPermission('training.edit');
-  const [assignOpen, setAssignOpen] = useState(false);
+  // Arriving from the publish dialog (?assign=1), the assignment dialog opens by itself: assigning is the natural next step of a publication.
+  const searchParams = useSearchParams();
+  const [assignOpen, setAssignOpen] = useState(() => searchParams.get('assign') === '1');
 
   const { data: training, isLoading, error, refetch } = useQuery<TrainingDetail>({ queryKey: ['trainings', 'detail', trainingId], queryFn: () => apiFetch(`/trainings/${trainingId}`), retry: (count, cause) => !(cause instanceof HttpError && cause.status < 500) && count < 1 });
 
@@ -35,6 +37,12 @@ export default function TrainingDetailPage() {
     mutationFn: () => apiFetch(`/trainings/${trainingId}`, { method: 'DELETE' }),
     onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['trainings'] }); toast.success('Formation archivée.'); router.push('/formations/mes-cours'); },
     onError: (cause) => toast.error(friendlyError(cause, 'archive')),
+  });
+
+  const removeDraft = useMutation({
+    mutationFn: () => apiFetch(`/trainings/${trainingId}/draft`, { method: 'DELETE' }),
+    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['trainings'] }); toast.success('Brouillon supprimé.'); router.push('/formations/mes-cours'); },
+    onError: (cause) => toast.error(friendlyError(cause, 'delete')),
   });
 
   const back = <Link href={listHref} className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"><ArrowLeft size={14} aria-hidden />{ownCourse ? 'Retour à mes cours' : 'Retour à la bibliothèque'}</Link>;
@@ -113,6 +121,9 @@ export default function TrainingDetailPage() {
             )}
             {editable && (
               <button type="button" disabled={archive.isPending} onClick={() => { if (confirm('Archiver cette formation ? Elle ne sera plus proposée, mais les campagnes qui l’utilisent déjà continueront de fonctionner.')) archive.mutate(); }} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-rose-200 px-4 text-sm font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50"><Archive size={14} aria-hidden />Archiver</button>
+            )}
+            {editable && training.status === 'DRAFT' && (
+              <button type="button" disabled={removeDraft.isPending} onClick={() => { if (confirm('Supprimer définitivement ce brouillon ? Son contenu sera perdu. Cette action est irréversible.')) removeDraft.mutate(); }} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-rose-200 px-4 text-sm font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50"><Trash2 size={14} aria-hidden />Supprimer le brouillon</button>
             )}
           </div>
         </div>

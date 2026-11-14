@@ -60,6 +60,20 @@ export function renderTemplate(content: string, variables: TemplateVariables): s
 }
 
 /**
+ * The same substitution for text that is NOT HTML: a subject line and the plain-text part. Values are inserted as they are — escaping
+ * them (as renderTemplate does for HTML) would turn "Dupont & Fils" into "Dupont &amp; Fils" in an inbox list. Control characters are
+ * dropped so a value can never break a header line.
+ */
+export function renderPlainTemplate(content: string, variables: TemplateVariables): string {
+  const lookup: Record<string, string | undefined> = { ...variables, date: formatCampaignDate(), date_time: formatCampaignDateTime() };
+  return content.replace(VARIABLE_PATTERN, (match, name: string) => {
+    const value = lookup[name];
+    // eslint-disable-next-line no-control-regex
+    return value !== undefined ? value.replace(/[\u0000-\u001f\u007f]/g, ' ') : match;
+  });
+}
+
+/**
  * The HTML body of a simulation e-mail, rendered — with one extra rule for `{{link}}` specifically: a template
  * that never references it would otherwise give the recipient no way to generate a click event at all, so a
  * visible call-to-action pointing at `variables.link` is appended as a last resort. Checked on the ORIGINAL,

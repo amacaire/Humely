@@ -5,15 +5,17 @@ import { campaigns, pageTemplates, scenarios, scenarioVersions } from '../db/sch
 import { ensureSubmittable, escapeHtml, neuterFormActions, sanitizeTemplateHtmlAllowingStyle } from '../common/html-sanitizer';
 import { renderTemplate, SAMPLE_TEMPLATE_VARIABLES } from '../common/template-renderer';
 import { wrapLandingDocument } from '../library/landing-css';
-import { validateBlockDocument } from '../common/template-compiler/block-schema';
+import { collectAssetIds, validateBlockDocument } from '../common/template-compiler/block-schema';
 import { renderBlocksToLandingHtml } from '../common/template-compiler/blocks-renderer';
-import { CreatePageTemplateDto } from './dto';
+import { StudioService } from '../studio/studio.service';
+import { CreatePageTemplateDto, UpdatePageTemplateDto } from './dto';
+import { journeyWarnings, nextPageProblem } from './page-journey';
 
 type EditorMode = 'HTML' | 'VISUAL';
 
 @Injectable()
 export class PageTemplatesService {
-  constructor(private readonly database: DatabaseService) {}
+  constructor(private readonly database: DatabaseService, private readonly studio: StudioService) {}
 
   /**
    * VISUAL mode: `body` is never taken from the client — it is always recomputed here from
@@ -27,6 +29,7 @@ export class PageTemplatesService {
     try {
       if (editorMode === 'VISUAL') {
         const doc = validateBlockDocument(input.blocks);
+        // Landing pages are served by this API itself: an asset is a root-relative /studio-assets/<id> (no base needed).
         return { body: sanitizeTemplateHtmlAllowingStyle(renderBlocksToLandingHtml(doc)), editorMode, blocks: doc };
       }
       if (input.contentType !== 'HTML') return { body: input.body ?? '', editorMode, blocks: null };
@@ -113,8 +116,14 @@ export class PageTemplatesService {
     return template;
   }
 
+  /** Every Studio asset a visual document refers to must belong to the organisation (or the platform): never another tenant's. */
+  private async assertAssets(organizationId: string, blocks: unknown) {
+    if (blocks) await this.studio.assertAssetsAccessible(organizationId, collectAssetIds(blocks as Parameters<typeof collectAssetIds>[0]));
+  }
+
   async create(organizationId: string, userId: string, input: CreatePageTemplateDto) {
     const { body, editorMode, blocks } = this.sanitizeBody(input);
+    await this.assertAssets(organizationId, blocks);
     const [created] = await this.database.client
       .insert(pageTemplates)
       .values({
@@ -176,14 +185,16 @@ export class PageTemplatesService {
     throw new ForbiddenException("Vous ne pouvez modifier que vos propres templates.");
   }
 
-  async update(organizationId: string, actorId: string, actorPermissions: string[], id: string, input: CreatePageTemplateDto) {
+  async update(organizationId: string, actorId: string, actorPermissions: string[], id: string, input: UpdatePageTemplateDto) {
     const [existing] = await this.database.client.select().from(pageTemplates).where(eq(pageTemplates.id, id));
     if (!existing || existing.organizationId !== organizationId) {
       throw new NotFoundException('Template introuvable.');
     }
     this.assertCanEdit(actorId, actorPermissions, existing);
+    this.studio.assertNoConflict(existing.updatedAt, input.baseUpdatedAt);
 
     const { body, editorMode, blocks } = this.sanitizeBody(input);
+    await this.assertAssets(organizationId, blocks);
     const [updated] = await this.database.client
       .update(pageTemplates)
       .set({
@@ -198,8 +209,11 @@ export class PageTemplatesService {
         language: input.language ?? existing.language,
         updatedAt: new Date(),
       })
-      .where(eq(pageTemplates.id, id))
+      // The same check, inside the UPDATE: a save that raced this one and landed first leaves 0 rows here, not a lost update.
+      .where(and(eq(pageTemplates.id, id), input.baseUpdatedAt ? sql`date_trunc('milliseconds', ${pageTemplates.updatedAt}) = ${existing.updatedAt.toISOString()}::timestamp` : undefined))
       .returning();
+    if (!updated) this.studio.throwConflict(new Date());
+    await this.studio.recordAutoVersion('page', organizationId, actorId, updated, existing.blocks, updated.blocks);
     return updated;
   }
 
@@ -210,6 +224,7 @@ export class PageTemplatesService {
     }
     await this.assertDeletable(id);
     await this.database.client.delete(pageTemplates).where(eq(pageTemplates.id, id));
+    await this.studio.onTemplateDeleted('page', id);
     return { id, deleted: true };
   }
 
@@ -337,6 +352,30 @@ export class PageTemplatesService {
       .where(eq(pageTemplates.id, template.id))
       .returning();
     return updated;
+  }
+
+  /**
+   * Makes the page `nextId` the one shown after `id`'s form is submitted (or removes the link with null). A journey is two pages: the
+   * rules are in page-journey.ts. The campaigns already created are not affected — each froze its own pages at creation — only the ones
+   * created from now on follow the link. Returns the updated page and warnings about what will probably look wrong (never a refusal:
+   * the HTML belongs to the admin).
+   */
+  async adminLinkNextPage(id: string, nextId: string | null) {
+    const source = await this.requireSystemTemplate(id);
+    let warnings: string[] = [];
+    if (nextId !== null) {
+      const [target] = await this.database.client.select().from(pageTemplates).where(eq(pageTemplates.id, nextId));
+      const [asSecond] = await this.database.client.select({ id: pageTemplates.id }).from(pageTemplates).where(eq(pageTemplates.nextPageTemplateId, source.id)).limit(1);
+      const problem = nextPageProblem(source.id, target ?? null, Boolean(asSecond));
+      if (problem) throw new BadRequestException(problem);
+      warnings = journeyWarnings(source, target);
+    }
+    const [updated] = await this.database.client
+      .update(pageTemplates)
+      .set({ nextPageTemplateId: nextId, updatedAt: new Date() })
+      .where(eq(pageTemplates.id, source.id))
+      .returning();
+    return { ...updated, warnings };
   }
 
   async adminDelete(id: string) {

@@ -2,12 +2,13 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, UseGuard
 import { Request } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PermissionsGuard, loadEffectivePermissions } from '../auth/permissions.guard';
-import { RequirePermissions } from '../auth/require-permissions.decorator';
+import { AuthorizedInHandler, RequirePermissions } from '../auth/require-permissions.decorator';
 import { PlatformAdminGuard } from '../auth/platform-admin.guard';
 import { TenantService, AuthenticatedUser } from '../tenant/tenant.service';
 import { AuditService } from '../audit/audit.service';
 import { DatabaseService } from '../db/database.service';
-import { CreateEmailTemplateDto, SendTemplateTestDto, SetActiveDto, TranslateTemplateDto, UpdateEmailTemplateDto } from './dto';
+import { Throttle } from '@nestjs/throttler';
+import { CreateEmailTemplateDto, PreviewMessageDto, SendStudioTestDto, SendTemplateTestDto, SetActiveDto, TranslateTemplateDto, UpdateEmailTemplateDto } from './dto';
 import { EmailTemplatesService } from './email-templates.service';
 
 @Controller('api/v1/email-templates')
@@ -24,6 +25,25 @@ export class EmailTemplatesController {
   @RequirePermissions('templates.view')
   list(@Req() req: Request & { user?: AuthenticatedUser }, @Query('activeOnly') activeOnly?: string) {
     return this.service.list(this.tenantService.requireTenantId(req.user), activeOnly === 'true');
+  }
+
+  /** The unsaved draft as a recipient would get it (document, subject, preheader, text, sender) with fictitious data. Nothing is stored or sent. */
+  @Post('preview-message')
+  @RequirePermissions('templates.view')
+  previewMessage(@Req() req: Request & { user?: AuthenticatedUser }, @Body() body: PreviewMessageDto) {
+    return this.service.previewMessage(this.tenantService.requireTenantId(req.user), body);
+  }
+
+  /** A real test e-mail, separate from campaigns: see EmailTemplatesService.sendTest. */
+  @Post('send-test')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @RequirePermissions('templates.view')
+  async sendTest(@Req() req: Request & { user?: AuthenticatedUser }, @Body() body: SendStudioTestDto) {
+    const organizationId = this.tenantService.requireTenantId(req.user);
+    const permissions = await loadEffectivePermissions(this.database, req.user!.sub, organizationId);
+    const result = await this.service.sendTest(organizationId, req.user!.sub, req.user!.email, permissions, body);
+    await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'EMAIL_TEST_SENT', resourceType: 'email_template', metadata: { to: result.to, subjectLength: body.subject.length } });
+    return result;
   }
 
   @Get(':id')
@@ -73,6 +93,7 @@ export class EmailTemplatesController {
   // (an OR the guard's AND-only semantics can't express) — EmailTemplatesService.assertCanEdit is
   // the actual authority and denies anyone holding neither key.
   @Patch(':id')
+  @AuthorizedInHandler('edit_own or edit_org, decided against the template\'s author by the service')
   async update(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string, @Body() body: UpdateEmailTemplateDto) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const permissions = await loadEffectivePermissions(this.database, req.user!.sub, organizationId);

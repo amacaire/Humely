@@ -1,9 +1,9 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import { apiFetch, AuthUser, clearSession, getAccessToken, getExpectedTenant, getStoredUser, SESSION_STORED_EVENT, storeSession, HttpError, sendToLoginForMfa, TENANT_MISMATCH_EVENT } from './api';
+import { apiFetch, AuthUser, clearSession, getAccessToken, getExpectedTenant, getStoredUser, SESSION_STORED_EVENT, storeSession, HttpError, sendToLoginForMfa, TENANT_MISMATCH_EVENT, PERMISSIONS_STALE_EVENT } from './api';
 import { tenantChangedByOtherTab } from './tenant-conflict';
 import { LOGIN_PATH } from './app-surface';
 
@@ -44,25 +44,49 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => { window.removeEventListener('storage', onStorage); window.removeEventListener(TENANT_MISMATCH_EVENT, onMismatch); };
   }, []);
 
-  // Permissions can change server-side at any time (a grant/revoke, a role change, a
-  // deactivation) — the cached user from login-time localStorage can be stale, so every fresh
-  // mount re-syncs from /auth/me, which always recomputes from the database. This is a UX
-  // freshness measure only; the real enforcement is server-side on every request regardless.
-  useEffect(() => {
+  // Permissions can change server-side at any time (a grant/revoke, a role edited, a deactivation) — the cached user from login-time localStorage
+  // can be stale. They are re-read from /auth/me (always recomputed from the database): when the app opens, when the tab comes back into view,
+  // every few minutes, and as soon as a request is refused with a 403. This is a freshness measure for the MENUS only; the real enforcement
+  // is server-side on every request regardless, so a revoked right stops working on the very next call, before this refresh lands.
+  const lastRefresh = useRef(0);
+  const refreshUser = useCallback((initial = false) => {
     if (!getAccessToken()) return;
+    // A burst of refusals (a page firing six calls) is one refresh, not six.
+    const now = Date.now();
+    if (!initial && now - lastRefresh.current < 10_000) return;
+    lastRefresh.current = now;
     apiFetch<AuthUser>('/auth/me')
       .then((fresh) => {
-        setUser(fresh);
         const token = getAccessToken();
-        if (token) storeSession({ accessToken: token, user: fresh });
+        if (!token) return;
+        setUser((current) => {
+          // Rights changed (or the account moved organisation): everything cached under the old rights is stale too.
+          if (current && (current.tenantId !== fresh.tenantId || current.role !== fresh.role || [...current.permissions].sort().join() !== [...fresh.permissions].sort().join())) void queryClient.invalidateQueries();
+          return fresh;
+        });
+        storeSession({ accessToken: token, user: fresh });
       })
-      .catch(() => {
-        clearSession();
-        setUser(null);
-        queryClient.clear();
+      .catch((cause) => {
+        // On the app's first read any failure means the session is unusable (the historical behaviour); later, a network blip must not sign anyone out
+        // (a real 401 is already handled by apiFetch, which clears the session).
+        if (initial || (cause instanceof HttpError && cause.status === 401)) {
+          clearSession();
+          setUser(null);
+          queryClient.clear();
+        }
       });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [queryClient]);
+
+  useEffect(() => {
+    refreshUser(true);
+    const onFocus = () => { if (document.visibilityState === 'visible') refreshUser(); };
+    const onStale = () => refreshUser();
+    const timer = window.setInterval(() => refreshUser(), 120_000);
+    document.addEventListener('visibilitychange', onFocus);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener(PERMISSIONS_STALE_EVENT, onStale);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', onFocus); window.removeEventListener('focus', onFocus); window.removeEventListener(PERMISSIONS_STALE_EVENT, onStale); };
+  }, [refreshUser]);
 
   // Signing in happens on a page rendered INSIDE this provider, which was already mounted with no session: without this the
   // context would keep `user = null` (and every permission-gated menu entry hidden) until the next full page load.

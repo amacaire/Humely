@@ -5,10 +5,10 @@ import { organizationMembers, partnerOffers, users } from '../db/schema';
 import { AuditService } from '../audit/audit.service';
 import type { PlanId } from '../billing/pricing';
 import { PortfolioService } from './portfolio.service';
-import { buildStatement, cleanTiers, type Statement, type Tier } from './portfolio-pricing';
+import { buildStatement, cleanTiers, partnerView, type Statement, type Tier } from './portfolio-pricing';
 
 type OfferRow = typeof partnerOffers.$inferSelect;
-const publicOffer = (o: OfferRow) => ({ id: o.id, name: o.name, currency: o.currency, tiers: (o.tiers as Tier[]) ?? [], terms: o.terms, termsVersion: o.termsVersion, selfServiceEnabled: o.selfServiceEnabled, publishedAt: o.publishedAt?.toISOString() ?? null });
+const publicOffer = (o: OfferRow) => ({ id: o.id, name: o.name, currency: o.currency, tiers: (o.tiers as Tier[]) ?? [], terms: o.terms, termsVersion: o.termsVersion, selfServiceEnabled: o.selfServiceEnabled, tierBasis: o.tierBasis as 'CLIENTS' | 'COLLABORATORS', wholesaleEnabled: o.wholesaleEnabled, publishedAt: o.publishedAt?.toISOString() ?? null });
 
 /**
  * The partner offer: set by the platform (admin console), used by two things — the consolidated STATEMENT of a cabinet and the self-service activation of
@@ -32,11 +32,12 @@ export class PartnerOfferService {
     return { published: published ? publicOffer(published) : null, draft: draft ? publicOffer(draft) : null };
   }
 
-  async adminSaveDraft(actorEmail: string, input: { name: string; currency?: string; tiers: unknown; terms: string; selfServiceEnabled: boolean }) {
+  async adminSaveDraft(actorEmail: string, input: { name: string; currency?: string; tiers: unknown; terms: string; selfServiceEnabled: boolean; tierBasis?: string; wholesaleEnabled?: boolean }) {
     const tiers = cleanTiers(input.tiers);
     if (!tiers.ok) throw new BadRequestException(tiers.error);
     const currency = /^[A-Z]{3}$/.test(input.currency ?? 'EUR') ? (input.currency ?? 'EUR') : 'EUR';
-    const values = { name: input.name.trim().slice(0, 120), currency, tiers: tiers.tiers, terms: input.terms.slice(0, 20_000), selfServiceEnabled: input.selfServiceEnabled };
+    const tierBasis = input.tierBasis === 'COLLABORATORS' ? 'COLLABORATORS' : 'CLIENTS';
+    const values = { name: input.name.trim().slice(0, 120), currency, tiers: tiers.tiers, terms: input.terms.slice(0, 20_000), selfServiceEnabled: input.selfServiceEnabled, tierBasis, wholesaleEnabled: input.wholesaleEnabled === true };
     if (!values.name) throw new BadRequestException('Donnez un nom à l’offre.');
     const [draft] = await this.database.client.select().from(partnerOffers).where(eq(partnerOffers.status, 'DRAFT'));
     const [saved] = draft
@@ -79,7 +80,7 @@ export class PartnerOfferService {
       isReseller: Boolean(u?.reseller),
       acceptedTermsVersion: u?.version ?? null,
       activatedAt: u?.at?.toISOString() ?? null,
-      offer: offer ? { name: offer.name, currency: offer.currency, tiers: offer.tiers as Tier[], terms: offer.terms, termsVersion: offer.termsVersion } : null,
+      offer: offer ? { name: offer.name, currency: offer.currency, tiers: partnerView((offer.tiers as Tier[]) ?? []), terms: offer.terms, termsVersion: offer.termsVersion } : null,
       selfServiceAvailable: Boolean(offer?.selfServiceEnabled),
     };
   }
@@ -117,6 +118,7 @@ export class PartnerOfferService {
       id: i.id, name: i.name, plan: (i.subscription!.plan as PlanId | null) ?? null, employees: i.employeeCount ?? 0,
       billable: i.subscription!.state === 'SUBSCRIBED' && i.status === 'ACTIVE',
     }));
-    return { offer: offer ? publicOffer(offer) : null, statement: buildStatement(clients, (offer?.tiers as Tier[]) ?? [], offer?.currency ?? 'EUR'), estimate: true };
+    // The reseller sees thresholds and discounts, never Humely's margin guard.
+    return { offer: offer ? { ...publicOffer(offer), tiers: partnerView((offer.tiers as Tier[]) ?? []) } : null, statement: buildStatement(clients, (offer?.tiers as Tier[]) ?? [], offer?.currency ?? 'EUR'), estimate: true };
   }
 }

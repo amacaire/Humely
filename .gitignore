@@ -12,6 +12,7 @@ api/dist
 api/node_modules
 api/tsconfig.build.tsbuildinfo
 api/backups
+api/storage
 
 web/.next
 web/node_modules

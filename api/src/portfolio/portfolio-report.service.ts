@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service';
+import { hiddenBy, minGroupSizes } from './risk-privacy-floor';
 import { portfolioDigestPreferences, riskAggregateSnapshots, users } from '../db/schema';
 import { AuditService } from '../audit/audit.service';
 import { EmailService } from '../campaigns/email.service';
@@ -81,8 +82,11 @@ export class PortfolioReportService {
       .from(riskAggregateSnapshots)
       .where(and(inArray(riskAggregateSnapshots.organizationId, allowed), eq(riskAggregateSnapshots.calculationVersion, MODEL), isNull(riskAggregateSnapshots.groupId)))
       .orderBy(riskAggregateSnapshots.organizationId, desc(riskAggregateSnapshots.calculatedOn));
-    const latest = new Map(snapshots.map((s) => [s.organizationId, s]));
-    const counts = await this.countsFor(snapshots.filter((s) => !s.suppressed).map((s) => ({ organizationId: s.organizationId, day: s.calculatedOn })));
+    // Each client's own threshold, today's: a row calculated before it was raised (or before organisations were suppressed like groups) is hidden too.
+    const floors = await minGroupSizes(this.database, snapshots.map((s) => s.organizationId));
+    const protectedRows = snapshots.map((s) => (hiddenBy(s, floors.get(s.organizationId)) && !s.suppressed ? { ...s, suppressed: true } : s));
+    const latest = new Map(protectedRows.map((s) => [s.organizationId, s]));
+    const counts = await this.countsFor(protectedRows.filter((s) => !s.suppressed).map((s) => ({ organizationId: s.organizationId, day: s.calculatedOn })));
 
     const rows = allowed.map((id) => {
       const item = items.get(id)!;

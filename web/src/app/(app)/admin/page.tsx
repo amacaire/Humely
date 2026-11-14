@@ -1,7 +1,7 @@
 "use client";
 
 import Link from 'next/link';
-import { AlertTriangle, BarChart3, BookOpen, Database, GraduationCap, Mail, MessageSquare, MonitorSmartphone, Repeat, ShieldHalf, Lock, Network } from 'lucide-react';
+import { CreditCard, AlertTriangle, BarChart3, BookOpen, Database, GraduationCap, Mail, MessageSquare, MonitorSmartphone, Repeat, ShieldHalf, Lock, Network, Zap } from 'lucide-react';
 import { useAuth } from '../../../lib/auth-context';
 
 export default function AdminHome() {
@@ -39,10 +39,20 @@ export default function AdminHome() {
           <p className="mt-3 font-semibold text-slate-900 dark:text-slate-100">Formations Humely</p>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Créez des formations avec le studio de cours : une fois publiées, elles apparaissent dans la bibliothèque de tous les clients.</p>
         </Link>
+        <Link href="/admin/activites" className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 hover:border-amber-300">
+          <Zap size={22} className="text-amber-600" />
+          <p className="mt-3 font-semibold text-slate-900 dark:text-slate-100">Activités interactives</p>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">La bibliothèque d’activités (e-mails à examiner, boîtes mail, scénarios, jeux…) que les clients ajoutent à leurs formations sans pouvoir les modifier.</p>
+        </Link>
         <Link href="/admin/organisations" className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 hover:border-amber-300">
           <Lock size={22} className="text-amber-600" />
           <p className="mt-3 font-semibold text-slate-900 dark:text-slate-100">Modules par organisation</p>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Activez ou verrouillez Simulateur, Académie et Risque humain pour chaque client, selon ce qu’il a acheté.</p>
+        </Link>
+        <Link href="/admin/commerce" className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 hover:border-amber-300">
+          <CreditCard size={22} className="text-amber-600" />
+          <p className="mt-3 font-semibold text-slate-900 dark:text-slate-100">Abonnements et droits</p>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Phase, offre et effectif de chaque organisation ; exceptions (bêta, contrat), prolongation d’essai, historique commercial.</p>
         </Link>
         <Link href="/admin/revendeurs" className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 hover:border-amber-300">
           <Network size={22} className="text-amber-600" />

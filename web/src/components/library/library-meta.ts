@@ -3,12 +3,12 @@ import type { LibraryCategory, LibraryDifficulty } from '../../lib/learning-type
 export const CATEGORY_LABEL: Record<LibraryCategory, string> = { Identity: 'Identité', Finance: 'Finance', HR: 'RH', Collaboration: 'Collaboration', Cloud: 'Cloud', IT: 'IT', Documents: 'Documents', General: 'Général' };
 export const CATEGORY_ORDER: LibraryCategory[] = ['Identity', 'Finance', 'HR', 'Collaboration', 'Cloud', 'IT', 'Documents', 'General'];
 
-/** Difficulty is always carried by text, never by colour alone. */
+/** Difficulty is always carried by text, never by colour alone (see DifficultyBadge, which adds the gauge). `chip` = tinted pill; `dots` = filled bars out of 4. */
 export const DIFFICULTY: Record<LibraryDifficulty, { label: string; chip: string; dots: number }> = {
-  EASY: { label: 'Facile', chip: 'bg-emerald-50 text-emerald-800 ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/30', dots: 1 },
-  MEDIUM: { label: 'Intermédiaire', chip: 'bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30', dots: 2 },
-  HARD: { label: 'Difficile', chip: 'bg-orange-50 text-orange-800 ring-orange-200 dark:bg-orange-500/10 dark:text-orange-300 dark:ring-orange-500/30', dots: 3 },
-  EXPERT: { label: 'Expert', chip: 'bg-rose-50 text-rose-800 ring-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:ring-rose-500/30', dots: 4 },
+  EASY: { label: 'Facile', chip: 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300', dots: 1 },
+  MEDIUM: { label: 'Intermédiaire', chip: 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300', dots: 2 },
+  HARD: { label: 'Difficile', chip: 'border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-500/30 dark:bg-orange-500/10 dark:text-orange-300', dots: 3 },
+  EXPERT: { label: 'Expert', chip: 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300', dots: 4 },
 };
 
 /**

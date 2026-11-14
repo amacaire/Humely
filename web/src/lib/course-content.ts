@@ -7,9 +7,13 @@
 // omitted means no gate. Kept in sync with api/src/training/course-content.ts's own MAX_MIN_READ_SECONDS.
 export const MAX_MIN_READ_SECONDS = 600;
 
+// Mirrors api/src/training/course-content.ts's MAX_ITEMS_PER_COURSE: a course is capped as a whole, never per section.
+export const MAX_COURSE_ITEMS = 100;
+
 export type SlideItem = { id: string; type: 'SLIDE'; title: string; content: string; minReadSeconds?: number };
 
-export type KeyPointItem = { id: string; type: 'KEY_POINT'; title: string; body: string };
+/** `tone: 'warning'` is the "Point d'attention" style of the Text content: the same title and body, shown as a warning. Omitted = the plain key point. */
+export type KeyPointItem = { id: string; type: 'KEY_POINT'; title: string; body: string; tone?: 'warning' };
 export type SecurityTipItem = { id: string; type: 'SECURITY_TIP'; title: string; body: string };
 export type ChecklistItem = { id: string; type: 'CHECKLIST'; title: string; items: string[] };
 export type SummaryItem = { id: string; type: 'SUMMARY'; title: string; points: string[] };
@@ -32,10 +36,21 @@ export type EmailHotspotItem = { id: string; type: 'EMAIL_HOTSPOT'; title: strin
 export const MIN_QUESTION_OPTIONS = 2;
 export const MAX_QUESTION_OPTIONS = 6;
 
-export const QUESTION_KINDS = ['SINGLE', 'MULTIPLE', 'TRUE_FALSE'] as const;
+export const QUESTION_KINDS = ['SINGLE', 'MULTIPLE', 'TRUE_FALSE', 'ORDERING'] as const;
 export type QuestionKind = (typeof QUESTION_KINDS)[number];
-export const QUESTION_KIND_LABEL: Record<QuestionKind, string> = { SINGLE: 'Choix unique', MULTIPLE: 'Choix multiple', TRUE_FALSE: 'Vrai / Faux' };
+export const QUESTION_KIND_LABEL: Record<QuestionKind, string> = { SINGLE: 'Choix unique', MULTIPLE: 'Choix multiple', TRUE_FALSE: 'Vrai / Faux', ORDERING: 'Remise en ordre' };
 export type QuestionOption = { id: string; text: string };
+
+// Mirrors api/src/training/course-content.ts: quiz settings, all optional and omitted at their default, so a question written before they
+// existed scores and displays exactly as it always did.
+export const QUESTION_DIFFICULTIES = ['EASY', 'MEDIUM', 'HARD'] as const;
+export type QuestionDifficulty = (typeof QUESTION_DIFFICULTIES)[number];
+export const QUESTION_DIFFICULTY_LABEL: Record<QuestionDifficulty, string> = { EASY: 'Facile', MEDIUM: 'Moyen', HARD: 'Difficile' };
+export const MAX_QUESTION_POINTS = 10;
+export const MAX_QUESTION_ATTEMPTS = 3;
+export const MAX_HINT_LENGTH = 500;
+export const MAX_OPTION_FEEDBACK_LENGTH = 500;
+
 export type QuestionItem = {
   id: string;
   type: 'QUESTION';
@@ -46,6 +61,13 @@ export type QuestionItem = {
   correctOptionIds: string[];
   explanationCorrect: string;
   explanationIncorrect: string;
+  hint?: string;
+  points?: number;
+  difficulty?: QuestionDifficulty;
+  maxAttempts?: number;
+  shuffle?: boolean;
+  required?: boolean;
+  optionFeedback?: Record<string, string>;
 };
 
 export const MAX_INBOX_EMAILS = 8;
@@ -116,10 +138,42 @@ export type MatchingGameItem = { id: string; type: 'MATCHING_GAME'; title: strin
 // the code (lib/password-simulator) and runs in the learner's browser, so the item only carries the texts around it. Practice, not a question.
 export type PasswordSimulatorItem = { id: string; type: 'PASSWORD_SIMULATOR'; title: string; intro: string; debrief: string };
 
-export type CourseItem = SlideItem | KeyPointItem | SecurityTipItem | ChecklistItem | SummaryItem | QuestionItem | EmailHotspotItem | InboxInvestigationItem | ScenarioItem | MatchingGameItem | PasswordSimulatorItem;
+// Mirrors api/src/training/course-content.ts's EngagementItem: a written commitment the learner confirms with a box. The server records who
+// confirmed it, when, on which version — a trace of having taken note, never a legal signature.
+export type EngagementItem = { id: string; type: 'ENGAGEMENT'; title: string; statement: string; checkboxLabel: string };
+/** What the box says when the author left its sentence empty (same text as the API's DEFAULT_ENGAGEMENT_LABEL). */
+export const DEFAULT_ENGAGEMENT_LABEL = 'J’ai lu et compris ce qui précède.';
+
+// Mirrors api/src/training/course-content.ts's DocumentItem / VideoItem: files live in private storage and are only referenced by id.
+export type DocumentItem = { id: string; type: 'DOCUMENT'; title: string; description: string; assetId: string; fileName: string; fileSize: number };
+export type VideoSource = 'upload' | 'embed';
+export type VideoItem = { id: string; type: 'VIDEO'; title: string; description: string; source: VideoSource; assetId: string; embedUrl: string; posterUrl: string; captionsAssetId: string; transcript: string; mustWatch: boolean };
+
+export type CourseItem = SlideItem | KeyPointItem | SecurityTipItem | ChecklistItem | SummaryItem | QuestionItem | EmailHotspotItem | InboxInvestigationItem | ScenarioItem | MatchingGameItem | PasswordSimulatorItem | EngagementItem | DocumentItem | VideoItem;
 export type CourseItemType = CourseItem['type'];
 export type CourseSection = { id: string; title: string; items: CourseItem[] };
-export type CourseDocument = { version: 1; objectives: string[]; sections: CourseSection[] };
+export type CourseDocument = { version: 1; objectives: string[]; sections: CourseSection[]; settings?: CourseSettings };
+
+// Mirrors api/src/training/course-content.ts's CourseSettings: the learner's path through THIS course. Optional, stored only when it differs
+// from the default, so an existing course behaves exactly as before.
+export type NavigationMode = 'linear' | 'free';
+export type CourseSettings = { navigation?: NavigationMode; allowBack?: boolean; passingScore?: number; requireFinalAssessment?: boolean; certificate?: boolean };
+export type EffectiveCourseSettings = { navigation: NavigationMode; allowBack: boolean; passingScore: number | null; requireFinalAssessment: boolean; certificate: boolean };
+export function effectiveSettings(doc: { settings?: CourseSettings } | undefined): EffectiveCourseSettings {
+  const s = doc?.settings ?? {};
+  return { navigation: s.navigation ?? 'linear', allowBack: s.allowBack ?? true, passingScore: s.passingScore ?? null, requireFinalAssessment: s.requireFinalAssessment ?? false, certificate: s.certificate ?? true };
+}
+
+/** A settings object holding only what differs from the default (what the server stores), `undefined` when nothing does. */
+export function compactSettings(settings: CourseSettings): CourseSettings | undefined {
+  const out: CourseSettings = {};
+  if (settings.navigation === 'free') out.navigation = 'free';
+  if (settings.allowBack === false) out.allowBack = false;
+  if (typeof settings.passingScore === 'number') out.passingScore = settings.passingScore;
+  if (settings.requireFinalAssessment === true) out.requireFinalAssessment = true;
+  if (settings.certificate === false) out.certificate = false;
+  return Object.keys(out).length > 0 ? out : undefined;
+}
 
 export function emptyCourseDocument(): CourseDocument {
   return { version: 1, objectives: [], sections: [] };
@@ -209,6 +263,15 @@ export function createMatchingGame(): MatchingGameItem {
 export function createPasswordSimulator(): PasswordSimulatorItem {
   return { id: newItemId('simulator'), type: 'PASSWORD_SIMULATOR', title: 'Testez la solidité d’un mot de passe', intro: 'Saisissez un mot de passe d’essai (plutôt que celui que vous utilisez déjà) et découvrez combien de temps il résisterait à un pirate.', debrief: '' };
 }
+export function createEngagement(): EngagementItem {
+  return { id: newItemId('engagement'), type: 'ENGAGEMENT', title: 'Engagement', statement: '', checkboxLabel: '' };
+}
+export function createDocument(): DocumentItem {
+  return { id: newItemId('document'), type: 'DOCUMENT', title: '', description: '', assetId: '', fileName: '', fileSize: 0 };
+}
+export function createVideo(): VideoItem {
+  return { id: newItemId('video'), type: 'VIDEO', title: '', description: '', source: 'upload', assetId: '', embedUrl: '', posterUrl: '', captionsAssetId: '', transcript: '', mustWatch: false };
+}
 export function createScenario(): ScenarioItem {
   return { id: newItemId('scenario'), type: 'SCENARIO', title: '', context: '', steps: [createScenarioStep()], debrief: '' };
 }
@@ -216,7 +279,12 @@ export function createSection(): CourseSection {
   return { id: newItemId('sec'), title: '', items: [] };
 }
 
-export const ITEM_TYPE_LABEL: Record<CourseItemType, string> = { SLIDE: 'Diapositive', KEY_POINT: 'Point clé', SECURITY_TIP: 'Conseil sécurité', CHECKLIST: 'Checklist', SUMMARY: 'Résumé', QUESTION: 'Question', EMAIL_HOTSPOT: 'Email à analyser', INBOX_INVESTIGATION: 'Enquête boîte mail', SCENARIO: 'Scénario à choix', MATCHING_GAME: 'Jeu d’association', PASSWORD_SIMULATOR: 'Simulateur de mot de passe' };
+export const ITEM_TYPE_LABEL: Record<CourseItemType, string> = { SLIDE: 'Texte', KEY_POINT: 'Point à retenir', SECURITY_TIP: 'Conseil sécurité', CHECKLIST: 'Checklist', SUMMARY: 'Récapitulatif', QUESTION: 'Question', EMAIL_HOTSPOT: 'Email à analyser', INBOX_INVESTIGATION: 'Enquête boîte mail', SCENARIO: 'Scénario à choix', MATCHING_GAME: 'Jeu d’association', PASSWORD_SIMULATOR: 'Simulateur de mot de passe', ENGAGEMENT: 'Engagement', DOCUMENT: 'Document', VIDEO: 'Vidéo' };
+
+/** The name of a content as the author sees it: the type's label, except that a key point shown as a warning is a "Point d'attention". */
+export function itemKindLabel(item: Pick<CourseItem, 'type'> & { tone?: string }): string {
+  return item.type === 'KEY_POINT' && item.tone === 'warning' ? 'Point d’attention' : ITEM_TYPE_LABEL[item.type];
+}
 
 /** Items that take the whole window in the learner player (PlayerShell's `immersive`): the mailbox, the single-message examination (the
  * guided `tour` debrief of that message stays in the course card) and the association game, which scrolls inside its own area. */
@@ -237,11 +305,12 @@ export function isHttpsImageUrl(raw: string): boolean {
 
 // --- publish checklist (mirrors validateForPublish) — a preview shown instantly in the UI; the server re-checks regardless ---
 
-export type PublishValidation = { blocking: string[]; warnings: string[] };
+export type PublishValidation = { blocking: string[]; warnings: string[]; suggestions: string[] };
 
 export function validateForPublish(doc: CourseDocument): PublishValidation {
   const blocking: string[] = [];
   const warnings: string[] = [];
+  const suggestions: string[] = [];
   const allItems = doc.sections.flatMap((s) => s.items);
 
   if (doc.sections.length === 0 || allItems.length === 0) blocking.push('Ajoutez au moins un contenu à votre formation.');
@@ -249,6 +318,8 @@ export function validateForPublish(doc: CourseDocument): PublishValidation {
   if (!allItems.some((item) => item.type === 'QUESTION')) warnings.push('Aucune question interactive : envisagez d’ajouter un QCM.');
 
   const questions = allItems.filter((item): item is QuestionItem => item.type === 'QUESTION');
+  if (doc.settings?.requireFinalAssessment && questions.length === 0) blocking.push('L’évaluation finale est obligatoire, mais la formation ne contient aucune question.');
+  if (doc.settings?.requireFinalAssessment && questions.length > 0 && questions.every((q) => q.required === false)) blocking.push('L’évaluation finale est obligatoire : au moins une question doit être obligatoire.');
   if (questions.some((q) => !q.prompt.trim())) blocking.push('Une question n’a pas d’intitulé.');
   if (questions.some((q) => q.kind !== 'TRUE_FALSE' && q.options.some((o) => !o.text.trim()))) blocking.push('Une question a une réponse sans texte.');
   if (questions.some((q) => q.correctOptionIds.length === 0)) blocking.push('Une question n’a pas de bonne réponse définie.');
@@ -278,7 +349,37 @@ export function validateForPublish(doc: CourseDocument): PublishValidation {
   if (games.some((g) => g.cards.some((c) => !c.explanation.trim()))) warnings.push('Une carte d’un jeu d’association n’a pas d’explication pour l’apprenant.');
   if (games.some((g) => g.mechanisms.some((m) => !m.definition.trim()))) warnings.push('Un mécanisme d’un jeu d’association n’a pas de définition.');
 
-  return { blocking, warnings };
+  const documents = allItems.filter((item): item is DocumentItem => item.type === 'DOCUMENT');
+  if (documents.some((d) => !d.assetId)) blocking.push('Un document n’a pas de fichier : importez un PDF.');
+  if (documents.some((d) => !d.title.trim())) warnings.push('Un document n’a pas de titre.');
+
+  const videos = allItems.filter((item): item is VideoItem => item.type === 'VIDEO');
+  if (videos.some((v) => (v.source === 'upload' ? !v.assetId : !v.embedUrl))) blocking.push('Une vidéo n’a pas de source : importez un fichier ou collez un lien YouTube ou Vimeo.');
+  if (videos.some((v) => v.source === 'upload' && !!v.assetId && !v.captionsAssetId && !v.transcript.trim())) warnings.push('Une vidéo n’a ni sous-titres ni transcription : elle sera inaccessible aux personnes sourdes ou malentendantes.');
+  if (videos.some((v) => v.source === 'embed' && !!v.embedUrl && !v.transcript.trim())) warnings.push('Une vidéo externe n’a pas de transcription.');
+
+  const engagements = allItems.filter((item): item is EngagementItem => item.type === 'ENGAGEMENT');
+  if (engagements.some((e) => !e.statement.trim())) blocking.push('Un engagement n’a pas de texte : l’apprenant ne saurait pas à quoi il s’engage.');
+  if (engagements.some((e) => !e.title.trim())) warnings.push('Un engagement n’a pas de titre.');
+
+  // Quality control, in three levels: `blocking` stops a publication (the course cannot work), `warnings` are real defects a learner would notice,
+  // `suggestions` are advice that never gets in the way. Nothing stylistic ever blocks.
+  const slides = allItems.filter((item): item is SlideItem => item.type === 'SLIDE');
+  if (slides.some((s) => !s.title.trim() && !s.content.replace(/<[^>]*>/g, '').trim() && !/<img\b/i.test(s.content))) warnings.push('Une diapositive est vide.');
+  if (slides.some((s) => /<a\b(?![^>]*\bhref=)/i.test(s.content) || /<a\b[^>]*\bhref=["']\s*["']/i.test(s.content))) warnings.push('Un lien d’une diapositive n’a pas d’adresse : il ne mène nulle part.');
+  if (doc.settings?.passingScore !== undefined && questions.length === 0) warnings.push('Un score minimum est défini, mais la formation ne contient aucune question : il ne servira à rien.');
+  if (slides.some((s) => s.content.replace(/<[^>]*>/g, '').length > 1800)) suggestions.push('Une diapositive est très longue : une idée par diapositive se retient mieux.');
+  let readingRun = 0;
+  let longRun = false;
+  for (const item of allItems) {
+    if (item.type === 'QUESTION' || item.type === 'INBOX_INVESTIGATION' || item.type === 'SCENARIO' || item.type === 'MATCHING_GAME' || item.type === 'EMAIL_HOTSPOT' || item.type === 'PASSWORD_SIMULATOR' || item.type === 'ENGAGEMENT') readingRun = 0;
+    else if (++readingRun > 8) longRun = true;
+  }
+  if (longRun) suggestions.push('Plus de huit contenus de lecture d’affilée : intercalez une question ou un exercice pour garder l’attention.');
+  const watched = allItems.findIndex((item) => item.type === 'VIDEO' && item.mustWatch);
+  if (watched !== -1 && !allItems.slice(watched + 1).some((item) => item.type === 'QUESTION')) suggestions.push('Une vidéo à regarder en entier n’est suivie d’aucune question : avoir regardé ne prouve pas avoir compris.');
+
+  return { blocking, warnings, suggestions };
 }
 
 /** Same rules, same messages as the API's matchingGamePublishIssues. */

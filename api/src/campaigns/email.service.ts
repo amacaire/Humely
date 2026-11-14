@@ -1,8 +1,17 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { and, eq, isNull, or } from 'drizzle-orm';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import nodemailer, { Transporter } from 'nodemailer';
 import { SmtpConfigService } from '../smtp/smtp-config.service';
 import { BrandingService } from '../organizations/branding.service';
 import { displayNameFor } from '../portfolio/brand-rules';
+import { DatabaseService } from '../db/database.service';
+import { studioAssets } from '../db/schema';
+import { inlineOwnImages, type InlineAttachment, type OwnImageRef } from '../common/template-compiler/inline-images';
+
+// The social logos shipped with the API (api/public/social-assets). Only these names are ever read from disk.
+const SOCIAL_LOGOS = new Set(['facebook', 'instagram', 'linkedin', 'twitter', 'youtube', 'website']);
 
 export const REPORT_TOKEN_HEADER = 'X-PhishAware-Report-Token';
 
@@ -44,7 +53,7 @@ export class EmailService {
   private readonly logger = new Logger(EmailService.name);
   private readonly fallbackTransporter: Transporter | null;
 
-  constructor(private readonly smtpConfigService: SmtpConfigService, private readonly branding: BrandingService) {
+  constructor(private readonly smtpConfigService: SmtpConfigService, private readonly branding: BrandingService, private readonly database: DatabaseService) {
     const host = process.env.SMTP_HOST;
     this.fallbackTransporter = host
       ? nodemailer.createTransport({
@@ -68,12 +77,33 @@ export class EmailService {
   }
 
   /**
+   * The images this API serves (social logos, studio library pictures) are carried inside the message, not fetched by the recipient's
+   * mail client: a stored body points at the API's own origin, which the recipient may not be able to reach at all.
+   */
+  private async inlineImages(html: string, organizationId: string | null): Promise<{ html: string; attachments: InlineAttachment[] }> {
+    if (!html.includes('/social-assets/') && !html.includes('/studio-assets/')) return { html, attachments: [] };
+    return inlineOwnImages(html, async (ref: OwnImageRef) => {
+      if (ref.kind === 'social') {
+        if (!SOCIAL_LOGOS.has(ref.name.toLowerCase())) return null;
+        try {
+          return { contentType: 'image/png', content: await readFile(join(__dirname, '..', '..', 'public', 'social-assets', `${ref.name.toLowerCase()}.png`)) };
+        } catch { return null; }
+      }
+      if (!this.database.enabled) return null;
+      const scope = organizationId ? or(eq(studioAssets.organizationId, organizationId), isNull(studioAssets.organizationId)) : isNull(studioAssets.organizationId);
+      const [row] = await this.database.client.select({ mime: studioAssets.mime, data: studioAssets.data }).from(studioAssets).where(and(eq(studioAssets.id, ref.id), scope));
+      return row ? { contentType: row.mime, content: Buffer.from(row.data) } : null;
+    });
+  }
+
+  /**
    * A plain transactional message (no tracking pixel, no click rewriting, no phishing-report header — the opposite of a simulation).
    * Same sender resolution as simulations: the organization's own verified SMTP, never a spoofed identity. Throws when the server
    * refuses it; returns `delivered: false` (development) when no transport exists at all, so the caller can say so honestly.
    */
   async sendTransactional(mail: TransactionalEmail): Promise<{ delivered: boolean; mode: 'org-smtp' | 'smtp' | 'development' }> {
-    const common = { to: mail.to, subject: mail.subject, html: mail.html, text: mail.text, attachments: mail.attachments, textEncoding: 'quoted-printable' as const, headers: { 'Auto-Submitted': 'auto-generated', 'X-Auto-Response-Suppress': 'All' } };
+    const inlined = await this.inlineImages(mail.html, mail.organizationId);
+    const common = { to: mail.to, subject: mail.subject, html: inlined.html, text: mail.text, attachments: [...(mail.attachments ?? []), ...inlined.attachments], textEncoding: 'quoted-printable' as const, headers: { 'Auto-Submitted': 'auto-generated', 'X-Auto-Response-Suppress': 'All' } };
     const orgConfig = mail.organizationId ? await this.smtpConfigService.resolveForSending(mail.organizationId) : null;
     // A client wearing its cabinet's brand sends under the cabinet's display name; the ADDRESS stays the client's own SMTP identity (never a spoofed one). An
     // explicit override (course e-mail customisation) wins. Simulations never come through here: they keep their scenario's sender.
@@ -102,6 +132,7 @@ export class EmailService {
     // pixel" before it ever reaches the inbox, which would make opens under-report for precisely the security-
     // conscious organizations this product is built for.
     const html = `${email.bodyHtml}<img src="${email.pixelUrl}" width="1" height="1" alt="" style="border:0" />`;
+    const inlined = await this.inlineImages(html, email.organizationId);
 
     // Deliberate security choice: campaigns always send from the organization's own configured
     // and verified sending identity, never a spoofed arbitrary third-party address — the scenario's
@@ -118,9 +149,10 @@ export class EmailService {
           from: `"${email.senderName}" <${orgConfig.fromEmail}>`,
           to: email.to,
           subject: email.subject,
-          html,
+          html: inlined.html,
           text,
           headers,
+          attachments: inlined.attachments,
         });
         return { delivered: true, mode: 'org-smtp' };
       } finally {
@@ -137,9 +169,10 @@ export class EmailService {
       from: `"${email.senderName}" <${process.env.EMAIL_FROM ?? 'no-reply@example.com'}>`,
       to: email.to,
       subject: email.subject,
-      html,
+      html: inlined.html,
       text,
       headers,
+      attachments: inlined.attachments,
     });
 
     return { delivered: true, mode: 'smtp' };

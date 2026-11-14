@@ -1,4 +1,4 @@
-import { decideTraining, eligibilityOf, MAX_ATTEMPTS_PER_COURSE, type DecisionInput, type HistoryEntry } from './training-selection';
+import { decideTraining, eligibilityOf, MAX_ATTEMPTS_PER_COURSE, stillEligible, type DecisionInput, type HistoryEntry } from './training-selection';
 
 const NOW = new Date('2026-10-10T09:00:00Z');
 const DAY = 24 * 60 * 60 * 1000;
@@ -96,5 +96,25 @@ describe('decideTraining', () => {
   it('reports NO_ELIGIBLE_COURSE when every course is mastered or still in progress', () => {
     const history = [completed('A', 90, 300), completed('B', 90, 300), { trainingId: 'C', status: 'ASSIGNED' as const, score: null, completedAt: null }];
     expect(decideTraining(input({ strategy: 'RANDOM', history }))).toEqual({ trainingId: null, reasonCode: 'NO_ELIGIBLE_COURSE' });
+  });
+});
+
+describe('stillEligible (a proposal re-checked at approval)', () => {
+  const base = { trainingId: 'A', now: NOW, cooldownDays: 60, weeklyCap: 1, assignmentsInLast7Days: 0 };
+
+  it('stays eligible when nothing happened since the proposal', () => {
+    expect(stillEligible({ ...base, history: [] })).toBe(true);
+  });
+
+  it('is withdrawn when the person finished the course meanwhile with a passing score', () => {
+    expect(stillEligible({ ...base, history: [{ trainingId: 'A', status: 'COMPLETED', score: 90, completedAt: daysAgo(1) }] })).toBe(false);
+  });
+
+  it('is withdrawn when the person already has the course open', () => {
+    expect(stillEligible({ ...base, history: [{ trainingId: 'A', status: 'ASSIGNED', score: null, completedAt: null }] })).toBe(false);
+  });
+
+  it('is withdrawn when the weekly ceiling was reached by another program', () => {
+    expect(stillEligible({ ...base, history: [], assignmentsInLast7Days: 1 })).toBe(false);
   });
 });

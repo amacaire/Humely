@@ -2,9 +2,9 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { BarChart3, Copy, Eye, MoreHorizontal, Pause, Play, Trash2, XCircle } from 'lucide-react';
+import { BarChart3, Copy, Eye, MoreHorizontal, Pause, Pencil, Play, Trash2, XCircle } from 'lucide-react';
 import { DropdownMenu } from '../ui/DropdownMenu';
-import { OBJECTIVE_LABEL, STATUS_LABEL, clickRate, contextDate, reportRate, type Campaign } from './campaign-utils';
+import { STATUS_LABEL, clickRate, contextDate, reportRate, type Campaign } from './campaign-utils';
 
 // Light pastel chips, and their dark-mode counterpart (a light chip on a dark row reads as a highlight, not a status).
 const TONE: Record<string, string> = {
@@ -45,12 +45,13 @@ type Props = {
   onCancel: () => void;
   onDelete: () => void;
   onDuplicate: () => void;
+  onEdit: () => void;
   compareMode?: boolean;
   compareSelected?: boolean;
   onToggleCompare?: () => void;
 };
 
-export function CampaignRow({ campaign: c, can, busy, onLaunch, onPause, onResume, onCancel, onDelete, onDuplicate, compareMode = false, compareSelected = false, onToggleCompare }: Props) {
+export function CampaignRow({ campaign: c, can, busy, onLaunch, onPause, onResume, onCancel, onDelete, onDuplicate, onEdit, compareMode = false, compareSelected = false, onToggleCompare }: Props) {
   const router = useRouter();
   const started = c.metrics.sent > 0;
   const sending = c.status === 'QUEUED' || c.status === 'RUNNING';
@@ -75,7 +76,7 @@ export function CampaignRow({ campaign: c, can, busy, onLaunch, onPause, onResum
         )}
         <div className="min-w-0">
           <Link href={`/campaigns/${c.id}`} className="block truncate text-sm font-semibold text-slate-900 dark:text-slate-100 outline-offset-2 hover:text-violet-700 focus-visible:outline-2 focus-visible:outline-violet-500">{c.name}</Link>
-          <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">{OBJECTIVE_LABEL[c.objective] ?? c.objective} · {contextDate(c)}</p>
+          <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">{contextDate(c)}</p>
         </div>
       </div>
 
@@ -108,6 +109,7 @@ export function CampaignRow({ campaign: c, can, busy, onLaunch, onPause, onResum
           items={[
             { label: 'Voir la campagne', icon: <Eye size={14} />, onClick: () => router.push(`/campaigns/${c.id}`) },
             ...(started ? [{ label: 'Voir le rapport', icon: <BarChart3 size={14} />, onClick: () => router.push(`/campaigns/${c.id}/report`) }] : []),
+            ...(can.edit && c.status === 'DRAFT' ? [{ label: 'Modifier', icon: <Pencil size={14} />, onClick: onEdit, disabled: busy }] : []),
             ...(can.create ? [{ label: 'Dupliquer', icon: <Copy size={14} />, onClick: onDuplicate, disabled: busy }] : []),
             ...(cancellable || can.delete ? (['separator'] as const) : []),
             ...(cancellable ? [{ label: 'Annuler la campagne', icon: <XCircle size={14} />, onClick: onCancel, disabled: busy }] : []),

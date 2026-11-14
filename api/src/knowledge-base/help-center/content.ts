@@ -204,7 +204,7 @@ export const HELP_ARTICLES: HelpArticleSource[] = [
     summary: 'Les cours Humely et les vôtres, comment les assigner, suivre qui a terminé, et les réglages qui s’appliquent à tous les cours.',
     body: `<p>L’Académie propose deux bibliothèques : les <strong>cours Humely</strong>, prêts à l’emploi et entretenus par notre équipe, et <strong>vos propres cours</strong>, créés et publiés depuis le Studio de formation.</p>
 <h2>Assigner un cours</h2>
-<ol><li>Ouvrez le cours dans <a href="/formations">Bibliothèque de cours</a> ou <a href="/formations/mes-cours">Mes cours</a>.</li>
+<ol><li>Ouvrez le cours dans <a href="/formations">Formations Humely</a> ou <a href="/formations/mes-cours">Mes formations</a>.</li>
 <li>Cliquez sur <strong>Assigner à des employés</strong>, puis choisissez des personnes, un ou plusieurs groupes, ou toute l’organisation.</li>
 <li>Chaque personne reçoit un lien personnel par e-mail : aucun compte à créer, aucun mot de passe à retenir.</li></ol>
 <p>Une personne déjà assignée au même cours n’est jamais assignée deux fois : les doublons sont ignorés.</p>
@@ -229,7 +229,7 @@ export const HELP_ARTICLES: HelpArticleSource[] = [
     summary: 'De la fiche du cours à la publication : les types de contenu, la vérification avant publication, et ce qui se passe quand vous modifiez un cours déjà assigné.',
     body: `<p>Les cours Humely couvrent les sujets courants. Le <strong>Studio</strong> sert à créer les vôtres : une procédure interne, un incident réel, un rappel propre à votre secteur.</p>
 <h2>1. Créer la fiche du cours</h2>
-<ol><li><a href="/formations/mes-cours">Académie → Mes cours</a>, puis <strong>Créer un cours</strong>.</li>
+<ol><li><a href="/formations/mes-cours">Académie → Mes formations</a>, puis <strong>Créer un cours</strong>.</li>
 <li>Renseignez le <strong>Nom de la formation</strong> (seul champ obligatoire), une description d’une ou deux phrases, la catégorie, la difficulté, la durée estimée et, si vous voulez, une image.</li>
 <li><strong>Créer le cours</strong> : le Studio s’ouvre sur un brouillon que personne ne voit encore.</li></ol>
 <h2>2. Ajouter le contenu</h2>
@@ -243,7 +243,7 @@ export const HELP_ARTICLES: HelpArticleSource[] = [
 <p><strong>Publier</strong> ouvre une vérification :</p>
 <ul><li><strong>Bloquant</strong> (à corriger avant de publier) : un cours sans contenu, une question sans intitulé, sans bonne réponse ou avec une réponse vide, un e-mail à analyser sans zone cliquable, une enquête avec moins de 2 e-mails ou sans exactement un e-mail frauduleux.</li>
 <li><strong>Recommandé</strong> (vous pouvez passer outre) : aucun objectif pédagogique, aucune question, une question sans explication.</li></ul>
-<p>Une fois publié, le cours passe de Brouillon à Publié dans Mes cours, prêt à être <a href="/help/assigner-formation">assigné</a>.</p>
+<p>Une fois publié, le cours passe de Brouillon à Publié dans Mes formations, prêt à être <a href="/help/assigner-formation">assigné</a>.</p>
 <h2>Modifier un cours déjà publié</h2>
 <p>Vos modifications créent une nouvelle version, qui ne compte qu’une fois republiée. Les personnes déjà assignées gardent la version qu’elles ont reçue ; la nouvelle s’applique aux assignations suivantes.</p>
 <blockquote>Un bon cours tient en 5 à 10 minutes : quelques diapositives, un exercice concret (e-mail à analyser ou enquête), et 2 ou 3 questions pour ancrer le réflexe.</blockquote>`,

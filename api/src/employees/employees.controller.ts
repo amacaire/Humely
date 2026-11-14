@@ -1,14 +1,17 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { Request } from 'express';
 import type { Response } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { PermissionsGuard } from '../auth/permissions.guard';
+import { PermissionsGuard, loadEffectivePermissions } from '../auth/permissions.guard';
 import { RequirePermissions } from '../auth/require-permissions.decorator';
 import { TenantService, AuthenticatedUser } from '../tenant/tenant.service';
 import { AuditService } from '../audit/audit.service';
 import { DatabaseService } from '../db/database.service';
 import { GroupsService } from '../groups/groups.service';
+import { ModulesService } from '../modules/modules.service';
+import { EmployeeLearningService } from './employee-learning.service';
+import { TRAINING_SEGMENTS, isSegmentId, type SegmentId } from './learning-sql';
 import { loadScopedEmployeeIds } from './employee-scope';
 import { auditDetails } from './history/employee-history-rules';
 import { BulkSetStatusDto, BulkEmployeeIdsDto, BulkUpdateGroupsDto, CreateEmployeeDto, ImportEmployeesDto, UpdateEmployeeDto } from './dto';
@@ -25,7 +28,27 @@ export class EmployeesController {
     private readonly audit: AuditService,
     private readonly database: DatabaseService,
     private readonly portal: EmployeePortalService,
+    private readonly learning: EmployeeLearningService,
+    private readonly modules: ModulesService,
   ) {}
+
+  /** Training data reaches this module only for someone who may read training, in an organisation whose training module is on: `employees.view` alone never carries it. */
+  private async mayReadTraining(userId: string, organizationId: string): Promise<boolean> {
+    if (!(await loadEffectivePermissions(this.database, userId, organizationId)).includes('training.view')) return false;
+    try {
+      await this.modules.assertEnabled(organizationId, 'TRAINING', { write: false });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** A segment query string → a segment (unknown values are ignored, a training segment without training access is a 403). */
+  private async segmentFrom(raw: string | undefined, userId: string, organizationId: string): Promise<SegmentId | undefined> {
+    if (!isSegmentId(raw)) return undefined;
+    if ((TRAINING_SEGMENTS as readonly string[]).includes(raw) && !(await this.mayReadTraining(userId, organizationId))) throw new ForbiddenException('Vous n’avez pas accès aux informations de formation.');
+    return raw;
+  }
 
   @Get()
   @RequirePermissions('employees.view')
@@ -37,19 +60,29 @@ export class EmployeesController {
     @Query('status') status?: string,
     @Query('groupId') groupId?: string,
     @Query('sort') sort?: string,
+    @Query('department') department?: string,
+    @Query('segment') segment?: string,
+    @Query('include') include?: string,
   ) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const scopedIds = await loadScopedEmployeeIds(this.database, req.user!.sub, organizationId);
     const parsedStatus = status === 'ACTIVE' || status === 'INACTIVE' || status === 'ARCHIVED' ? status : undefined;
     const isPaginated = page !== undefined || limit !== undefined;
+    const parsedSegment = await this.segmentFrom(segment, req.user!.sub, organizationId);
+    // The training column is opt-in (`include=learning`) and only for a reader of training; the sort by lateness is training data too.
+    const wantsLearning = isPaginated && (include === 'learning' || sort === 'overdue');
+    const mayLearn = wantsLearning ? await this.mayReadTraining(req.user!.sub, organizationId) : false;
     const result = await this.employeesService.list(organizationId, {
       search,
       status: parsedStatus,
       groupId: groupId || undefined,
-      sort: sort === 'recent' || sort === 'email' ? sort : 'name',
+      department: department || undefined,
+      segment: parsedSegment,
+      sort: (['recent', 'email', 'name_desc', 'department', 'status'] as const).find((v) => v === sort) ?? (sort === 'overdue' && mayLearn ? 'overdue' : 'name'),
       page: page !== undefined ? Number(page) : undefined,
       limit: limit !== undefined ? Number(limit) : undefined,
       scopedIds,
+      withLearning: mayLearn && include === 'learning',
     });
 
     if (!isPaginated) {
@@ -62,7 +95,32 @@ export class EmployeesController {
       total: result.total,
       page: Math.max(1, Number(page ?? 1)),
       pageSize: Math.min(200, Math.max(1, Number(limit ?? 25))),
+      // Whether training columns are present at all (permission and module): the screen shows them, or says nothing, accordingly.
+      learningAvailable: mayLearn,
     };
+  }
+
+  /** The work-queue counters (see EmployeesService.segmentCounts). Training counters are null for someone who may not read training. */
+  @Get('segments')
+  @RequirePermissions('employees.view')
+  async segments(
+    @Req() req: Request & { user?: AuthenticatedUser },
+    @Query('search') search?: string,
+    @Query('groupId') groupId?: string,
+    @Query('department') department?: string,
+  ) {
+    const organizationId = this.tenantService.requireTenantId(req.user);
+    const scopedIds = await loadScopedEmployeeIds(this.database, req.user!.sub, organizationId);
+    const training = await this.mayReadTraining(req.user!.sub, organizationId);
+    return { training, counts: await this.employeesService.segmentCounts(organizationId, { search, groupId: groupId || undefined, department: department || undefined, scopedIds }, training) };
+  }
+
+  /** The departments in use, for the list's filter. */
+  @Get('departments')
+  @RequirePermissions('employees.view')
+  async departments(@Req() req: Request & { user?: AuthenticatedUser }) {
+    const organizationId = this.tenantService.requireTenantId(req.user);
+    return this.employeesService.departments(organizationId, await loadScopedEmployeeIds(this.database, req.user!.sub, organizationId));
   }
 
   @Get('stats')
@@ -80,11 +138,13 @@ export class EmployeesController {
     @Query('search') search?: string,
     @Query('status') status?: string,
     @Query('groupId') groupId?: string,
+    @Query('department') department?: string,
+    @Query('segment') segment?: string,
   ) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const scopedIds = await loadScopedEmployeeIds(this.database, req.user!.sub, organizationId);
     const parsedStatus = status === 'ACTIVE' || status === 'INACTIVE' || status === 'ARCHIVED' ? status : undefined;
-    const ids = await this.employeesService.listIds(organizationId, { search, status: parsedStatus, groupId: groupId || undefined, scopedIds });
+    const ids = await this.employeesService.listIds(organizationId, { search, status: parsedStatus, groupId: groupId || undefined, department: department || undefined, segment: await this.segmentFrom(segment, req.user!.sub, organizationId), scopedIds });
     return { ids, total: ids.length };
   }
 
@@ -97,6 +157,8 @@ export class EmployeesController {
     @Query('search') search?: string,
     @Query('status') status?: string,
     @Query('groupId') groupId?: string,
+    @Query('department') department?: string,
+    @Query('segment') segment?: string,
   ) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const scopedIds = await loadScopedEmployeeIds(this.database, req.user!.sub, organizationId);
@@ -106,7 +168,11 @@ export class EmployeesController {
       search,
       status: parsedStatus,
       groupId: groupId || undefined,
+      department: department || undefined,
+      segment: await this.segmentFrom(segment, req.user!.sub, organizationId),
       scopedIds,
+      // Course figures join the export only for someone who may read training (employees.export alone never carries them).
+      withLearning: await this.mayReadTraining(req.user!.sub, organizationId),
     });
     await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'EMPLOYEES_EXPORTED_CSV', resourceType: 'employee' });
     res.set('Content-Type', 'text/csv; charset=utf-8');
@@ -214,7 +280,7 @@ export class EmployeesController {
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   async importEmployees(@Req() req: Request & { user?: AuthenticatedUser }, @Body() body: ImportEmployeesDto) {
     const organizationId = this.tenantService.requireTenantId(req.user);
-    const job = await this.employeesService.importCsv(organizationId, req.user!.sub, body.csv, req.user!.email);
+    const job = await this.employeesService.importCsv(organizationId, req.user!.sub, body.csv, req.user!.email, { expectedInvitations: body.expectedInvitations });
     await this.audit.record({
       organizationId,
       actorEmail: req.user!.email,
@@ -228,15 +294,31 @@ export class EmployeesController {
     return publicJob;
   }
 
+  /** What importing this file would do — nothing is written and nobody is e-mailed. Same permission as the import itself. */
+  @Post('import/preview')
+  @HttpCode(200)
+  @RequirePermissions('employees.create')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  previewImport(@Req() req: Request & { user?: AuthenticatedUser }, @Body() body: ImportEmployeesDto) {
+    return this.employeesService.previewImport(this.tenantService.requireTenantId(req.user), body.csv);
+  }
+
+  /** The mandatory courses every new (or restored) person is handed — shown where people are added, so the e-mail is never a surprise. */
+  @Get('arrival-courses')
+  @RequirePermissions('employees.create')
+  arrivalCourses(@Req() req: Request & { user?: AuthenticatedUser }) {
+    return this.employeesService.arrivalCourses(this.tenantService.requireTenantId(req.user));
+  }
+
   @Get('import/:jobId')
   @RequirePermissions('employees.view')
-  getImportJob(@Req() req: Request & { user?: AuthenticatedUser }, @Param('jobId') jobId: string) {
+  getImportJob(@Req() req: Request & { user?: AuthenticatedUser }, @Param('jobId', ParseUUIDPipe) jobId: string) {
     return this.employeesService.getImportJob(this.tenantService.requireTenantId(req.user), jobId);
   }
 
   @Get(':id')
   @RequirePermissions('employees.view')
-  async getEmployee(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+  async getEmployee(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', ParseUUIDPipe) id: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const scopedIds = await loadScopedEmployeeIds(this.database, req.user!.sub, organizationId);
     return this.employeesService.get(organizationId, id, scopedIds);
@@ -244,10 +326,25 @@ export class EmployeesController {
 
   @Get(':id/history')
   @RequirePermissions('employees.view')
-  async getEmployeeHistory(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+  async getEmployeeHistory(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', ParseUUIDPipe) id: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const scopedIds = await loadScopedEmployeeIds(this.database, req.user!.sub, organizationId);
-    return this.employeesService.getHistory(organizationId, id, scopedIds);
+    // Holding `employees.view` does not give a person's simulation outcomes (who clicked what) nor their course results: those keep the
+    // permission of the module they come from, exactly as in the campaign and training reports. What is withheld is said, not faked as empty.
+    const effective = await loadEffectivePermissions(this.database, req.user!.sub, organizationId);
+    const access = { campaigns: effective.includes('campaigns.results.view'), trainings: effective.includes('training.view') };
+    return { ...(await this.employeesService.getHistory(organizationId, id, scopedIds, access)), access };
+  }
+
+  /** The Formations tab: every Studio course of the person with its dates, deadline, origin and invitation state. Needs `training.view` on top of `employees.view`. */
+  @Get(':id/trainings')
+  @RequirePermissions('employees.view', 'training.view')
+  async employeeTrainings(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', ParseUUIDPipe) id: string) {
+    const organizationId = this.tenantService.requireTenantId(req.user);
+    if (!(await this.mayReadTraining(req.user!.sub, organizationId))) throw new ForbiddenException('Le module Formation n’est pas disponible pour votre organisation.');
+    // The directory entry first: unknown, archived, other organisation or outside the member's groups are all the same 404.
+    await this.employeesService.get(organizationId, id, await loadScopedEmployeeIds(this.database, req.user!.sub, organizationId));
+    return this.learning.trainingsOf(organizationId, id);
   }
 
   /** What changed on this person, when and by whom (fiche, import, Microsoft Entra, automatic groups) — newest first. */
@@ -264,7 +361,7 @@ export class EmployeesController {
   @RequirePermissions('employees.edit')
   async updateEmployee(
     @Req() req: Request & { user?: AuthenticatedUser },
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() body: UpdateEmployeeDto,
   ) {
     const organizationId = this.tenantService.requireTenantId(req.user);
@@ -287,7 +384,7 @@ export class EmployeesController {
 
   @Delete(':id')
   @RequirePermissions('employees.delete')
-  async deleteEmployee(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+  async deleteEmployee(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', ParseUUIDPipe) id: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const scopedIds = await loadScopedEmployeeIds(this.database, req.user!.sub, organizationId);
     const result = await this.employeesService.softDelete(organizationId, id, scopedIds, req.user!.email);
@@ -304,7 +401,7 @@ export class EmployeesController {
 
   @Get(':id/export')
   @RequirePermissions('employees.export')
-  async exportEmployeeData(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+  async exportEmployeeData(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', ParseUUIDPipe) id: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const scopedIds = await loadScopedEmployeeIds(this.database, req.user!.sub, organizationId);
     const data = await this.employeesService.exportData(organizationId, id, scopedIds);
@@ -337,7 +434,7 @@ export class EmployeesController {
 
   @Post(':id/erase')
   @RequirePermissions('employees.delete')
-  async eraseEmployeeData(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+  async eraseEmployeeData(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', ParseUUIDPipe) id: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const scopedIds = await loadScopedEmployeeIds(this.database, req.user!.sub, organizationId);
     const result = await this.employeesService.eraseData(organizationId, id, scopedIds);

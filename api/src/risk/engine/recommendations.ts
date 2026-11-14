@@ -75,7 +75,10 @@ const pct = (value: number | null) => (value === null ? 'n/a' : `${Math.round(va
 
 type Rule = (ctx: RecommendationContext, config: RiskModelConfig) => Recommendation | null;
 
-const subject = (ctx: RecommendationContext) => (ctx.scope === 'EMPLOYEE' ? 'Cet employé' : ctx.scope === 'GROUP' ? 'Ce groupe' : 'Vos employés');
+const subject = (ctx: RecommendationContext) => (ctx.scope === 'EMPLOYEE' ? 'Cette personne' : ctx.scope === 'GROUP' ? 'Ce groupe' : 'Vos collaborateurs');
+
+/** Findings about the QUALITY of the measure, not about a behaviour: they belong in the data-quality block, never in the ranking of actions. */
+export const DATA_QUALITY_RULES: ReadonlySet<string> = new Set(['EXPAND_MEASUREMENT']);
 
 const RULES: Rule[] = [
   // NO_RECENT_DATA — nothing (or nothing fresh) to base a decision on.
@@ -113,11 +116,11 @@ const RULES: Rule[] = [
     return {
       ruleCode: 'HIGH_CREDENTIAL_RISK',
       scope: ctx.scope,
-      title: 'Renforcer la vigilance sur les pages de connexion',
-      description: `${subject(ctx)} interagit avec des pages de connexion simulées plus que la moyenne attendue.`,
-      reason: `Dimension « credential » à ${credential}/100 (confiance ${ctx.confidence} %).`,
+      title: 'Renforcer la protection des identifiants',
+      description: `${subject(ctx)} saisit ses identifiants sur des pages de connexion simulées plus souvent qu’attendu.`,
+      reason: `Protéger ses identifiants : maîtrise ${100 - credential}/100 (fiabilité de la mesure ${ctx.confidence} %).`,
       priority: Math.round(60 + (credential - config.recommendation.highDimension) * 0.5),
-      action: { type: 'CREATE_TRAINING', label: 'Assigner une formation sur les identifiants', href: '/training' },
+      action: { type: 'CREATE_TRAINING', label: 'Assigner une formation sur les identifiants', href: '/formations' },
       expectedOutcome: 'Moins de saisies sur de fausses pages de connexion lors du prochain test.',
     };
   },
@@ -132,7 +135,7 @@ const RULES: Rule[] = [
       description: 'Le réflexe de signaler un message suspect est encore peu ancré.',
       reason: `Taux de signalement sur 90 jours : ${pct(ctx.reportRate90)} pour ${ctx.exposures90} simulation(s).`,
       priority: 55,
-      action: { type: 'CREATE_TRAINING', label: 'Lancer une formation centrée sur le signalement', href: '/training' },
+      action: { type: 'CREATE_TRAINING', label: 'Lancer une formation centrée sur le signalement', href: '/formations' },
       expectedOutcome: 'Davantage de signalements, donc une détection plus rapide des vraies menaces.',
     };
   },
@@ -146,7 +149,7 @@ const RULES: Rule[] = [
       description: `Les interactions avec des simulations de phishing se répètent sur les 90 derniers jours.`,
       reason: ctx.scope === 'EMPLOYEE' ? `${ctx.clicks90} interactions sur ${ctx.exposures90} simulations.` : `Taux d’interaction sur 90 jours : ${pct(ctx.clickRate90)}.`,
       priority: 65,
-      action: { type: 'CREATE_TRAINING', label: 'Lancer une micro-formation phishing', href: '/training' },
+      action: { type: 'CREATE_TRAINING', label: 'Lancer une micro-formation phishing', href: '/formations' },
       expectedOutcome: 'Une meilleure détection des messages frauduleux et moins d’interactions.',
     };
   },
@@ -159,7 +162,7 @@ const RULES: Rule[] = [
       description: 'Des formations assignées n’ont pas encore été terminées.',
       reason: `${ctx.pendingTrainings} formation(s) en attente.`,
       priority: 45,
-      action: { type: 'REVIEW', label: 'Voir les formations', href: '/training' },
+      action: { type: 'REVIEW', label: 'Voir les formations', href: '/formations' },
       expectedOutcome: 'Un taux de complétion plus élevé avant le prochain retest.',
     };
   },
@@ -169,8 +172,8 @@ const RULES: Rule[] = [
       ruleCode: 'GOOD_PROGRESS',
       scope: ctx.scope,
       title: 'Augmenter progressivement la difficulté',
-      description: 'Le risque observé baisse de façon fiable : le niveau des simulations peut monter.',
-      reason: `Risque en baisse de ${Math.abs(ctx.trendChange ?? 0)} points sur 30 jours (confiance ${ctx.confidence} %).`,
+      description: 'La maturité progresse de façon fiable : le niveau des simulations peut monter.',
+      reason: `Maturité en hausse de ${Math.abs(ctx.trendChange ?? 0)} points sur 30 jours (fiabilité de la mesure ${ctx.confidence} %).`,
       priority: 30,
       action: { type: 'LAUNCH_CAMPAIGN', label: 'Planifier une simulation plus difficile', href: '/campaigns/new' },
       expectedOutcome: 'Consolider les acquis face à des attaques plus sophistiquées.',

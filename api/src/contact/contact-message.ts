@@ -3,7 +3,7 @@
 // submission can never reach the database or the notification email as free-form input.
 
 // 'support': a signed-in customer asking for help from the help centre (POST /help-center/support), identity from the session.
-export const CONTACT_TOPICS = ['partenaire', 'tarification', 'produit', 'autre', 'support'] as const;
+export const CONTACT_TOPICS = ['partenaire', 'tarification', 'devis', 'produit', 'autre', 'support'] as const;
 export type ContactTopic = (typeof CONTACT_TOPICS)[number];
 
 const MAX_NAME_LENGTH = 200;

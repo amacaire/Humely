@@ -357,7 +357,8 @@ async function testDeletedEmployeeComesBack(owner) {
   const csv = `email,first_name,last_name\n${email},,\nfresh-${stamp}@example.com,Fr,Esh\n${present.email},Pre,Sent\nfresh-${stamp}@example.com,Fr,Esh`;
   const imported = await api('/employees/import', { method: 'POST', body: JSON.stringify({ csv }) }, T);
   assert(imported.status === 201 || imported.status === 200, `re-importing a deleted person's address does not fail the import (got ${imported.status})`);
-  assert(imported.body?.status === 'PARTIAL_FAILURE' && imported.body.successCount === 2 && imported.body.failureCount === 2 && Boolean(imported.body.completedAt), `the job is closed with the right counts (status ${imported.body?.status}, ${imported.body?.successCount} ok / ${imported.body?.failureCount} ko)`);
+  // A person already here and a duplicate line are SKIPPED (kept in `errors` with their line number), no longer counted as failures: nothing in the file was unreadable.
+  assert(imported.body?.status === 'COMPLETED' && imported.body.successCount === 2 && imported.body.failureCount === 0 && Boolean(imported.body.completedAt), `the job is closed with the right counts (status ${imported.body?.status}, ${imported.body?.successCount} ok / ${imported.body?.failureCount} ko)`);
   const rows = (imported.body?.errors ?? []).map((e) => e.row).sort();
   assert(JSON.stringify(rows) === JSON.stringify([4, 5]), `each rejected row carries its real line number in the file (got ${JSON.stringify(rows)}, never 0)`);
   const job = (await api(`/employees/import/${imported.body.id}`, {}, T)).body;
@@ -1043,7 +1044,7 @@ async function testTrackingFunnelAndAnalytics(orgA, orgB) {
   assert(report.kpis.openDetectedUnique === 1 && report.kpis.openInferredUnique === 0, 'the open was detected via the pixel, not merely inferred from the click');
   assert(report.kpis.awarenessScore === 20 && report.kpis.reportedAfterFailureUnique === 1, `reporting after submitting is not a detection: the mistake counts (0), plus 20 for the reflex (got ${report.kpis.awarenessScore})`);
   assert(report.narrative.length === 3 && report.narrative.every((line) => typeof line === 'string' && line.length > 0), 'the report includes dynamically generated narrative sentences');
-  assert(report.insights.some((line) => line.includes('clic')), 'a 100% click rate is flagged as a point of attention');
+  assert(report.insights.length === 0, 'a 100% click rate on ONE recipient is not turned into a point of attention (sample under 10 sends: no finding is drawn from it)');
 
   const { body: recipients } = await api(`/campaigns/${campaign.id}/report/recipients`, {}, orgA.accessToken);
   const row = recipients.items.find((r) => r.recipientId === recipientId);
@@ -1516,6 +1517,8 @@ async function testAwarenessPrograms(orgA, orgB) {
   const { body: orgAProgramsBeforeKill } = await api('/awareness-programs', {}, orgA.accessToken);
   const expectedPausedCount = orgAProgramsBeforeKill.filter((p) => p.status === 'ACTIVE').length;
   assert(expectedPausedCount >= 4, 'org A has at least four ACTIVE programs going into the kill-switch test (killA1/A2 + the still-active manual-approval ones from earlier in this run)');
+  // An automation that would reach nobody cannot be activated (program reliability): org B needs someone in its audience.
+  await api('/employees', { method: 'POST', body: JSON.stringify({ email: `killb-${stamp}@example.com`, firstName: 'Kill', lastName: 'B' }) }, orgB.accessToken);
   const { body: killB } = await api(
     '/awareness-programs',
     { method: 'POST', body: JSON.stringify({ name: `Kill Switch B ${stamp}`, objective: 'RAISE_AWARENESS', frequency: 'MONTHLY', startAt: tomorrow, audienceType: 'ALL_EMPLOYEES', trainingStrategy: 'NONE' }) },
@@ -1575,8 +1578,9 @@ async function testAwarenessPrograms(orgA, orgB) {
   const { body: firstRetestRun } = await api(`/awareness-programs/${retestProgram.id}/run-now`, { method: 'POST' }, orgA.accessToken);
   assert(firstRetestRun.decisionContext?.reasonCode === 'INITIAL_CALIBRATION', 'the retest-cycle program also starts on an unremarkable first run');
   const { body: retestProgramAfterFirstRun } = await api(`/awareness-programs/${retestProgram.id}`, {}, orgA.accessToken);
-  const regularGapDays = (new Date(retestProgramAfterFirstRun.nextRunAt).getTime() - Date.now()) / (24 * 60 * 60 * 1000);
-  assert(regularGapDays > 60, 'an unremarkable decision schedules the next run on the full QUARTERLY cadence (~90 days out), not the short retest delay');
+  // A manual launch leaves the program's calendar alone: the next slot stays where activation put it (tomorrow), it is neither moved a whole cadence away nor pulled to the short retest delay.
+  const slotShiftHours = Math.abs(new Date(retestProgramAfterFirstRun.nextRunAt).getTime() - new Date(tomorrow).getTime()) / 3_600_000;
+  assert(slotShiftHours < 1, 'an unremarkable manual launch leaves the QUARTERLY program\'s calendar where activation put it, not moved to the short retest delay');
 }
 
 async function testTemplateCatalog(orgA, orgB) {
@@ -2143,8 +2147,10 @@ async function testHumanRisk(orgA, orgB) {
   const clicker = await mk('click');
   const reporter = await mk('report');
   const untested = await mk('none');
+  // A third person who receives the simulation and does nothing: with the clicker and the reporter, three measured people — enough for a threshold of 3 on a fresh organisation.
+  const quiet = await mk('quiet');
   const { body: scenarios } = await api('/scenarios', {}, orgA.accessToken);
-  const { body: campaign } = await api('/campaigns', { method: 'POST', body: JSON.stringify({ name: `HRM ${stamp}`, objective: 'REDUCE_CLICKS', scenarioId: scenarios[0]?.id, employeeIds: [clicker.id, reporter.id] }) }, orgA.accessToken);
+  const { body: campaign } = await api('/campaigns', { method: 'POST', body: JSON.stringify({ name: `HRM ${stamp}`, objective: 'REDUCE_CLICKS', scenarioId: scenarios[0]?.id, employeeIds: [clicker.id, reporter.id, quiet.id] }) }, orgA.accessToken);
   const { body: launch } = await api(`/campaigns/${campaign.id}/launch`, { method: 'POST' }, orgA.accessToken);
   const tokens = Object.fromEntries(launch._devTrackingUrls.map((u) => [u.recipientId, u.trackingUrl]));
   const { body: recipients } = await api(`/campaigns/${campaign.id}/report/recipients`, {}, orgA.accessToken);
@@ -2201,15 +2207,27 @@ async function testHumanRisk(orgA, orgB) {
   const { body: untestedProfile } = await api(`/risk/employees/${untested.id}`, {}, orgA.accessToken);
   assert(untestedProfile.state === 'NO_DATA' && (untestedProfile.current === null || untestedProfile.current.score === null), 'an employee never tested is NO_DATA (score null, not 0)');
 
-  // --- organisation overview: single aggregated payload ---
-  const { body: overview } = await api('/risk/overview?period=90d', {}, orgA.accessToken);
-  assert(overview.hero && Number.isInteger(overview.hero.score) && overview.kpis && overview.distribution && Array.isArray(overview.series), 'overview returns hero, KPIs, distribution and series in one call');
-  assert(overview.individualAccess === true && Array.isArray(overview.attentionEmployees), 'an OWNER sees individual data');
+  // --- organisation overview: single aggregated payload (the organisation is itself under the confidentiality threshold) ---
+  // Fewer measured people than the threshold: NOTHING collective is returned, for anybody — not a score, not a curve, not a count per level.
+  const defaultThreshold = (await api('/settings/privacy', {}, orgA.accessToken)).body.minGroupSize;
+  await api('/settings/privacy', { method: 'PUT', body: JSON.stringify({ minGroupSize: 50 }) }, orgA.accessToken);
+  const { body: hidden } = await api('/risk/overview?period=90d', {}, orgA.accessToken);
+  assert(hidden.suppressed === true && hidden.suppressedReason === 'TOO_FEW' && hidden.maturity === null && hidden.hero === null && hidden.behaviors === null && hidden.series.length === 0 && hidden.distribution === null && /Données insuffisantes/.test(hidden.executiveSummary), 'below the threshold the organisation shows « Données insuffisantes » and no figure at all (owner included)');
+  assert(!JSON.stringify(hidden).includes(clicker.id), 'a suppressed overview carries nobody');
+  const hiddenCsv = await (await fetch(`${API_URL}/risk/export.csv?period=90d`, { headers: { Authorization: `Bearer ${orgA.accessToken}` } })).text();
+  assert(/Données insuffisantes/.test(hiddenCsv) && !/Maturité \(\/100\)/.test(hiddenCsv), 'the direction report of a suppressed organisation says so and carries no figure');
+  await api('/settings/privacy', { method: 'PUT', body: JSON.stringify({ minGroupSize: 3 }) }, orgA.accessToken);
+  // The aggregate is written after the people's snapshots, by the same job: wait for it instead of reading in between.
+  const overview = (await waitFor(async () => { const { body } = await api('/risk/overview?period=90d', {}, orgA.accessToken); return body.maturity ? body : null; }, 40)) ?? (await api('/risk/overview?period=90d', {}, orgA.accessToken)).body;
+  assert(overview.schema === 2 && overview.suppressed === false && overview.maturity && Number.isInteger(overview.maturity.value) && overview.maturity.value === 100 - overview.hero.score && Array.isArray(overview.series), 'with enough measured people the overview returns the maturity (= 100 − risk index) and the series in one call');
+  assert(overview.behaviors.length === 4 && overview.behaviors.map((b) => b.key).join() === 'recognize,credentials,report,learn' && overview.coverage && !('attentionEmployees' in overview) && !('kpis' in overview && overview.kpis), 'four behaviours, one coverage block, and no list of people in the aggregate payload');
+  assert(overview.individualAccess === true, 'an OWNER is flagged as allowed to see individual data');
   assert(typeof overview.executiveSummary === 'string' && overview.executiveSummary.length > 20, 'an executive summary generated from real numbers is returned');
   assert(overview.recommendations.length > 0 && overview.recommendations.every((r) => r.title && r.description && r.reason && r.expectedOutcome && r.action?.href), 'organisation recommendations are explainable (title, reason, expected outcome, action)');
   assert(overview.model.version === 'HRM_V1', 'the calculation version is HRM_V1');
-  const distTotal = Object.values(overview.distribution.counts).reduce((a, b) => a + b, 0);
-  assert(distTotal >= 3, 'the distribution accounts for measured and unmeasured employees');
+  // A level held by fewer people than the threshold is not counted (null): « 1 person at the highest level » would be that person.
+  const shown = Object.values(overview.distribution.counts).filter((n) => n !== null);
+  assert(shown.length > 0 && Object.values(overview.distribution.counts).every((n) => n === null || n === 0 || n >= 3 || n === overview.distribution.counts.unmeasured), 'the distribution never shows a level held by fewer people than the threshold');
 
   // --- filters / pagination on the employee table ---
   const { body: list } = await api(`/risk/employees?search=Hrmclick&limit=5`, {}, orgA.accessToken);
@@ -2245,7 +2263,7 @@ async function testHumanRisk(orgA, orgB) {
 
   // --- RBAC & redaction ---
   const { status: analystOverviewStatus, body: analystOverview } = await api('/risk/overview?period=90d', {}, analyst.accessToken);
-  assert(analystOverviewStatus === 200 && analystOverview.individualAccess === false && analystOverview.attentionEmployees === null, 'ANALYST (risk.view) sees aggregates but individual data is redacted server-side');
+  assert(analystOverviewStatus === 200 && analystOverview.individualAccess === false && !('attentionEmployees' in analystOverview) && !JSON.stringify(analystOverview).includes(clicker.id), 'ANALYST (risk.view) sees aggregates but no individual data (none in the payload at all)');
   assert((await api('/risk/employees', {}, analyst.accessToken)).status === 403, 'ANALYST cannot list individual risk scores');
   assert((await api(`/risk/employees/${clicker.id}`, {}, analyst.accessToken)).status === 403, 'ANALYST cannot open an individual profile');
   await createMember({ firstName: 'No', lastName: 'Risk', email: `hrm-norisk-${stamp}@example.com`, password: 'Password123!', role: 'ANALYST', permissionRevokes: ['risk.view'] }, orgA.accessToken);
@@ -2259,7 +2277,7 @@ async function testHumanRisk(orgA, orgB) {
 
   // --- model transparency ---
   const { body: model } = await api('/risk/model', {}, orgA.accessToken);
-  assert(model.version === 'HRM_V1' && model.principles.length >= 6 && model.dimensions.length >= 6, 'the model explanation (modal payload) is served from the live config');
+  assert(model.version === 'HRM_V1' && model.principles.length >= 6 && model.behaviors.length === 4 && model.maturity.bands.length === 3 && !/attachment|socialEngineering/.test(JSON.stringify(model)), 'the model explanation (modal payload) is served from the live config: four behaviours, three maturity bands, no unfed dimension');
 
   // --- recommendation lifecycle ---
   const rec = overview.recommendations.find((r) => r.id);
@@ -2324,19 +2342,19 @@ async function testHumanRisk(orgA, orgB) {
   await api('/settings/gamification', { method: 'PUT', body: JSON.stringify({ cyberHealth: true }) }, orgA.accessToken);
   assert((await api(`/public/portal/${healthPortalToken}`)).body.health !== null, 'and back on');
 
-  const options = (await api('/risk/simulator', {}, orgA.accessToken)).body;
-  assert(typeof options.measuredPeople === 'number' && options.measuredEffect.required >= 1 && options.measuredEffect.sufficient === false, 'the simulator says how much measured evidence exists (not enough on a fresh organisation)');
-  const sim = await api('/risk/simulate', { method: 'POST', body: JSON.stringify({ completePendingTrainings: true, trainPriorityPeople: 5 }) }, orgA.accessToken);
-  assert((sim.status === 200 || sim.status === 201) && /Estimation du modèle/.test(sim.body.disclaimer), 'the simulator answers, labelled as a model estimate');
-  assert(sim.body.change === null || sim.body.change <= 0, `a simulated action never increases the risk (change ${sim.body.change})`);
-  const train = sim.body.scenarios.find((s) => s.key === 'TRAIN_PRIORITY_PEOPLE');
-  assert(train && train.applied === false && /indisponible/.test(train.note), 'without enough measured interventions, no training effect is invented');
-  assert(sim.body.before === null || sim.body.parts.trainPriorityPeople === null, 'and the training part contributes nothing to the result');
-  const nothing = await api('/risk/simulate', { method: 'POST', body: JSON.stringify({}) }, orgA.accessToken);
-  assert(nothing.body.change === 0 || nothing.body.change === null, 'simulating nothing changes nothing');
-  assert((await api('/risk/simulate', { method: 'POST', body: JSON.stringify({ trainPriorityPeople: 9999 }) }, orgA.accessToken)).status === 400 && (await api('/risk/simulate', { method: 'POST', body: JSON.stringify({ organizationId: orgAProfile.id, score: 1 }) }, orgA.accessToken)).status === 400, 'out-of-range or forged simulation inputs are refused (400)');
-  const simB = (await api('/risk/simulate', { method: 'POST', body: JSON.stringify({ completePendingTrainings: true }) }, orgB.accessToken)).body;
-  assert(simB.before === null && simB.change === null, 'an organisation with no data gets no simulated score (never 0)');
+  // The « Et si… ? » simulator was removed: effects are only observed, after the fact.
+  assert((await api('/risk/simulator', {}, orgA.accessToken)).status === 404 && (await api('/risk/simulate', { method: 'POST', body: JSON.stringify({}) }, orgA.accessToken)).status === 404, 'the simulator routes no longer exist');
+  assert(center.effects && center.effects.visible === false && typeof center.effects.method === 'string', 'effects are observed (cases, method, limits) and hidden until enough cases are measured');
+  assert(center.dataQuality && !center.items.some((i) => i.code === 'EXPAND_MEASUREMENT'), 'the measurement coverage is a data-quality block, not an item of the priority ranking');
+
+  // --- governance: every nominative consultation is audited; exports are aggregate and audited ---
+  const auditActions = async () => (await api('/audit-log?limit=100', {}, orgA.accessToken)).body.items;
+  const logs = await auditActions();
+  const names = JSON.stringify(logs);
+  assert(/RISK_INDIVIDUAL_LIST_VIEWED/.test(names) && /RISK_INDIVIDUAL_SCORE_VIEWED/.test(names), 'listing people and opening a profile are written to the audit log');
+  const consultedEntries = logs.filter((e) => /^(RISK_|EXPOSURE_)/.test(String(e.action)));
+  assert(consultedEntries.length > 0 && !consultedEntries.some((e) => /@example\.com|Hrm(click|report|none)/.test(JSON.stringify({ metadata: e.metadata, details: e.details, resourceId: e.resourceId }))), 'the risk audit entries store no e-mail or name of the people consulted');
+  await api(`/settings/privacy`, { method: 'PUT', body: JSON.stringify({ minGroupSize: defaultThreshold }) }, orgA.accessToken);
 
 }
 

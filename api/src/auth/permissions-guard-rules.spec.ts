@@ -9,9 +9,32 @@ const session = (overrides: Partial<PermissionSession> = {}): PermissionSession 
 });
 
 describe('decidePermissionAccess', () => {
-  it('allows a route with no required permissions, regardless of role', () => {
-    expect(decidePermissionAccess(undefined, session())).toEqual({ allowed: true });
-    expect(decidePermissionAccess([], session({ role: 'ANALYST' }))).toEqual({ allowed: true });
+  it('denies by default a route that declares no permission and no exemption, whatever the role — an omission is a bug, never an opening', () => {
+    for (const role of ['ANALYST', 'ADMIN', 'OWNER'] as const) {
+      expect(decidePermissionAccess(undefined, session({ role }))).toEqual({ allowed: false, missing: [], shouldLogDenial: false, undeclared: true });
+      expect(decidePermissionAccess([], session({ role }))).toEqual({ allowed: false, missing: [], shouldLogDenial: false, undeclared: true });
+    }
+  });
+
+  it('allows a route that declares an explicit exemption (AnyMember / AuthorizedInHandler), regardless of role', () => {
+    expect(decidePermissionAccess(undefined, session(), true)).toEqual({ allowed: true });
+    expect(decidePermissionAccess([], session({ role: 'ANALYST' }), true)).toEqual({ allowed: true });
+  });
+
+  it('an exemption never relaxes a route that DOES require a permission', () => {
+    expect(decidePermissionAccess(['campaigns.create'], session({ role: 'ANALYST' }), true)).toMatchObject({ allowed: false, missing: ['campaigns.create'] });
+  });
+
+  it('a custom role holding only training.view reaches nothing but training (the "Formation Only" case)', () => {
+    const formationOnly = session({ role: 'ANALYST', customRolePermissions: ['training.view'] });
+    expect(decidePermissionAccess(['training.view'], formationOnly)).toEqual({ allowed: true });
+    for (const key of ['campaigns.view', 'employees.view', 'reports.view', 'analytics.view', 'programs.view', 'templates.view', 'users.view', 'organization.settings.manage', 'risk.view']) {
+      expect(decidePermissionAccess([key], formationOnly)).toMatchObject({ allowed: false });
+    }
+  });
+
+  it('an unknown permission key is a refusal, never an opening', () => {
+    expect(decidePermissionAccess(['no.such.key'], session({ role: 'OWNER' }))).toMatchObject({ allowed: false, missing: ['no.such.key'] });
   });
 
   it('allows a platform admin through even with a null role and a required key no one holds', () => {
@@ -19,7 +42,7 @@ describe('decidePermissionAccess', () => {
     expect(decision).toEqual({ allowed: true });
   });
 
-  it('the platform-admin bypass wins even over an empty/absent required list — same code path, not a special case', () => {
+  it('the platform-admin bypass wins even over an empty/absent required list and a missing exemption — same code path, not a special case', () => {
     expect(decidePermissionAccess(undefined, session({ isPlatformAdmin: true, role: null }))).toEqual({ allowed: true });
   });
 

@@ -63,7 +63,7 @@ describe('buildBlockDocument', () => {
     expect(buildBlockDocument({ blocks: [{ type: 'TEXT' }], primaryColor: '#ff0000' }).designTokens.primaryColor).toBe('#ff0000');
   });
 
-  it('rejects an empty block list at the real validator, matching the real create endpoint', () => {
-    expect(() => validateBlockDocument(buildBlockDocument({ blocks: [] }))).toThrow();
+  it('lets the validator accept an empty block list (a blank canvas is a legitimate document): the generators refuse an EMPTY GENERATION themselves', () => {
+    expect(validateBlockDocument(buildBlockDocument({ blocks: [] })).blocks).toEqual([]);
   });
 });

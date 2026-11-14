@@ -21,6 +21,7 @@ const HOME_PAGES = [
   { label: 'Marque du cabinet', href: '/organizations/brand', keywords: 'logo expéditeur marque blanche' },
   { label: 'Intégrations (API et webhooks)', href: '/organizations/integrations', keywords: 'clé api webhook psa crm' },
   { label: 'Offre partenaire et facture consolidée', href: '/organizations/offer', keywords: 'tarif remise volume revendeur' },
+  { label: 'Facturation de gros (revendeur)', href: '/organizations/billing', keywords: 'wholesale prix de gros marge clôture relevé revendeur' },
   { label: 'Alertes et résumé quotidien', href: '/organizations/alerts', keywords: 'seuil notification' },
   { label: 'Mon activité sur les clients', href: '/organizations/activity', keywords: 'journal historique actions' },
   { label: 'Analyse et comparaison du portefeuille', href: '/organizations/insights', keywords: 'assistant benchmark dégradent' },

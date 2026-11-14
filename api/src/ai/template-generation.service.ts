@@ -1,8 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import type OpenAI from 'openai';
 import { validateBlockDocument, type TemplateBlockDocument } from '../common/template-compiler/block-schema';
-import { AI_MODEL, AI_VISION_MODEL, createOpenRouterClient } from './ai-client';
+import { AI_MODEL, createOpenRouterClient } from './ai-client';
 import { buildBlockDocument, type RawTemplate } from './tools/template-draft-mapper';
+import { compactDocument, proposeFrom, EDITABLE_CONTAINER, EDITABLE_PROPS, EDITABLE_TOKENS, type ProposalOp } from './template-proposal';
 import { TEMPLATE_BLOCKS_PARAMETERS, TEMPLATE_VARIABLES_NOTE } from './tools/template-draft-schema';
 
 const TOOL_NAME = 'generate_template';
@@ -42,6 +43,41 @@ const OPTIMIZE_SYSTEM_PROMPT: Record<'EMAIL' | 'LANDING_PAGE', string> = {
 };
 
 export type GeneratedTemplate = { name: string; subject: string; blocks: TemplateBlockDocument };
+export type TemplateSuggestion = { summary: string; blocks: TemplateBlockDocument | null; ops: ProposalOp[]; dropped: number };
+
+const SUGGEST_TOOL = 'propose_changes';
+const SUGGEST_SYSTEM_PROMPT = `Tu es l'assistant de mise en forme du Studio Humely, une plateforme de sensibilisation au phishing (simulations AUTORISÉES). On te donne le contenu structuré d'une page de connexion fictive ou d'un e-mail de simulation, et une consigne. Tu proposes des modifications UNIQUEMENT en appelant l'outil ${SUGGEST_TOOL}.
+Règles strictes :
+- Tu ne produis jamais de HTML ni de CSS : seulement des valeurs de propriétés.
+- Opérations possibles : "set_page" (apparence générale) et "update_block" (un bloc existant, désigné par son id). Tu ne peux ni ajouter, ni supprimer, ni déplacer de blocs.
+- Propriétés de la page modifiables : ${EDITABLE_TOKENS.join(', ')}.
+- Propriétés de bloc modifiables (selon le type) : ${Object.entries(EDITABLE_PROPS).map(([t, p]) => `${t}: ${p.join('/')}`).join(' ; ')}. Propriétés de conteneur (tous blocs) : ${EDITABLE_CONTAINER.join(', ')}.
+- Tu ne peux modifier ni les liens, ni les images, ni les destinations.
+- Couleurs en hexadécimal (#rrggbb), tailles en pixels. Ne mets pas de texte clair sur fond clair : garde un contraste lisible.
+- Conserve les variables entre doubles accolades (ex. {{first_name}}, {{company_name}}, {{link}}) telles quelles. N'invente jamais de vraie marque, de vrai numéro ni de vraie adresse.
+- Fais peu de modifications, mais cohérentes avec la consigne. Résume-les en une phrase dans "summary" (en français).`;
+
+const SUGGEST_PARAMETERS = {
+  type: 'object',
+  properties: {
+    summary: { type: 'string', description: 'Une phrase, en français : ce que les modifications changent.' },
+    ops: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          op: { type: 'string', enum: ['set_page', 'update_block'] },
+          id: { type: 'string', description: 'Identifiant du bloc (update_block).' },
+          changes: { type: 'object', description: 'Propriétés de la page à changer (set_page).' },
+          props: { type: 'object', description: 'Propriétés du bloc à changer (update_block).' },
+          container: { type: 'object', description: 'Propriétés du conteneur du bloc à changer (update_block).' },
+        },
+        required: ['op'],
+      },
+    },
+  },
+  required: ['summary', 'ops'],
+};
 
 /**
  * The one-shot "Générer avec l'IA" action on a template's own edit page — distinct from the chat
@@ -64,9 +100,6 @@ export class TemplateGenerationService {
     const briefLine = brief ? `Description demandée par l'utilisateur : ${brief}` : "Aucune description textuelle : reproduisez le template visible sur l'image jointe.";
     const text = `Type de template : ${kind === 'EMAIL' ? 'e-mail' : "page d'atterrissage (landing page)"}. ${KIND_GUIDANCE[kind]}\n${briefLine}`;
 
-    // AI_MODEL (the default, free, text-only model used everywhere else in this app) has no vision
-    // input — an attached reference image needs AI_VISION_MODEL instead, a separate free model picked
-    // specifically for still honoring the forced tool_choice below (see its own comment in ai-client.ts).
     const userContent: OpenAI.Chat.Completions.ChatCompletionUserMessageParam['content'] = referenceImage
       ? [{ type: 'text', text }, { type: 'image_url', image_url: { url: `data:${referenceImage.mime};base64,${referenceImage.base64}` } }]
       : text;
@@ -74,7 +107,7 @@ export class TemplateGenerationService {
     let response: OpenAI.Chat.Completions.ChatCompletion;
     try {
       response = await this.client.chat.completions.create({
-        model: referenceImage ? AI_VISION_MODEL : AI_MODEL,
+        model: AI_MODEL,
         messages: [
           { role: 'system', content: SYSTEM_PROMPT },
           { role: 'user', content: userContent },
@@ -98,9 +131,44 @@ export class TemplateGenerationService {
     }
 
     const blocks = validateBlockDocument(buildBlockDocument({ ...raw, kind }));
+    // A blank canvas is a valid document, but an empty GENERATION is a failure of the model, not a result.
+    if (blocks.blocks.length === 0) throw new Error('Le modèle n’a renvoyé aucun contenu exploitable.');
     const name = typeof raw.name === 'string' ? raw.name : '';
     const subject = typeof raw.subject === 'string' ? raw.subject : '';
     return { name, subject, blocks };
+  }
+
+  /**
+   * "Améliorer avec l'assistant" in the Studio: a consigne ("rends cette page plus moderne…") and the current document in; a
+   * VALIDATED suggestion out — the document as it would be after the changes, which the person previews and then applies or not.
+   * Nothing is written here. The model only sees structure and editable values (no image, link or file) and can only return
+   * changes to the allowlisted properties of existing blocks; everything it returns goes through template-proposal.ts.
+   */
+  async suggest(kind: 'EMAIL' | 'LANDING_PAGE', instruction: string, doc: TemplateBlockDocument): Promise<TemplateSuggestion> {
+    const userContent = `Type : ${kind === 'EMAIL' ? 'e-mail de simulation' : 'page de connexion fictive'}.\nConsigne : ${instruction}\n\nContenu actuel :\n${JSON.stringify(compactDocument(doc))}`;
+    let response: OpenAI.Chat.Completions.ChatCompletion;
+    try {
+      response = await this.client.chat.completions.create({
+        model: AI_MODEL,
+        messages: [{ role: 'system', content: SUGGEST_SYSTEM_PROMPT }, { role: 'user', content: userContent }],
+        tools: [{ type: 'function', function: { name: SUGGEST_TOOL, description: 'Propose des modifications de mise en forme.', parameters: SUGGEST_PARAMETERS } }],
+        tool_choice: { type: 'function', function: { name: SUGGEST_TOOL } },
+      });
+    } catch (cause) {
+      this.logger.error(`OpenRouter call failed: ${cause instanceof Error ? cause.message : cause}`);
+      // 503 with its own message (a plain Error would reach the person as "Une erreur inattendue est survenue").
+      throw new ServiceUnavailableException('L’assistant est momentanément indisponible. Réessayez dans un instant.');
+    }
+    const call = response.choices[0]?.message.tool_calls?.[0];
+    if (!call || call.type !== 'function') throw new ServiceUnavailableException('L’assistant n’a pas renvoyé de proposition exploitable. Reformulez votre demande.');
+    let raw: unknown;
+    try {
+      raw = JSON.parse(call.function.arguments);
+    } catch {
+      throw new ServiceUnavailableException('La réponse de l’assistant était invalide. Réessayez.');
+    }
+    const result = proposeFrom(doc, raw);
+    return { summary: result.summary, blocks: result.doc, ops: result.ops, dropped: result.dropped };
   }
 
   /** "Optimiser le prompt" — turns a rough, short brief into a detailed one the person can review and

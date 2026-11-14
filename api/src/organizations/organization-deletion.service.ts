@@ -1,3 +1,4 @@
+import { CourseFileService } from '../training/course-file.service';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { eq, isNotNull } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service';
@@ -24,6 +25,7 @@ import {
   scenarios,
   emailTemplates,
   pageTemplates,
+  knowledgeBaseArticles,
   smtpConfigs,
   customRoles,
   emailDomains,
@@ -62,6 +64,7 @@ export class OrganizationDeletionService {
     private readonly audit: AuditService,
     private readonly alerts: SecurityAlertsService,
     private readonly billing: BillingService,
+    private readonly courseFiles: CourseFileService,
   ) {}
 
   async getStatus(organizationId: string): Promise<DeletionStatus | null> {
@@ -166,6 +169,8 @@ export class OrganizationDeletionService {
       await tx.delete(trainingModules).where(eq(trainingModules.organizationId, organizationId));
       await tx.delete(emailTemplates).where(eq(emailTemplates.organizationId, organizationId));
       await tx.delete(pageTemplates).where(eq(pageTemplates.organizationId, organizationId));
+      // `created_by` points at a user without a cascade: left to the final cascade, an article written by one of the organisation's own users made the user deletion below fail.
+      await tx.delete(knowledgeBaseArticles).where(eq(knowledgeBaseArticles.organizationId, organizationId));
       await tx.delete(smtpConfigs).where(eq(smtpConfigs.organizationId, organizationId));
       await tx.delete(emailDomains).where(eq(emailDomains.organizationId, organizationId));
 
@@ -192,6 +197,10 @@ export class OrganizationDeletionService {
       // removes everything else.
       await tx.delete(organizations).where(eq(organizations.id, organizationId));
     });
+
+    // The documents and videos of its courses (private storage, outside the database) go with it: erasure covers the files too. After the commit,
+    // so a failed transaction never costs files; a failure here is logged by the caller's error path but cannot bring the organisation back.
+    await this.courseFiles.eraseOrganizationFiles(organizationId);
 
     // The organization no longer exists, so this is deliberately not tenant-scoped (organizationId: null) —
     // the one durable, platform-level record that it ever existed and was deleted, and by whom.

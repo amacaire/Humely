@@ -8,7 +8,7 @@
 // requested plan), never a rejected signup — see auth.controller.ts's SignupDto, which accepts these three
 // fields as loosely-typed so a malformed one can't 400 the whole request before it even reaches this function.
 
-export const REQUESTED_PLAN_IDS = ['essentiel', 'pro', 'academie'] as const;
+export const REQUESTED_PLAN_IDS = ['essentiel', 'pro'] as const;
 export const REQUESTED_BILLING_PERIODS = ['monthly', 'annual'] as const;
 
 const MAX_EMPLOYEES = 1_000_000;

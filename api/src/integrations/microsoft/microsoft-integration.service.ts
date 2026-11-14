@@ -1,3 +1,4 @@
+import { isSeatLimitError } from '../../commercial/seats';
 import { Injectable, Logger } from '@nestjs/common';
 import { CacheService } from '../../common/cache.service';
 import { leaderboardCachePrefix } from '../../gamification/gamification.service';
@@ -453,9 +454,32 @@ export class MicrosoftIntegrationService {
       .from(employees)
       .where(and(eq(employees.organizationId, organizationId), eq(employees.externalProvider, PROVIDER), inArray(employees.externalId, people.map((p) => p.externalId))));
     const byExternalId = new Map(linked.map((row) => [row.externalId ?? '', row]));
+    let seatRefused = 0;
     for (const person of people) {
-      if (kind === 'SYNC') await this.refreshLinked(organizationId, tenantId, person, byExternalId.get(person.externalId), counts);
-      else await this.importSelected(organizationId, tenantId, person, byExternalId.get(person.externalId), counts);
+      try {
+        if (kind === 'SYNC') await this.refreshLinked(organizationId, tenantId, person, byExternalId.get(person.externalId), counts);
+        else await this.importSelected(organizationId, tenantId, person, byExternalId.get(person.externalId), counts);
+      } catch (error) {
+        // The organisation's collaborator cap (commercial/seats.ts, enforced by the database): this person is not added or reactivated, the rest of the run
+        // continues, and the owner is told once. Any other error keeps its old behaviour (it ends the run).
+        if (!isSeatLimitError(error)) throw error;
+        seatRefused += 1;
+        counts.errors += 1;
+      }
+    }
+    if (seatRefused > 0) {
+      this.logger.warn(`Directory sync for ${organizationId}: ${seatRefused} person(s) not added, the collaborator cap of the subscription is reached.`);
+      try {
+        await this.notifications.notifyUsersWithPermission(organizationId, 'organization.settings.manage', {
+          type: 'SEAT_LIMIT_REACHED',
+          title: 'La synchronisation de l’annuaire a atteint la limite de votre abonnement',
+          body: `${seatRefused} personne${seatRefused > 1 ? 's n’ont' : ' n’a'} pas pu être ajoutée${seatRefused > 1 ? 's' : ''} : le nombre de collaborateurs de votre abonnement est atteint. Augmentez l’effectif depuis Paramètres > Abonnement.`,
+          link: '/settings/organization/subscription',
+          groupKey: groupKeys.seatLimit(organizationId),
+        });
+      } catch (error) {
+        this.logger.warn(`Seat-limit notice could not be sent: ${(error as Error).message}`);
+      }
     }
   }
 

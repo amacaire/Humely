@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { and, count, countDistinct, desc, eq, inArray } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service';
 import {
@@ -25,11 +25,14 @@ import { RiskQueueService } from '../risk/risk-queue.service';
 import { CacheService } from '../common/cache.service';
 import { TrainingService } from '../training/training.service';
 import { compileEmailHtml } from '../common/template-compiler/email-compiler';
+import { plainTextForTemplate } from '../common/template-compiler/plain-text';
 import { EmailTemplateSnapshot, LandingTemplateSnapshot } from './template-snapshot';
 import { campaignReportDueAt } from '../reports/campaign-report-timing';
 import { sanitizePrivacySettings } from '../common/privacy-settings';
 import { sanitizeEmailList } from '../common/email-list';
 import { resolveCampaignEmail, type ResolvedCampaignEmail } from './resolve-email';
+import { EntitlementsService } from '../commercial/entitlements.service';
+import { campaignRecipientLimit } from '../commercial/entitlements';
 
 export type { ResolvedCampaignEmail } from './resolve-email';
 
@@ -55,9 +58,15 @@ export class CampaignsService {
     private readonly cache: CacheService,
     private readonly gamificationQueue: GamificationQueueService,
     private readonly trainingService: TrainingService,
+    private readonly entitlements: EntitlementsService,
   ) {}
 
-  async create(organizationId: string, createdBy: string, input: CreateCampaignDto) {
+  /**
+   * Validates a campaign's setup and resolves everything that gets stored: the scenario version, the frozen template
+   * snapshots, the resolved recipients and the initial status. Shared by create() and update(), so editing a draft is
+   * held to exactly the rules creating one is — no second, laxer path.
+   */
+  private async prepare(organizationId: string, input: CreateCampaignDto) {
     // Option A (fully custom) supplies its own email template instead of a scenario; Option B
     // (library) supplies a scenario. At least one must resolve the email content, or launch()
     // would have nothing to send.
@@ -105,6 +114,12 @@ export class CampaignsService {
       );
     }
 
+    // During the trial a campaign has at most 50 recipients (founder decision): said now, when the people are chosen, never at the moment of sending.
+    const limit = campaignRecipientLimit((await this.entitlements.resolve(organizationId)).phase);
+    if (limit !== null && recipients.length > limit) {
+      throw new AppException('TRIAL_RECIPIENT_LIMIT', `Pendant l’essai, une campagne compte ${limit} destinataires au plus (vous en avez choisi ${recipients.length}). Choisissez un groupe plus petit, ou une offre pour lever cette limite.`, HttpStatus.CONFLICT, { limit, requested: recipients.length });
+    }
+
     // The same immutability guarantee as scenarioVersionId above, extended to custom (Option A)
     // templates: whatever the template contains RIGHT NOW, at creation time, is frozen into the
     // campaign row. prepareDelivery() (launch, possibly much later for a scheduled campaign) and
@@ -119,6 +134,7 @@ export class CampaignsService {
         subject: template.subject,
         contentType: template.contentType,
         body: template.body,
+        ...(plainTextForTemplate(template) ? { text: plainTextForTemplate(template) } : {}),
         capturedAt: new Date().toISOString(),
       };
     }
@@ -129,39 +145,53 @@ export class CampaignsService {
     let landingPageTemplateSnapshot: LandingTemplateSnapshot | undefined;
     if (landingPageTemplateId) {
       const template = await this.assertTemplateAccessible(pageTemplates, organizationId, landingPageTemplateId, 'Template de page introuvable.');
+      // A two-page journey: the second page is frozen with the first, so what a visitor sees on both stays exactly what existed when the
+      // campaign was created, whatever the admin links or edits afterwards.
+      const [second] = template.nextPageTemplateId ? await this.database.client.select().from(pageTemplates).where(eq(pageTemplates.id, template.nextPageTemplateId)) : [];
       landingPageTemplateSnapshot = {
         templateId: template.id,
         name: template.name,
         contentType: template.contentType,
         body: template.body,
         capturedAt: new Date().toISOString(),
+        ...(second ? { next: { templateId: second.id, name: second.name, contentType: second.contentType, body: second.body } } : {}),
       };
     }
 
     const scheduledAt = input.scheduledAt ? new Date(input.scheduledAt) : null;
     const status: CampaignStatus = scheduledAt && scheduledAt > new Date() ? 'SCHEDULED' : 'DRAFT';
 
-    const [campaign] = await this.database.client
-      .insert(campaigns)
-      .values({
-        organizationId,
+    return {
+      recipients,
+      status,
+      // Every column the setup decides, in one place: create() inserts it, update() overwrites it.
+      fields: {
         name: input.name,
-        objective: input.objective,
-        scenarioId: input.scenarioId,
-        scenarioVersionId,
-        trainingId: input.trainingId,
-        emailTemplateId: input.emailTemplateId,
-        landingPageTemplateId,
-        emailTemplateSnapshot,
-        landingPageTemplateSnapshot,
+        // The field is no longer asked in the UI (it never drove sending, delivery or reports): the column keeps its default.
+        ...(input.objective ? { objective: input.objective } : {}),
+        scenarioId: input.scenarioId ?? null,
+        scenarioVersionId: scenarioVersionId ?? null,
+        trainingId: input.trainingId ?? null,
+        emailTemplateId: input.emailTemplateId ?? null,
+        landingPageTemplateId: landingPageTemplateId ?? null,
+        emailTemplateSnapshot: emailTemplateSnapshot ?? null,
+        landingPageTemplateSnapshot: landingPageTemplateSnapshot ?? null,
         status,
         scheduledAt,
-        createdBy,
         // Sanitized the same way as the organization-wide ReportSettings.recipients (common/email-list.ts):
         // validated, deduplicated, capped — never trust that class-validator's @IsEmail alone was enough.
         sendReportEmail: input.sendReportEmail ?? false,
         reportRecipients: input.sendReportEmail ? sanitizeEmailList(input.reportRecipients) : [],
-      })
+      },
+    };
+  }
+
+  async create(organizationId: string, createdBy: string, input: CreateCampaignDto) {
+    const { recipients, fields } = await this.prepare(organizationId, input);
+
+    const [campaign] = await this.database.client
+      .insert(campaigns)
+      .values({ organizationId, createdBy, ...fields })
       .returning();
 
     await this.database.client.insert(campaignRecipients).values(
@@ -173,6 +203,37 @@ export class CampaignsService {
     );
 
     return { ...campaign, recipientCount: recipients.length };
+  }
+
+  /**
+   * Edits a DRAFT campaign in place: the payload is the full setup (same shape and same validation as creation), so what is
+   * not sent is cleared rather than kept. Only a draft can change — once a campaign is scheduled, sending or finished, its
+   * template snapshots and recipients are what the results are measured against. The status check is part of the UPDATE
+   * itself, so a launch racing this edit can never be overwritten.
+   */
+  async update(organizationId: string, id: string, input: CreateCampaignDto) {
+    const existing = await this.findOrThrow(organizationId, id);
+    if (existing.status !== 'DRAFT') {
+      throw new ConflictException('Seule une campagne en brouillon peut être modifiée.');
+    }
+    const { recipients, fields } = await this.prepare(organizationId, input);
+
+    const updated = await this.database.client.transaction(async (tx) => {
+      const [row] = await tx
+        .update(campaigns)
+        .set({ ...fields, updatedAt: new Date() })
+        .where(and(eq(campaigns.id, id), eq(campaigns.organizationId, organizationId), eq(campaigns.status, 'DRAFT')))
+        .returning();
+      if (!row) return null;
+      await tx.delete(campaignRecipients).where(eq(campaignRecipients.campaignId, id));
+      await tx.insert(campaignRecipients).values(
+        recipients.map((employee) => ({ campaignId: id, employeeId: employee.id, trackingTokenHash: hashToken(generateSecureToken()) })),
+      );
+      return row;
+    });
+    if (!updated) throw new ConflictException('Cette campagne n’est plus un brouillon : elle ne peut plus être modifiée.');
+
+    return { ...updated, recipientCount: recipients.length };
   }
 
   /** "Relaunch a variant" — a fresh DRAFT with the same setup as an existing campaign (scenario
@@ -224,6 +285,37 @@ export class CampaignsService {
     const campaign = await this.findOrThrow(organizationId, id);
     const [withMetrics] = await this.attachMetrics(organizationId, [campaign]);
     return withMetrics;
+  }
+
+  /** What the edit form needs to prefill a DRAFT: the setup as stored (names of the chosen content, resolved recipients). */
+  async getEditSetup(organizationId: string, id: string) {
+    const campaign = await this.findOrThrow(organizationId, id);
+    if (campaign.status !== 'DRAFT') {
+      throw new ConflictException('Seule une campagne en brouillon peut être modifiée.');
+    }
+    const nameOf = async (table: typeof scenarios | typeof emailTemplates | typeof pageTemplates, rowId: string | null) => {
+      if (!rowId) return null;
+      const [row] = await this.database.client.select({ name: table.name }).from(table).where(eq(table.id, rowId));
+      return row?.name ?? null;
+    };
+    const recipientRows = await this.database.client
+      .select({ employeeId: campaignRecipients.employeeId })
+      .from(campaignRecipients)
+      .where(eq(campaignRecipients.campaignId, campaign.id));
+    return {
+      id: campaign.id,
+      name: campaign.name,
+      scenarioId: campaign.scenarioId,
+      scenarioName: await nameOf(scenarios, campaign.scenarioId),
+      emailTemplateId: campaign.emailTemplateId,
+      emailTemplateName: await nameOf(emailTemplates, campaign.emailTemplateId),
+      landingPageTemplateId: campaign.landingPageTemplateId,
+      landingPageTemplateName: await nameOf(pageTemplates, campaign.landingPageTemplateId),
+      trainingId: campaign.trainingId,
+      employeeIds: recipientRows.map((r) => r.employeeId),
+      sendReportEmail: campaign.sendReportEmail,
+      reportRecipients: (campaign.reportRecipients as string[] | null) ?? [],
+    };
   }
 
   async launch(organizationId: string, id: string) {

@@ -4,17 +4,17 @@ import { useState } from 'react';
 
 /**
  * What happened after each send, as ONE part-to-whole bar: every send lands in exactly one outcome — the furthest reaction
- * observed (api/src/campaigns/campaign-funnel.ts computeBehaviorBreakdown: a report wins over a submission, a submission over a
- * click, a click over an open). Ordered from the good outcome to the worst. Colors carry the meaning (good / neutral / warning /
+ * observed (api/src/campaigns/campaign-funnel.ts computeBehaviorBreakdown: a submission outranks a click, a click outranks an open, and a
+ * report wins only when it came BEFORE any click or submission — after a mistake, the mistake is the outcome; the PDF reports split those later reports out). Ordered from the good outcome to the worst. Colors carry the meaning (good / neutral / warning /
  * critical, validated for color-blind separation between neighbours), never alone: every value is written in the list below the
  * bar, which is also the table view.
  */
 const OUTCOMES = [
-  { key: 'REPORTED', label: 'Signalé', hint: 'y compris après un clic', swatch: 'bg-[#0ca30c]' },
+  { key: 'REPORTED', label: 'Signalé avant tout clic', hint: 'le signalement précède tout clic ou saisie', swatch: 'bg-[#0ca30c]' },
   { key: 'IGNORED', label: 'Aucune réaction mesurée', hint: 'ni ouverture ni clic détectés', swatch: 'bg-[#94a3b8] dark:bg-[#475569]' },
   { key: 'OPENED_ONLY', label: 'Ouvert, sans clic', hint: 'ouverture détectée, rien d’autre', swatch: 'bg-[#2a78d6] dark:bg-[#3987e5]' },
-  { key: 'CLICKED_OR_VISITED', label: 'Lien cliqué', hint: 'sans saisie ni signalement', swatch: 'bg-[#ec835a]' },
-  { key: 'SUBMITTED', label: 'Identifiants saisis', hint: 'sans signalement', swatch: 'bg-[#d03b3b]' },
+  { key: 'CLICKED_OR_VISITED', label: 'Lien cliqué', hint: 'sans saisie ; un signalement ultérieur est compté ici', swatch: 'bg-[#ec835a]' },
+  { key: 'SUBMITTED', label: 'Identifiants saisis', hint: 'même si signalés ensuite', swatch: 'bg-[#d03b3b]' },
 ] as const;
 
 const pct = (part: number, total: number) => `${Math.round((100 * part) / total)} %`;

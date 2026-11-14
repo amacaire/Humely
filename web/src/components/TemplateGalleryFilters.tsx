@@ -3,10 +3,11 @@
 import { ArrowDownAZ, Calendar, Flame, Search } from 'lucide-react';
 import { languageFlag, languageLabel } from '../lib/template-languages';
 
-export type SortKey = 'name' | 'newest' | 'oldest' | 'popular';
+export type SortKey = 'name' | 'newest' | 'modified' | 'oldest' | 'popular';
 
 const SORT_OPTIONS: { key: SortKey; label: string; icon: React.ComponentType<{ size?: number }> }[] = [
   { key: 'newest', label: 'Plus récent', icon: Calendar },
+  { key: 'modified', label: 'Modifié récemment', icon: Calendar },
   { key: 'oldest', label: 'Plus ancien', icon: Calendar },
   { key: 'name', label: 'Nom (A→Z)', icon: ArrowDownAZ },
   { key: 'popular', label: 'Plus utilisé', icon: Flame },

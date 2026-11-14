@@ -1,3 +1,5 @@
+import { landingJourneyScript } from './landing-journey-asset';
+import { journeyScriptTag } from './landing-journey';
 import { GoneException, Injectable } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service';
@@ -25,6 +27,7 @@ import { landingStrengthScript } from './landing-strength-asset';
 import { LandingTemplateSnapshot } from './template-snapshot';
 import { classifyInteraction, minHumanClickSeconds, type InteractionKind } from './interaction-filter';
 import { observationDaysOf } from '../reports/campaign-report-timing';
+import { EntitlementsService } from '../commercial/entitlements.service';
 
 /** What the HTTP request tells about who followed the link (see interaction-filter.ts). */
 export type RequestContext = { method?: string; userAgent?: string | null };
@@ -46,6 +49,7 @@ export class TrackingService {
     private readonly riskQueue: RiskQueueService,
     private readonly gamification: GamificationService,
     private readonly passwordHealth: PasswordHealthService,
+    private readonly entitlements: EntitlementsService,
   ) {}
 
   private async resolve(rawToken: string) {
@@ -145,14 +149,20 @@ export class TrackingService {
     return `${appUrl.replace(/\/$/, '')}/s/${rawToken}`;
   }
 
-  async getLandingPage(rawToken: string, apiUrl: string, appUrl: string, context: RequestContext = {}) {
+  /**
+   * `step` 1 is the page the campaign link leads to; `step` 2 is the second page of a two-page journey (only for a campaign whose
+   * snapshot froze one — every campaign created before has a single page and gets a 410 for step 2, which the controller turns into
+   * the usual fallback). Only the first page counts as the visit; the form of the first page hands over to the second, and the form
+   * of the last page is the one existing submission mechanism.
+   */
+  async getLandingPage(rawToken: string, apiUrl: string, appUrl: string, context: RequestContext = {}, step: 1 | 2 = 1) {
     const row = await this.resolve(rawToken);
     const { recipient, campaign, employee, organization } = row;
     if (!campaign.landingPageTemplateId) {
       throw new GoneException('Cette campagne ne propose pas de page de simulation.');
     }
 
-    if (await this.counts(row, 'VISITED', context)) {
+    if (step === 1 && (await this.counts(row, 'VISITED', context))) {
       await this.database.client.insert(campaignEvents).values({
         organizationId: campaign.organizationId,
         campaignId: campaign.id,
@@ -167,8 +177,14 @@ export class TrackingService {
     // page template; what they see here must stay exactly what existed when the campaign was
     // created, matching prepareDelivery()'s own resolution of the e-mail content.
     const snapshot = campaign.landingPageTemplateSnapshot as LandingTemplateSnapshot | null;
+    const second = snapshot?.next ?? null;
+    if (step === 2 && !second) {
+      throw new GoneException('Cette campagne ne propose pas de deuxième page.');
+    }
     let template: { name: string; contentType: 'PLAINTEXT' | 'HTML'; body: string };
-    if (snapshot) {
+    if (step === 2) {
+      template = second!;
+    } else if (snapshot) {
       template = snapshot;
     } else {
       // Campaign created before landingPageTemplateSnapshot existed: known, documented fallback to the live row.
@@ -188,7 +204,11 @@ export class TrackingService {
       campaign_date: formatCampaignDate(campaign.startedAt ?? new Date()),
     };
 
-    const submitUrl = `${apiUrl.replace(/\/$/, '')}/p/${rawToken}/submit`;
+    const apiBase = apiUrl.replace(/\/$/, '');
+    const handsOver = step === 1 && second !== null;
+    // The first page of a journey submits to /continue (which goes on to the second page); the last page submits to the one existing
+    // /submit (which records the submission and goes on to the reveal page).
+    const submitUrl = handsOver ? `${apiBase}/p/${rawToken}/continue` : `${apiBase}/p/${rawToken}/submit`;
     const revealUrl = `${appUrl.replace(/\/$/, '')}/s/${rawToken}`;
     const rawBody = template.contentType === 'PLAINTEXT' ? escapeHtml(template.body).replace(/\n/g, '<br/>') : template.body;
     const rendered = renderTemplate(rawBody, variables);
@@ -197,18 +217,28 @@ export class TrackingService {
 
     const footer = hasForm
       ? ''
-      : `<div style="position:fixed;bottom:16px;right:16px;font-family:sans-serif;"><a href="${revealUrl}" style="background:#0f172a;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-size:13px;">Continuer</a></div>`;
+      : `<div style="position:fixed;bottom:16px;right:16px;font-family:sans-serif;"><a href="${handsOver ? `${apiBase}/p/${rawToken}/next` : revealUrl}" style="background:#0f172a;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-size:13px;">Continuer</a></div>`;
 
     // Opt-in (per organisation) local strength measurement: our own fixed script is added ONLY when the page really has a
     // password field. User-authored scripts are still stripped by the sanitizer at save time, so this is the only script.
     const hasPasswordField = /<input\b[^>]*\btype\s*=\s*["']?password/i.test(withNeuteredForms);
-    const withScript = hasPasswordField && (await this.passwordHealth.config(campaign.organizationId)).campaignStrengthEnabled && landingStrengthScript().available;
+    const withScript = hasPasswordField && (await this.passwordHealth.config(campaign.organizationId)).campaignStrengthEnabled && (await this.entitlements.can(campaign.organizationId, 'password.health')) && landingStrengthScript().available;
     const scriptTag = withScript
       ? `<script defer src="${escapeHtml(`${apiUrl.replace(/\/$/, '')}/p/_assets/landing-strength.js?v=${landingStrengthScript().version}`)}" data-endpoint="${escapeHtml(`${apiUrl.replace(/\/$/, '')}/p/${rawToken}/strength`)}"></script>`
       : '';
 
+    // A page of a two-page journey also gets the small script that carries the typed e-mail from the first page to the second, in the
+    // browser only. A single-page campaign is served exactly as before.
+    const journeyScript = landingJourneyScript();
+    const withJourney = second !== null && journeyScript.available;
+    let journeyTag = '';
+    if (withJourney) {
+      const [pageRow] = await this.database.client.select({ language: pageTemplates.language }).from(pageTemplates).where(eq(pageTemplates.id, step === 2 ? second!.templateId : campaign.landingPageTemplateId));
+      journeyTag = journeyScriptTag({ apiUrl, version: journeyScript.version, role: step === 2 ? 'second' : 'first', backUrl: step === 2 ? `${apiBase}/p/${rawToken}` : undefined, language: pageRow?.language });
+    }
+
     // Humely library pages (`.hx-page`) get their trusted stylesheet; every other template is served exactly as before.
-    return { html: wrapLandingDocument({ title: campaign.name, body: withNeuteredForms, footer: footer + scriptTag }), withScript };
+    return { html: wrapLandingDocument({ title: campaign.name, body: withNeuteredForms, footer: footer + scriptTag + journeyTag }), withScript, withJourney };
   }
 
   /**

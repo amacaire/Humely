@@ -30,7 +30,7 @@ export function resolveCampaignEmail(sources: EmailSources): ResolvedCampaignEma
   }
   const { snapshot, liveTemplate } = sources;
   if (snapshot) {
-    email = { subject: snapshot.subject, senderName: snapshot.name, bodyHtml: snapshot.body, contentType: snapshot.contentType };
+    email = { subject: snapshot.subject, senderName: snapshot.name, bodyHtml: snapshot.body, contentType: snapshot.contentType, ...(snapshot.text ? { text: snapshot.text } : {}) };
   } else if (liveTemplate) {
     email = { subject: liveTemplate.subject, senderName: liveTemplate.name, bodyHtml: liveTemplate.body, contentType: liveTemplate.contentType };
   }

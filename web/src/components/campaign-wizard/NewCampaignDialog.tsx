@@ -1,12 +1,12 @@
 "use client";
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, ArrowRight, BookOpen, Check, Eye, Library, Pencil, Sparkles, Users, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, BookOpen, Check, Eye, FileEdit, Library, Pencil, Rocket, CalendarClock, Sparkles, Users, X } from 'lucide-react';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { apiFetch, isSmtpNotConfigured } from '../../lib/api';
+import { useAuth } from '../../lib/auth-context';
 import { browserTimeZone, isTimeZone, nowInZoneForInput, utcOffsetLabel, wallTimeInZoneToUtc, zoneCity } from '../../lib/geo';
 import { useToast } from '../../lib/toast-context';
 import { TemplateLibraryPicker, type PickedItem } from '../TemplateLibraryPicker';
@@ -21,12 +21,6 @@ type Mode = 'LIBRARY' | 'CUSTOM';
 type PreviewData = { title: string; html: string; subject?: string };
 type ScenarioMeta = { landingPageTemplateId: string | null; difficulty: string; category: string };
 
-const OBJECTIVES = [
-  { value: 'REDUCE_CLICKS', label: 'Réduire les clics', hint: 'Mesurer et faire baisser le taux de clic.' },
-  { value: 'IMPROVE_REPORTING', label: 'Améliorer le signalement', hint: 'Encourager à signaler les messages suspects.' },
-  { value: 'TEST_TEAM', label: 'Tester une équipe', hint: 'Évaluer la vigilance d’un groupe précis.' },
-  { value: 'RAISE_AWARENESS', label: 'Sensibiliser', hint: 'Faire découvrir les e-mails frauduleux.' },
-];
 
 
 type StepKey = 'content' | 'audience' | 'details' | 'options' | 'recap';
@@ -35,9 +29,9 @@ type StepKey = 'content' | 'audience' | 'details' | 'options' | 'recap';
 const STEPS: { key: StepKey; label: string; title: string; hint: string }[] = [
   { key: 'content', label: 'Contenu', title: 'Contenu de la simulation', hint: 'Le plus rapide : un modèle Humely complet. Vous pouvez aussi composer avec vos propres e-mails et pages.' },
   { key: 'audience', label: 'Audience', title: 'Audience', hint: 'Choisissez des groupes, des personnes, ou les deux.' },
-  { key: 'details', label: 'Nom et objectif', title: 'Nom et objectif', hint: 'Comment identifier cette campagne, et ce qu’elle doit mesurer.' },
+  { key: 'details', label: 'Nom', title: 'Nom de la campagne', hint: 'Comment retrouver cette campagne dans la liste et les rapports.' },
   { key: 'options', label: 'Options', title: 'Options', hint: 'Facultatif : une formation proposée aux personnes qui cliquent, et le moment de l’envoi.' },
-  { key: 'recap', label: 'Récapitulatif', title: 'Récapitulatif', hint: 'Vérifiez avant de créer : chaque ligne se modifie d’un clic.' },
+  { key: 'recap', label: 'Récapitulatif', title: 'Récapitulatif', hint: 'Vérifiez avant de valider : chaque ligne se modifie d’un clic.' },
 ];
 
 // Same chrome as NewAutomationDialog/NewTrainingProgramDialog — one visual language across every multi-step dialog.
@@ -115,30 +109,53 @@ function PreviewDialog({ preview, onClose }: { preview: PreviewData; onClose: ()
 
 export type NewCampaignPreset = { scenarioId?: string; scenarioName?: string; landingId?: string; groupId?: string };
 
+/** What the dialog reports back once it has saved: enough for the list to refresh and show the campaign where it now lives. */
+export type CampaignSaved = { id: string; name: string; outcome: 'draft' | 'scheduled' | 'launched'; edited: boolean };
+
+/** The stored setup of a draft (GET /campaigns/:id/edit), used to prefill the dialog in edit mode. */
+type EditSetup = {
+  id: string; name: string;
+  scenarioId: string | null; scenarioName: string | null;
+  emailTemplateId: string | null; emailTemplateName: string | null;
+  landingPageTemplateId: string | null; landingPageTemplateName: string | null;
+  trainingId: string | null; employeeIds: string[];
+  sendReportEmail: boolean; reportRecipients: string[];
+};
+
+type ScheduleMode = 'DRAFT' | 'SCHEDULED' | 'NOW';
+
+/** The launch step failed AFTER the campaign was saved: it exists (as a draft), so the caller must not offer to "create" it again. */
+class LaunchFailedError extends Error {
+  constructor(readonly saved: { id: string; name: string }, readonly reason: unknown) { super(reason instanceof Error ? reason.message : 'Lancement impossible'); }
+}
+
 /**
  * Creating a campaign — step-by-step modal, the same visual language as NewAutomationDialog/NewTrainingProgramDialog
  * rather than the old dedicated full page (/campaigns/new, now a redirect — see that route's own doc comment): it
  * keeps the person in the context of the campaigns list they were just looking at. Closing (✕ or Échap) simply
  * abandons any unsaved choice.
  */
-export function NewCampaignDialog({ open, onClose, preset }: { open: boolean; onClose: () => void; preset?: NewCampaignPreset }) {
-  const router = useRouter();
+function CampaignWizard({ open, onClose, preset, initial, onSaved }: { open: boolean; onClose: () => void; preset?: NewCampaignPreset; initial?: EditSetup; onSaved?: (saved: CampaignSaved) => void }) {
   const toast = useToast();
+  const { hasPermission } = useAuth();
+  const canLaunch = hasPermission('campaigns.launch');
+  const editing = Boolean(initial);
 
-  const [mode, setMode] = useState<Mode>('LIBRARY');
-  const [scenario, setScenario] = useState<PickedItem | null>(() => (preset?.scenarioId ? { id: preset.scenarioId, name: preset.scenarioName ?? '' } : null));
-  const [emailTemplate, setEmailTemplate] = useState<PickedItem | null>(null);
+  // Editing a draft starts from what is stored: the content kind follows what the draft has (a scenario → the library path, else its own e-mail).
+  const [mode, setMode] = useState<Mode>(() => (initial && !initial.scenarioId ? 'CUSTOM' : 'LIBRARY'));
+  const [scenario, setScenario] = useState<PickedItem | null>(() => (initial?.scenarioId ? { id: initial.scenarioId, name: initial.scenarioName ?? '' } : preset?.scenarioId ? { id: preset.scenarioId, name: preset.scenarioName ?? '' } : null));
+  const [emailTemplate, setEmailTemplate] = useState<PickedItem | null>(() => (initial?.emailTemplateId ? { id: initial.emailTemplateId, name: initial.emailTemplateName ?? '' } : null));
   // null = follow the template's own page; 'NONE' = explicitly no page; an item = the person's own choice.
-  const [landingOverride, setLandingOverride] = useState<PickedItem | 'NONE' | null>(() => (preset?.scenarioId && preset.landingId ? { id: preset.landingId, name: `Page de destination — ${preset.scenarioName ?? ''}` } : null));
-  const [name, setName] = useState<string | null>(null);
-  const [objective, setObjective] = useState('REDUCE_CLICKS');
-  const [trainingId, setTrainingId] = useState('');
+  // A stored draft always has its page resolved already, so it is kept as an explicit choice (or 'NONE').
+  const [landingOverride, setLandingOverride] = useState<PickedItem | 'NONE' | null>(() => (initial ? (initial.landingPageTemplateId ? { id: initial.landingPageTemplateId, name: initial.landingPageTemplateName ?? '' } : 'NONE') : preset?.scenarioId && preset.landingId ? { id: preset.landingId, name: `Page de destination — ${preset.scenarioName ?? ''}` } : null));
+  const [name, setName] = useState<string | null>(() => initial?.name ?? null);
+  const [trainingId, setTrainingId] = useState(() => initial?.trainingId ?? '');
   const [groupIds, setGroupIds] = useState<string[]>(() => (preset?.groupId ? [preset.groupId] : []));
-  const [employeeIds, setEmployeeIds] = useState<string[]>([]);
-  const [scheduleMode, setScheduleMode] = useState<'DRAFT' | 'SCHEDULED'>('DRAFT');
+  const [employeeIds, setEmployeeIds] = useState<string[]>(() => initial?.employeeIds ?? []);
+  const [scheduleMode, setScheduleMode] = useState<ScheduleMode>('DRAFT');
   const [scheduledAt, setScheduledAt] = useState('');
-  const [sendReportEmail, setSendReportEmail] = useState(false);
-  const [reportRecipients, setReportRecipients] = useState<string[]>([]);
+  const [sendReportEmail, setSendReportEmail] = useState(() => initial?.sendReportEmail ?? false);
+  const [reportRecipients, setReportRecipients] = useState<string[]>(() => initial?.reportRecipients ?? []);
   const [pickers, setPickers] = useState({ scenario: false, email: false, page: false });
   const [preview, setPreview] = useState<PreviewData | null>(null);
   // Date and hour typed in the ORGANISATION's time zone (Paramètres → Général), shown as such — not the device's.
@@ -151,7 +168,7 @@ export function NewCampaignDialog({ open, onClose, preset }: { open: boolean; on
   const [now] = useState(() => Date.now());
 
 
-  const employeesQuery = useQuery<{ data: WizardEmployee[] }>({ queryKey: ['employees-list'], queryFn: () => apiFetch('/employees'), enabled: open });
+  const employeesQuery = useQuery<{ data: WizardEmployee[] }>({ queryKey: ['employees-list'], queryFn: () => apiFetch('/employees?status=ACTIVE'), enabled: open });
   const groupsQuery = useQuery<WizardGroup[]>({ queryKey: ['groups'], queryFn: () => apiFetch('/groups'), enabled: open });
   const trainingQuery = useQuery<Training[]>({ queryKey: ['training'], queryFn: () => apiFetch('/training'), enabled: open });
   const scenarioMeta = useQuery<ScenarioMeta>({ queryKey: ['scenario-meta', scenario?.id], queryFn: () => apiFetch(`/scenarios/${scenario!.id}`), enabled: open && mode === 'LIBRARY' && Boolean(scenario), retry: false });
@@ -201,30 +218,50 @@ export function NewCampaignDialog({ open, onClose, preset }: { open: boolean; on
     onError: (cause) => toast.error(cause instanceof Error ? cause.message : 'Prévisualisation impossible'),
   });
 
-  const createMutation = useMutation({
-    mutationFn: () =>
-      apiFetch<{ id: string; name: string }>('/campaigns', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: displayName.trim(),
-          objective,
-          scenarioId: mode === 'LIBRARY' ? scenario?.id : undefined,
-          emailTemplateId: emailTemplate?.id,
-          landingPageTemplateId: landing?.id,
-          trainingId: trainingId || undefined,
-          employeeIds,
-          groupIds,
-          scheduledAt: scheduleMode === 'SCHEDULED' && scheduledAt ? wallTimeInZoneToUtc(scheduledAt, orgZone).toISOString() : undefined,
-          sendReportEmail,
-          reportRecipients: sendReportEmail ? reportRecipients : undefined,
-        }),
-      }),
-    onSuccess: (created) => {
-      toast.success(`Campagne « ${created.name} » créée.`);
-      onClose();
-      router.push(`/campaigns/${created.id}`);
+  // One operation from the person's side: save (create, or update the draft in place — never a second campaign), then launch if asked.
+  // The launch is the existing POST /campaigns/:id/launch, so every launch rule (SMTP, recipients, status) applies unchanged.
+  const saveMutation = useMutation({
+    mutationFn: async (): Promise<CampaignSaved> => {
+      const body = JSON.stringify({
+        name: displayName.trim(),
+        scenarioId: mode === 'LIBRARY' ? scenario?.id : undefined,
+        emailTemplateId: emailTemplate?.id,
+        landingPageTemplateId: landing?.id,
+        trainingId: trainingId || undefined,
+        employeeIds,
+        groupIds,
+        scheduledAt: scheduleMode === 'SCHEDULED' && scheduledAt ? wallTimeInZoneToUtc(scheduledAt, orgZone).toISOString() : undefined,
+        sendReportEmail,
+        reportRecipients: sendReportEmail ? reportRecipients : undefined,
+      });
+      const saved = initial
+        ? await apiFetch<{ id: string; name: string }>(`/campaigns/${initial.id}`, { method: 'PATCH', body })
+        : await apiFetch<{ id: string; name: string }>('/campaigns', { method: 'POST', body });
+      if (scheduleMode === 'NOW') {
+        try {
+          await apiFetch(`/campaigns/${saved.id}/launch`, { method: 'POST' });
+        } catch (cause) {
+          throw new LaunchFailedError(saved, cause);
+        }
+      }
+      return { id: saved.id, name: saved.name, outcome: scheduleMode === 'NOW' ? 'launched' : scheduleMode === 'SCHEDULED' ? 'scheduled' : 'draft', edited: editing };
     },
-    onError: (cause) => toast.error(cause instanceof Error ? cause.message : 'Création impossible', isSmtpNotConfigured(cause) ? { label: 'Configurer le SMTP', href: '/settings/smtp' } : undefined),
+    onSuccess: (saved) => {
+      const sentence = saved.outcome === 'launched' ? 'lancée : les e-mails partent.' : saved.outcome === 'scheduled' ? 'planifiée.' : saved.edited ? 'mise à jour.' : 'créée en brouillon.';
+      toast.success(`Campagne « ${saved.name} » ${sentence}`);
+      onSaved?.(saved);
+      onClose();
+    },
+    onError: (cause) => {
+      // Saved but not launched: it now exists as a draft, so the dialog closes (a retry here would create a second one) and says so.
+      if (cause instanceof LaunchFailedError) {
+        toast.error(`« ${cause.saved.name} » est enregistrée en brouillon, mais le lancement a échoué : ${cause.message}`, isSmtpNotConfigured(cause.reason) ? { label: 'Configurer le SMTP', href: '/settings/smtp' } : undefined);
+        onSaved?.({ id: cause.saved.id, name: cause.saved.name, outcome: 'draft', edited: editing });
+        onClose();
+        return;
+      }
+      toast.error(cause instanceof Error ? cause.message : editing ? 'Modification impossible' : 'Création impossible', isSmtpNotConfigured(cause) ? { label: 'Configurer le SMTP', href: '/settings/smtp' } : undefined);
+    },
   });
 
   // Leaving: a started campaign is confirmed first — Échap and ✕ used to drop every choice at once. The layers above the
@@ -232,7 +269,7 @@ export function NewCampaignDialog({ open, onClose, preset }: { open: boolean; on
   const [confirmClose, setConfirmClose] = useState(false);
   const [attempted, setAttempted] = useState<StepKey | null>(null);
   const nestedOpen = pickers.scenario || pickers.email || pickers.page || preview !== null || confirmClose;
-  const dirty = maxReached > 0 || name !== null || employeeIds.length > 0 || groupIds.some((id) => id !== preset?.groupId) || emailTemplate !== null || mode !== 'LIBRARY' || (scenario !== null && scenario.id !== preset?.scenarioId);
+  const dirty = initial ? maxReached > 0 || name !== initial.name : maxReached > 0 || name !== null || employeeIds.length > 0 || groupIds.some((id) => id !== preset?.groupId) || emailTemplate !== null || mode !== 'LIBRARY' || (scenario !== null && scenario.id !== preset?.scenarioId);
   const requestClose = () => (dirty ? setConfirmClose(true) : onClose());
   // Returns whether the wizard handled the key (no layer above it was open).
   const escape = useRef<() => boolean>(() => false);
@@ -275,7 +312,7 @@ export function NewCampaignDialog({ open, onClose, preset }: { open: boolean; on
   if (!open) return null;
 
   const contentReady = mode === 'LIBRARY' ? Boolean(scenario) : Boolean(emailTemplate);
-  const scheduleReady = scheduleMode === 'DRAFT' || (Boolean(scheduledAt) && wallTimeInZoneToUtc(scheduledAt, orgZone).getTime() > now);
+  const scheduleReady = scheduleMode !== 'SCHEDULED' || (Boolean(scheduledAt) && wallTimeInZoneToUtc(scheduledAt, orgZone).getTime() > now);
   const reportReady = !sendReportEmail || reportRecipients.length > 0;
 
   const stepValid: Record<StepKey, boolean> = {
@@ -301,7 +338,6 @@ export function NewCampaignDialog({ open, onClose, preset }: { open: boolean; on
   const jump = (key: StepKey) => goTo(STEPS.findIndex((s) => s.key === key));
   const showError = attempted === current.key && !stepValid[current.key];
 
-  const objectiveLabel = OBJECTIVES.find((o) => o.value === objective)?.label ?? '';
   const trainingLabel = trainings.find((t) => t.id === trainingId)?.title;
 
   return (
@@ -311,8 +347,8 @@ export function NewCampaignDialog({ open, onClose, preset }: { open: boolean; on
         <header className="shrink-0 border-b border-slate-100 px-5 pb-4 pt-5 sm:px-7 dark:border-slate-800">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
-              <h2 id="new-campaign-title" className="text-lg font-semibold tracking-tight text-slate-950 dark:text-slate-100">Nouvelle campagne</h2>
-              <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">Choisissez un contenu, une audience, puis lancez votre simulation.</p>
+              <h2 id="new-campaign-title" className="text-lg font-semibold tracking-tight text-slate-950 dark:text-slate-100">{editing ? 'Modifier la campagne' : 'Nouvelle campagne'}</h2>
+              <p className="mt-0.5 truncate text-sm text-slate-500 dark:text-slate-400">{editing ? `Brouillon « ${initial?.name} » — vos changements remplacent le brouillon existant.` : 'Choisissez un contenu, une audience, puis lancez votre simulation.'}</p>
             </div>
             <button type="button" onClick={requestClose} aria-label="Fermer" className="-mr-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 outline-none hover:bg-slate-100 hover:text-slate-700 focus-visible:ring-2 focus-visible:ring-violet-400 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-200">
               <X size={17} aria-hidden />
@@ -356,7 +392,7 @@ export function NewCampaignDialog({ open, onClose, preset }: { open: boolean; on
             of growing the dialog, which is what keeps every step exactly the same size. No shrink-0 here (unlike
             the header/footer, which do have it): on a short viewport this is the one allowed to give up space so
             max-h-[92vh] on the dialog still works rather than pushing the footer off-screen. */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:h-[32rem] sm:flex-none sm:px-7">
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:h-[32rem] sm:flex-initial sm:px-7">
           {current.key === 'content' && (
             <StepShell title={current.title} hint={current.hint}>
               <div className="space-y-4">
@@ -414,17 +450,6 @@ export function NewCampaignDialog({ open, onClose, preset }: { open: boolean; on
                   <label htmlFor="campaign-name" className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-400">Nom de la campagne <span className="text-rose-500">*</span></label>
                   <input id="campaign-name" value={displayName} onChange={(e) => setName(e.target.value)} placeholder="Ex. Simulation de rentrée" aria-invalid={!displayName.trim()} autoFocus className={inputClass} />
                 </div>
-                <div>
-                  <p id="objective-label" className="mb-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400">Objectif</p>
-                  <div role="radiogroup" aria-labelledby="objective-label" className="grid gap-2 sm:grid-cols-2">
-                    {OBJECTIVES.map((o) => (
-                      <button key={o.value} type="button" role="radio" aria-checked={objective === o.value} onClick={() => setObjective(o.value)} className={`rounded-xl border px-3.5 py-2.5 text-left outline-offset-2 focus-visible:outline-2 focus-visible:outline-violet-500 ${objective === o.value ? 'border-violet-400 bg-violet-50 dark:bg-violet-500/15' : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'}`}>
-                        <span className={`block text-xs font-semibold ${objective === o.value ? 'text-violet-700 dark:text-violet-300' : 'text-slate-800 dark:text-slate-200'}`}>{o.label}</span>
-                        <span className="mt-0.5 block text-[11px] leading-4 text-slate-500 dark:text-slate-400">{o.hint}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
               </div>
             </StepShell>
           )}
@@ -443,10 +468,15 @@ export function NewCampaignDialog({ open, onClose, preset }: { open: boolean; on
 
                 <div>
                   <p id="schedule-label" className="mb-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400">Envoi</p>
-                  <div role="radiogroup" aria-labelledby="schedule-label" className="grid gap-2 sm:grid-cols-2">
-                    {([['DRAFT', 'Créer un brouillon', 'Vous lancerez la campagne vous-même.'], ['SCHEDULED', 'Programmer l’envoi', 'Lancement automatique à la date choisie.']] as const).map(([value, title, text]) => (
-                      <button key={value} type="button" role="radio" aria-checked={scheduleMode === value} onClick={() => setScheduleMode(value)} className={`rounded-xl border px-3.5 py-2.5 text-left outline-offset-2 focus-visible:outline-2 focus-visible:outline-violet-500 ${scheduleMode === value ? 'border-violet-400 bg-violet-50 dark:bg-violet-500/15' : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'}`}>
-                        <span className={`block text-xs font-semibold ${scheduleMode === value ? 'text-violet-700 dark:text-violet-300' : 'text-slate-800 dark:text-slate-200'}`}>{title}</span>
+                  <div role="radiogroup" aria-labelledby="schedule-label" className={`grid gap-2 ${canLaunch ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
+                    {([
+                      ['DRAFT', editing ? 'Garder en brouillon' : 'Enregistrer en brouillon', 'Vous la lancerez vous-même, plus tard.', FileEdit],
+                      ['SCHEDULED', 'Programmer l’envoi', 'Lancement automatique à la date choisie.', CalendarClock],
+                      ...(canLaunch ? [['NOW', 'Lancer immédiatement', 'Les e-mails partent dès la validation.', Rocket] as const] : []),
+                    ] as const).map(([value, title, text, Icon]) => (
+                      <button key={value} type="button" role="radio" aria-checked={scheduleMode === value} onClick={() => setScheduleMode(value)} className={`rounded-xl border px-3.5 py-3 text-left outline-offset-2 focus-visible:outline-2 focus-visible:outline-violet-500 ${scheduleMode === value ? 'border-violet-400 bg-violet-50 dark:bg-violet-500/15' : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'}`}>
+                        <Icon size={16} aria-hidden className={scheduleMode === value ? 'text-violet-600 dark:text-violet-300' : 'text-slate-400'} />
+                        <span className={`mt-1.5 block text-xs font-semibold ${scheduleMode === value ? 'text-violet-700 dark:text-violet-300' : 'text-slate-800 dark:text-slate-200'}`}>{title}</span>
                         <span className="mt-0.5 block text-[11px] leading-4 text-slate-500 dark:text-slate-400">{text}</span>
                       </button>
                     ))}
@@ -485,16 +515,22 @@ export function NewCampaignDialog({ open, onClose, preset }: { open: boolean; on
                   <RecapRow label="Page de destination" value={landing?.name ?? 'Aucune'} onEdit={() => jump('content')} />
                   <RecapRow label="Audience" value={recipientEstimate === 0 ? 'Aucun destinataire' : `${mixed ? 'Jusqu’à ' : ''}${recipientEstimate} personne${recipientEstimate > 1 ? 's' : ''}`} onEdit={() => jump('audience')} />
                   <RecapRow label="Nom" value={displayName.trim() || 'À renseigner'} onEdit={() => jump('details')} />
-                  <RecapRow label="Objectif" value={objectiveLabel} onEdit={() => jump('details')} />
                   <RecapRow label="Formation" value={trainingLabel ?? 'Aucune'} onEdit={() => jump('options')} />
-                  <RecapRow label="Envoi" value={scheduleMode === 'DRAFT' ? 'Brouillon, à lancer vous-même' : scheduledAt ? `${wallTimeInZoneToUtc(scheduledAt, orgZone).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short', timeZone: orgZone })} (heure de ${zoneCity(orgZone)})` : 'Date à choisir'} onEdit={() => jump('options')} />
+                  <RecapRow label="Envoi" value={scheduleMode === 'DRAFT' ? 'Brouillon, à lancer vous-même' : scheduleMode === 'NOW' ? 'Lancement immédiat' : scheduledAt ? `${wallTimeInZoneToUtc(scheduledAt, orgZone).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short', timeZone: orgZone })} (heure de ${zoneCity(orgZone)})` : 'Date à choisir'} onEdit={() => jump('options')} />
                   <RecapRow label="Rapport par e-mail" value={sendReportEmail ? `${reportRecipients.length} destinataire${reportRecipients.length > 1 ? 's' : ''}` : 'Non envoyé'} onEdit={() => jump('options')} />
                 </dl>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {scheduleMode === 'SCHEDULED'
-                    ? 'La campagne partira automatiquement à la date choisie. Comme un envoi lancé manuellement, elle ne pourra pas être rappelée une fois partie.'
-                    : 'La campagne démarre en brouillon : vous la lancerez vous-même quand vous serez prêt.'}
-                </p>
+                {scheduleMode === 'NOW' ? (
+                  <p role="note" className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-xs leading-5 text-amber-900 dark:border-amber-500/30 dark:bg-amber-950/40 dark:text-amber-200">
+                    <Rocket size={14} aria-hidden className="mt-0.5 shrink-0" />
+                    <span><span className="font-semibold">{recipientEstimate === 0 ? 'Les e-mails' : `${mixed ? 'Jusqu’à ' : ''}${recipientEstimate} personne${recipientEstimate > 1 ? 's' : ''}`} {recipientEstimate === 0 ? 'partiront' : 'recevront le message'} dès la validation.</span> Un envoi lancé ne peut pas être rappelé.</span>
+                  </p>
+                ) : (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {scheduleMode === 'SCHEDULED'
+                      ? 'La campagne partira automatiquement à la date choisie. Comme un envoi lancé manuellement, elle ne pourra pas être rappelée une fois partie.'
+                      : editing ? 'La campagne reste en brouillon : vous la lancerez vous-même quand vous serez prêt.' : 'La campagne démarre en brouillon : vous la lancerez vous-même quand vous serez prêt.'}
+                  </p>
+                )}
               </div>
             </StepShell>
           )}
@@ -509,7 +545,10 @@ export function NewCampaignDialog({ open, onClose, preset }: { open: boolean; on
             {!isLast ? (
               <button type="button" onClick={next} className={primaryClass}>Suivant<ArrowRight size={15} aria-hidden /></button>
             ) : (
-              <button type="button" onClick={() => createMutation.mutate()} disabled={createMutation.isPending || smtpMissing} title={smtpMissing ? 'Configurez le serveur SMTP avant de créer la campagne' : undefined} className={primaryClass}>{createMutation.isPending ? 'Création…' : scheduleMode === 'SCHEDULED' ? 'Programmer la campagne' : 'Créer le brouillon'}</button>
+              <button type="button" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || smtpMissing} title={smtpMissing ? 'Configurez le serveur SMTP avant d’enregistrer la campagne' : undefined} className={primaryClass}>
+                {scheduleMode === 'NOW' && <Rocket size={15} aria-hidden />}
+                {saveMutation.isPending ? (scheduleMode === 'NOW' ? 'Lancement…' : 'Enregistrement…') : scheduleMode === 'NOW' ? (editing ? 'Enregistrer et lancer' : 'Créer et lancer') : scheduleMode === 'SCHEDULED' ? (editing ? 'Enregistrer et programmer' : 'Programmer la campagne') : editing ? 'Enregistrer les modifications' : 'Créer le brouillon'}
+              </button>
             )}
           </div>
         </footer>
@@ -523,13 +562,39 @@ export function NewCampaignDialog({ open, onClose, preset }: { open: boolean; on
         open={confirmClose}
         onClose={() => setConfirmClose(false)}
         onConfirm={() => { setConfirmClose(false); onClose(); }}
-        title="Abandonner cette campagne ?"
-        description="Rien n’a encore été créé."
-        consequences={['Les choix faits dans cet assistant (contenu, audience, nom, options) seront perdus.']}
+        title={editing ? 'Abandonner les modifications ?' : 'Abandonner cette campagne ?'}
+        description={editing ? 'Le brouillon reste tel qu’il est enregistré.' : 'Rien n’a encore été créé.'}
+        consequences={[editing ? 'Les changements faits dans cet assistant seront perdus.' : 'Les choix faits dans cet assistant (contenu, audience, nom, options) seront perdus.']}
         confirmLabel="Abandonner"
         tone="warning"
         layer="top"
       />
     </div>
   );
+}
+
+/**
+ * Creating a campaign, or editing a DRAFT (pass `campaignId`): same modal either way. In edit mode the stored setup is
+ * fetched first and the wizard only mounts once it is there, so every field starts prefilled instead of flashing empty.
+ */
+export function NewCampaignDialog({ open, onClose, preset, campaignId, onSaved }: { open: boolean; onClose: () => void; preset?: NewCampaignPreset; campaignId?: string; onSaved?: (saved: CampaignSaved) => void }) {
+  const setup = useQuery<EditSetup>({ queryKey: ['campaign-edit', campaignId], queryFn: () => apiFetch(`/campaigns/${campaignId}/edit`), enabled: open && Boolean(campaignId), gcTime: 0, retry: false });
+  if (!open) return null;
+  if (campaignId && !setup.data) {
+    return (
+      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm">
+        <div role={setup.isError ? 'alert' : 'status'} className="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-2xl dark:bg-slate-900">
+          {setup.isError ? (
+            <>
+              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{setup.error instanceof Error ? setup.error.message : 'Impossible de charger la campagne.'}</p>
+              <button type="button" onClick={onClose} className={`${secondaryClass} mt-4`}>Fermer</button>
+            </>
+          ) : (
+            <p className="text-sm text-slate-500 dark:text-slate-400">Chargement du brouillon…</p>
+          )}
+        </div>
+      </div>
+    );
+  }
+  return <CampaignWizard open={open} onClose={onClose} preset={preset} initial={setup.data} onSaved={onSaved} />;
 }

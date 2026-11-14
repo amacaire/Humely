@@ -9,10 +9,10 @@ import { apiFetch, isSmtpNotConfigured } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth-context';
 import { useToast } from '../../../lib/toast-context';
 import { DeleteCampaignDialog } from '../../../components/campaign-wizard/DeleteCampaignDialog';
-import { NewCampaignDialog, type NewCampaignPreset } from '../../../components/campaign-wizard/NewCampaignDialog';
+import { NewCampaignDialog, type CampaignSaved, type NewCampaignPreset } from '../../../components/campaign-wizard/NewCampaignDialog';
 import { CampaignRow, ROW_GRID } from '../../../components/campaigns/CampaignRow';
 import { ConfirmActionDialog } from '../../../components/campaigns/ConfirmActionDialog';
-import { FILTERS, SORTS, inFilter, sortCampaigns, summarize, type Campaign, type FilterId, type SortId } from '../../../components/campaigns/campaign-utils';
+import { FILTERS, SORTS, STATUS_LABEL, inFilter, sortCampaigns, summarize, type Campaign, type FilterId, type SortId } from '../../../components/campaigns/campaign-utils';
 
 const PAGE = 20;
 type Pending = { kind: 'launch' | 'cancel' | 'delete'; campaign: Campaign } | null;
@@ -52,6 +52,10 @@ export default function CampaignsPage() {
   const appliedPreset = useRef(false);
   const [preset, setPreset] = useState<NewCampaignPreset | null>(null);
   const [newOpen, setNewOpen] = useState(false);
+  // The draft being edited (the same dialog as creation, prefilled); null = creating.
+  const [editId, setEditId] = useState<string | null>(null);
+  // The preset (a template/group arriving from a link) belongs to that one opening: a later "Nouvelle campagne" must start empty.
+  const closeDialog = () => { setNewOpen(false); setEditId(null); setPreset(null); };
   useEffect(() => {
     if (appliedPreset.current || searchParams.get('create') !== '1') return;
     appliedPreset.current = true;
@@ -74,6 +78,14 @@ export default function CampaignsPage() {
   const fail = (fallback: string) => (cause: unknown) => {
     setPending(null);
     toast.error(cause instanceof Error ? cause.message : fallback, isSmtpNotConfigured(cause) ? { label: 'Configurer le SMTP', href: '/settings/smtp' } : undefined);
+  };
+  // After a create / edit / create-and-launch: refetch the list AND move to the tab where that campaign now lives, with no search
+  // in the way — otherwise a new draft saved while "En cours" is selected would be saved but invisible until the filter is changed.
+  const onSaved = (saved: CampaignSaved) => {
+    void refresh();
+    setSearch('');
+    setLimit(PAGE);
+    setFilterOverride(saved.outcome === 'launched' ? 'ACTIVE' : saved.outcome === 'scheduled' ? 'SCHEDULED' : 'DRAFT');
   };
   const done = (message: string) => () => { setPending(null); toast.success(message); void refresh(); };
 
@@ -221,7 +233,7 @@ export default function CampaignsPage() {
             </div>
             <ul>
               {shown.map((c) => (
-                <CampaignRow key={c.id} campaign={c} can={can} busy={busy} onLaunch={() => setPending({ kind: 'launch', campaign: c })} onPause={() => pause.mutate(c.id)} onResume={() => resume.mutate(c.id)} onCancel={() => setPending({ kind: 'cancel', campaign: c })} onDelete={() => setPending({ kind: 'delete', campaign: c })} onDuplicate={() => duplicate.mutate(c.id)} compareMode={compareMode} compareSelected={compareIds.includes(c.id)} onToggleCompare={() => toggleCompareId(c.id)} />
+                <CampaignRow key={c.id} campaign={c} can={can} busy={busy} onLaunch={() => setPending({ kind: 'launch', campaign: c })} onPause={() => pause.mutate(c.id)} onResume={() => resume.mutate(c.id)} onCancel={() => setPending({ kind: 'cancel', campaign: c })} onDelete={() => setPending({ kind: 'delete', campaign: c })} onDuplicate={() => duplicate.mutate(c.id)} onEdit={() => setEditId(c.id)} compareMode={compareMode} compareSelected={compareIds.includes(c.id)} onToggleCompare={() => toggleCompareId(c.id)} />
               ))}
             </ul>
             <div className="flex items-center justify-between border-t border-slate-100 dark:border-slate-800 px-5 py-3 text-xs text-slate-500 dark:text-slate-400 md:px-6">
@@ -233,7 +245,14 @@ export default function CampaignsPage() {
       </section>
 
       {pending?.kind === 'launch' && (
-        <ConfirmActionDialog title="Lancer cette campagne ?" description={`« ${pending.campaign.name} » va envoyer des e-mails de simulation.`} details={[`${pending.campaign.recipientCount} destinataire${pending.campaign.recipientCount > 1 ? 's' : ''} recevront le message.`, 'Les envois ne peuvent pas être rappelés une fois partis.']} confirmLabel="Lancer maintenant" pending={launch.isPending} onCancel={() => setPending(null)} onConfirm={() => launch.mutate(pending.campaign.id)} />
+        <ConfirmActionDialog
+          title="Lancer cette campagne ?"
+          description="Les e-mails de simulation partent dès la confirmation."
+          subject={pending.campaign.name}
+          stats={[{ label: 'Destinataires', value: String(pending.campaign.recipientCount) }, { label: 'Statut actuel', value: STATUS_LABEL[pending.campaign.status] }]}
+          notice="Les envois ne peuvent pas être rappelés une fois partis."
+          confirmLabel="Lancer maintenant" pending={launch.isPending} onCancel={() => setPending(null)} onConfirm={() => launch.mutate(pending.campaign.id)}
+        />
       )}
       {pending?.kind === 'cancel' && (
         <ConfirmActionDialog tone="danger" title="Annuler cette campagne ?" description={`« ${pending.campaign.name} » sera arrêtée : plus aucun e-mail ne partira.`} details={['Les résultats déjà collectés sont conservés.', 'Cette action ne peut pas être défaite.']} confirmLabel="Annuler la campagne" pending={cancel.isPending} onCancel={() => setPending(null)} onConfirm={() => cancel.mutate(pending.campaign.id)} />
@@ -241,7 +260,7 @@ export default function CampaignsPage() {
       {pending?.kind === 'delete' && (
         <DeleteCampaignDialog campaign={{ name: pending.campaign.name, status: pending.campaign.status, recipientCount: pending.campaign.recipientCount, metrics: pending.campaign.metrics }} pending={remove.isPending} onCancel={() => setPending(null)} onConfirm={() => remove.mutate(pending.campaign.id)} />
       )}
-      {newOpen && <NewCampaignDialog open={newOpen} onClose={() => setNewOpen(false)} preset={preset ?? undefined} />}
+      {(newOpen || editId) && <NewCampaignDialog key={editId ?? 'new'} open onClose={closeDialog} preset={editId ? undefined : preset ?? undefined} campaignId={editId ?? undefined} onSaved={onSaved} />}
     </div>
   );
 }

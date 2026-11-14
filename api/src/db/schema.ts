@@ -2,6 +2,7 @@ import {
   type AnyPgColumn,
   boolean,
   check,
+  customType,
   date,
   foreignKey,
   index,
@@ -236,6 +237,28 @@ export const organizations = pgTable('organizations', {
   // organization that ever existed.
   deletionRequestedAt: timestamp('deletion_requested_at'),
   deletionRequestedBy: uuid('deletion_requested_by').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
+  // ── Commercial state (commercial/*.ts is the source of truth for what these mean) ─────────────────────────────────────────────────
+  // The most billable collaborators that may exist at once, ENFORCED by the `employees_seat_limit` trigger (migration 0098). NULL = no cap.
+  // Never edited by hand: EntitlementsService.sync() recomputes it from the subscription, the trial, the partner assignment and the grants.
+  seatLimit: integer('seat_limit'),
+  // The headcount the current subscription was bought for (Stripe subscription metadata, read back by the webhook). NULL = unknown (legacy).
+  subscriptionEmployees: integer('subscription_employees'),
+  // Stripe's cancel_at_period_end: the subscription stays active until the period ends, then stops.
+  subscriptionCancelAtPeriodEnd: boolean('subscription_cancel_at_period_end').notNull().default(false),
+  // The price book the subscription was signed under (commercial/catalog.ts). A customer keeps its book: a later price change never re-prices it.
+  subscriptionCatalogVersion: varchar('subscription_catalog_version', { length: 40 }),
+  // A change that LOWERS the price (fewer collaborators, a lower plan, annual → monthly) takes effect at the renewal, through a Stripe subscription schedule.
+  // Until then the current offer, rights and seat cap stay. Cleared by the webhook sync once Stripe reports no schedule any more (applied, released or cancelled).
+  stripeSubscriptionScheduleId: varchar('stripe_subscription_schedule_id', { length: 255 }),
+  subscriptionPendingPlan: varchar('subscription_pending_plan', { length: 20 }),
+  subscriptionPendingEmployees: integer('subscription_pending_employees'),
+  subscriptionPendingBilling: varchar('subscription_pending_billing', { length: 10 }),
+  subscriptionPendingEffectiveAt: timestamp('subscription_pending_effective_at'),
+  // When Stripe first reported the subscription as past_due (the start of the payment grace period, if one is configured).
+  pastDueSince: timestamp('past_due_since'),
+  // Who is billed for this organisation: DIRECT (its own Stripe subscription), PARTNER (a reseller is billed wholesale, see partner_client_billing) or
+  // CONTRACT (a negotiated Entreprise contract set by Humely staff).
+  billingMode: varchar('billing_mode', { length: 10 }).notNull().default('DIRECT'),
 });
 
 export const users = pgTable('users', {
@@ -773,6 +796,11 @@ export const pageTemplates = pgTable('page_templates', {
   // {name, description, category, body} as LibrarySeedService last wrote it. If the row's current hash no longer
   // matches, an admin edited it since — the seed then leaves it alone instead of overwriting the edit on next boot.
   seedHash: varchar('seed_hash', { length: 32 }),
+  // System pages only, set by the platform admin: the page a visitor reaches after submitting THIS one, so a login journey can be two
+  // distinct HTML pages (e-mail, then password). The campaign freezes the second page's content in its snapshot at creation, like the
+  // first. SET NULL on delete: removing the second page just turns the first back into a single-page journey. At most two pages: the
+  // target never has a next page of its own (enforced by PageTemplatesService.adminLinkNextPage).
+  nextPageTemplateId: uuid('next_page_template_id').references((): AnyPgColumn => pageTemplates.id, { onDelete: 'set null' }),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at').notNull().defaultNow(),
   updatedAt: timestamp('updated_at').notNull().defaultNow(),
@@ -800,6 +828,88 @@ export const emailTemplates = pgTable('email_templates', {
   createdAt: timestamp('created_at').notNull().defaultNow(),
   updatedAt: timestamp('updated_at').notNull().defaultNow(),
 }, (table) => [uniqueIndex('email_templates_global_slug_idx').on(table.slug).where(sql`${table.organizationId} is null and ${table.slug} is not null`)]);
+
+// --- Creator Studio -----------------------------------------------------------------------------------------------
+// All additive: nothing here is referenced by an existing table, so no existing row or column is touched.
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
+
+/**
+ * Point-in-time copies of a VISUAL template's block document, shared by page and e-mail templates (`kind`). `template_id` is
+ * deliberately not a foreign key — it points at one of two tables — so StudioService clears a template's versions when the
+ * template is deleted, and the organisation's own deletion removes them with the organisation (ON DELETE CASCADE).
+ * `source`: AUTO (taken by the editor's autosave, at most one every few minutes), MANUAL (a named checkpoint), RESTORE (the
+ * state a restoration replaced, kept so a restoration can itself be undone).
+ */
+export const templateVersions = pgTable('template_versions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  organizationId: uuid('organization_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
+  kind: varchar('kind', { length: 10 }).notNull(),
+  templateId: uuid('template_id').notNull(),
+  blocks: jsonb('blocks').notNull(),
+  name: varchar('name', { length: 255 }).notNull(),
+  label: varchar('label', { length: 120 }),
+  source: varchar('source', { length: 10 }).notNull().default('AUTO'),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+}, (table) => [index('template_versions_template_idx').on(table.kind, table.templateId, table.createdAt)]);
+
+/** A person's own bookmarks (template or asset) — personal, never visible to the rest of the organisation. */
+export const templateFavorites = pgTable('template_favorites', {
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  kind: varchar('kind', { length: 10 }).notNull(),
+  itemId: uuid('item_id').notNull(),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+}, (table) => [primaryKey({ columns: [table.userId, table.kind, table.itemId] })]);
+
+/**
+ * The shared image library of the Studio (logos, illustrations, backgrounds), reusable by every page and e-mail of an
+ * organisation. The bytes live in the database (a few MB at most, capped and sniffed on upload) so a backup carries them
+ * and no second storage system is needed; they are served from /studio-assets/:id. SVG is refused (it can carry script).
+ * `organization_id` NULL = a platform asset every organisation may use.
+ */
+export const studioAssets = pgTable('studio_assets', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  organizationId: uuid('organization_id').references(() => organizations.id, { onDelete: 'cascade' }),
+  name: varchar('name', { length: 120 }).notNull(),
+  category: varchar('category', { length: 40 }).notNull().default('Images'),
+  mime: varchar('mime', { length: 40 }).notNull(),
+  sizeBytes: integer('size_bytes').notNull(),
+  width: integer('width'),
+  height: integer('height'),
+  data: bytea('data').notNull(),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+}, (table) => [index('studio_assets_org_idx').on(table.organizationId, table.createdAt)]);
+
+/** Reusable visual identities (colours, font, card shape). Applying one COPIES its values into a document: a later change to
+ * the kit never reaches a template that already used it, so a global tweak cannot silently alter existing pages. */
+export const studioBrandKits = pgTable('studio_brand_kits', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  organizationId: uuid('organization_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
+  name: varchar('name', { length: 80 }).notNull(),
+  tokens: jsonb('tokens').notNull(),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+});
+
+/** An organisation's own reusable components: a saved group of blocks, inserted into any template. Inserting COPIES the blocks (fresh ids)
+ * into the document: editing or deleting a component afterwards never changes a template that already used it. `kind` says where it makes
+ * sense ('email', 'page', or 'both'); `isFavorite` is shared by the organisation. */
+export const studioCustomBlocks = pgTable('studio_custom_blocks', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  organizationId: uuid('organization_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
+  name: varchar('name', { length: 80 }).notNull(),
+  category: varchar('category', { length: 60 }).notNull().default('Général'),
+  kind: varchar('kind', { length: 10 }).notNull().default('both'),
+  blocks: jsonb('blocks').notNull(),
+  isFavorite: boolean('is_favorite').notNull().default(false),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+}, (table) => [index('studio_custom_blocks_org_idx').on(table.organizationId)]);
 
 export const smtpConfigs = pgTable('smtp_configs', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -1089,6 +1199,10 @@ export const trainingAssignments = pgTable(
     launchTokenHash: text('launch_token_hash'),
     inviteStatus: trainingInviteStatusEnum('invite_status').notNull().default('NOT_SENT'),
     inviteSentAt: timestamp('invite_sent_at'),
+    // When the last delivery attempt was handed to the sender, and how many were made: what lets a restart that left an invitation PENDING,
+    // or a transient failure, be picked up again (CourseLearningService.retryInvites) instead of staying stuck forever.
+    inviteDispatchedAt: timestamp('invite_dispatched_at'),
+    inviteAttempts: integer('invite_attempts').notNull().default(0),
     // A short, human reason (never a stack trace or a credential) when the e-mail could not be delivered.
     inviteError: text('invite_error'),
     // Set only for assignments a TRAINING awareness program created. A program may hand the same course to the same
@@ -1097,6 +1211,10 @@ export const trainingAssignments = pgTable(
     cycleKey: varchar('cycle_key', { length: 120 }),
     // When the reminder for an unfinished course was sent: at most one per assignment, so nobody gets chased twice.
     reminderSentAt: timestamp('reminder_sent_at'),
+    // The link of the reminder e-mail, kept apart from accessTokenHash so a reminder never cuts the link a person is already using.
+    reminderTokenHash: text('reminder_token_hash'),
+    // When the administrators were told this assignment is past its due date: once per assignment.
+    overdueNotifiedAt: timestamp('overdue_notified_at'),
     // When a program's course is due. Null for manual assignments (no deadline). Overdue = due in the past and not completed.
     dueAt: timestamp('due_at'),
     createdAt: timestamp('created_at').notNull().defaultNow(),
@@ -1105,6 +1223,7 @@ export const trainingAssignments = pgTable(
     index('training_assignments_org_employee_idx').on(table.organizationId, table.employeeId),
     uniqueIndex('training_assignments_token_idx').on(table.accessTokenHash),
     uniqueIndex('training_assignments_launch_token_idx').on(table.launchTokenHash),
+    uniqueIndex('training_assignments_reminder_token_idx').on(table.reminderTokenHash),
     // One Studio-course assignment per (course, person) for manual and campaign assignments: a double click or a concurrent
     // request can never duplicate it. Program assignments are governed by the cycle index below instead.
     uniqueIndex('training_assignments_course_person_idx').on(table.trainingId, table.employeeId).where(sql`${table.versionId} is not null and ${table.programId} is null`),
@@ -1133,11 +1252,106 @@ export const trainingAttempts = pgTable(
     score: integer('score'),
     startedAt: timestamp('started_at').notNull().defaultNow(),
     completedAt: timestamp('completed_at'),
+    // Where the person is (or stopped): the id of the content they last opened and when. Only that — nothing about what they typed or chose — so
+    // an unfinished attempt tells where learners drop off without any further tracking of them.
+    lastItemId: varchar('last_item_id', { length: 80 }),
+    lastSeenAt: timestamp('last_seen_at'),
   },
   (table) => [
     uniqueIndex('training_attempts_assignment_number_idx').on(table.assignmentId, table.attemptNumber),
     index('training_attempts_org_training_idx').on(table.organizationId, table.trainingId),
   ],
+);
+
+// The trace that a person confirmed an ENGAGEMENT content of a Studio course: who (employee), what (course, pinned version, item and a fingerprint
+// of the exact wording), when. NOT a legal signature — the learner's confirmation through their own secret link, nothing more. One row per
+// assignment and item: confirming twice keeps the first confirmation (the unique index makes a replay or a double click harmless).
+export const trainingAcknowledgements = pgTable(
+  'training_acknowledgements',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id').notNull().references(() => organizations.id),
+    assignmentId: uuid('assignment_id').notNull().references(() => trainingAssignments.id, { onDelete: 'cascade' }),
+    trainingId: uuid('training_id').notNull().references(() => trainingModules.id),
+    employeeId: uuid('employee_id').notNull().references(() => employees.id),
+    versionId: uuid('version_id').notNull().references(() => trainingVersions.id),
+    itemId: varchar('item_id', { length: 80 }).notNull(),
+    // sha-256 of the wording shown (title, text, sentence next to the box) — see training/course-acknowledgement.ts.
+    statementDigest: varchar('statement_digest', { length: 64 }).notNull(),
+    acknowledgedAt: timestamp('acknowledged_at').notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('training_acknowledgements_assignment_item_idx').on(table.assignmentId, table.itemId),
+    index('training_acknowledgements_org_training_idx').on(table.organizationId, table.trainingId),
+  ],
+);
+
+// A file attached to a Studio course: a PDF document, an uploaded video or its WebVTT subtitles. The bytes live in PRIVATE storage (never under the
+// statically served public folder — see common/storage-paths.ts), named by this row's id; the course only holds the id. A file is served only
+// through a learner's own link (when the course version they were assigned references it) or a short-lived grant given to an editor.
+// organization_id is null for Humely's own catalogue. Rows cascade with the organisation/course; the files themselves are removed by the
+// organisation erasure and by the orphan purge (training/purge-orphan-course-files-cli.ts).
+export const trainingAssets = pgTable(
+  'training_assets',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id').references(() => organizations.id, { onDelete: 'cascade' }),
+    trainingId: uuid('training_id').notNull().references(() => trainingModules.id, { onDelete: 'cascade' }),
+    kind: varchar('kind', { length: 20 }).notNull(),
+    // Display only (never a path): the name the author uploaded, cleaned.
+    originalName: varchar('original_name', { length: 255 }).notNull(),
+    mime: varchar('mime', { length: 100 }).notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (table) => [index('training_assets_training_idx').on(table.trainingId), index('training_assets_org_idx').on(table.organizationId)],
+);
+
+export const activityTemplateStatusEnum = pgEnum('activity_template_status', ['DRAFT', 'PUBLISHED', 'RETIRED']);
+
+// The interactive activities Humely designs (an email to analyse, a mailbox to investigate, a scenario, an association game, the password simulator) and the
+// organisations pick from a library — never edit. A template belongs to Humely alone (no organisation column): only platform admins write here; organisations read the
+// PUBLISHED ones. `content` is one course content (validated like any other), `parameters` the few values an author may customise (training/course-activity.ts). Using a
+// template makes an independent copy in the course: nothing refers back, so editing or retiring a template never changes a course that used it.
+export const courseActivityTemplates = pgTable(
+  'course_activity_templates',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    kind: varchar('kind', { length: 30 }).notNull(),
+    title: varchar('title', { length: 200 }).notNull(),
+    description: text('description').notNull().default(''),
+    objective: text('objective').notNull().default(''),
+    category: varchar('category', { length: 100 }).notNull().default('Sécurité générale'),
+    difficulty: trainingDifficultyEnum('difficulty'),
+    durationMinutes: integer('duration_minutes'),
+    status: activityTemplateStatusEnum('status').notNull().default('DRAFT'),
+    // Bumped each time the content changes; informational (copies are independent).
+    version: integer('version').notNull().default(1),
+    content: jsonb('content').notNull(),
+    parameters: jsonb('parameters').notNull().default([]),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+    publishedAt: timestamp('published_at'),
+  },
+  (table) => [index('course_activity_templates_status_idx').on(table.status, table.kind)],
+);
+
+// The fingerprints (training/course-activity.ts) of the interactive activities an organisation's course legitimately holds because the library handed them out: what
+// lets the server refuse any activity that did not come from the library, whatever the client sends. A fingerprint is a hash, never the content.
+export const courseActivityInstances = pgTable(
+  'course_activity_instances',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
+    trainingId: uuid('training_id').notNull().references(() => trainingModules.id, { onDelete: 'cascade' }),
+    templateId: uuid('template_id').references(() => courseActivityTemplates.id, { onDelete: 'set null' }),
+    templateVersion: integer('template_version').notNull(),
+    fingerprint: varchar('fingerprint', { length: 64 }).notNull(),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('course_activity_instances_training_fp_idx').on(table.trainingId, table.fingerprint)],
 );
 
 export const awarenessPrograms = pgTable(
@@ -1188,6 +1402,11 @@ export const awarenessPrograms = pgTable(
     // creation, applied to every future cycle, rather than configured campaign by campaign.
     sendReportEmail: boolean('send_report_email').notNull().default(false),
     reportRecipients: jsonb('report_recipients').notNull().default([]),
+
+    // TRAINING programs only. welcomeNewHires: someone who joins the audience after the program was created gets a course without waiting
+    // for the next cycle (AUTOMATIC mode only). riskFocus: a cycle goes to the people whose Human Risk level is high, plus those not measured yet.
+    welcomeNewHires: boolean('welcome_new_hires').notNull().default(false),
+    riskFocus: boolean('risk_focus').notNull().default(false),
 
     createdBy: uuid('created_by').references(() => users.id),
     createdAt: timestamp('created_at').notNull().defaultNow(),
@@ -1293,6 +1512,9 @@ export const awarenessProgramRuns = pgTable(
     // same program's due slot can never both succeed — only one run row is ever created per
     // (program, scheduled slot), so at most one campaign is ever created for it.
     uniqueIndex('awareness_program_runs_program_scheduled_idx').on(table.programId, table.scheduledAt),
+    // At most one run in flight per program, whoever started it (the scheduler, "Lancer maintenant", an approval): two of them racing
+    // can never both proceed — the second one's insert/update is refused by the database itself.
+    uniqueIndex('awareness_program_runs_one_active_idx').on(table.programId).where(sql`${table.status} in ('PENDING', 'RUNNING')`),
   ],
 );
 
@@ -1349,6 +1571,11 @@ export const realPhishingReports = pgTable('real_phishing_reports', {
 });
 
 export const notificationTypeEnum = pgEnum('notification_type', [
+  // Commercial notices to the people who manage the subscription (commercial/*): a payment failed or access is about to lock, the free trial is ending,
+  // the collaborator cap was reached. Always sent (no opt-out): they concern the account's continuity, not a preference.
+  'BILLING_ATTENTION',
+  'TRIAL_ENDING',
+  'SEAT_LIMIT_REACHED',
   'CAMPAIGN_COMPLETED',
   'REAL_PHISHING_REPORT',
   'PROGRAM_APPROVAL_NEEDED',
@@ -1952,6 +2179,11 @@ export const schema = {
   emailDomains,
   scenarios,
   pageTemplates,
+  templateVersions,
+  templateFavorites,
+  studioAssets,
+  studioBrandKits,
+  studioCustomBlocks,
   emailTemplates,
   smtpConfigs,
   trainingModules,
@@ -1960,6 +2192,8 @@ export const schema = {
   campaignRecipients,
   campaignEvents,
   trainingAssignments,
+  trainingAcknowledgements,
+  trainingAssets,
   trainingAttempts,
   importJobs,
   auditLogs,
@@ -2560,6 +2794,10 @@ export const partnerOffers = pgTable('partner_offers', {
   terms: text('terms').notNull().default(''),
   termsVersion: integer('terms_version').notNull().default(1),
   selfServiceEnabled: boolean('self_service_enabled').notNull().default(false),
+  // What the tiers count: 'CLIENTS' (billable clients, the original rule) or 'COLLABORATORS' (billable collaborators across all clients: how the trade usually prices volume).
+  tierBasis: varchar('tier_basis', { length: 14 }).notNull().default('CLIENTS'),
+  // Whether a reseller may be billed WHOLESALE for the clients it assigns to partner billing. Off by default: a commercial decision the platform has not taken.
+  wholesaleEnabled: boolean('wholesale_enabled').notNull().default(false),
   createdBy: varchar('created_by', { length: 255 }),
   createdAt: timestamp('created_at').notNull().defaultNow(),
   publishedAt: timestamp('published_at'),
@@ -2617,3 +2855,68 @@ export const clientShares = pgTable('client_shares', {
   includeBenchmark: boolean('include_benchmark').notNull().default(false),
   createdAt: timestamp('created_at').notNull().defaultNow(),
 }, (table) => [index('client_shares_org_idx').on(table.organizationId)]);
+
+
+// ── Commercial system: exceptions, AI usage, partner wholesale billing (docs: ARCHITECTURE_ABONNEMENTS_HUMELY.md) ─────────────────────────────
+/**
+ * A traceable exception to what an organisation's plan includes: a beta access, a temporary feature, a raised seat cap, an AI quota boost, a contract
+ * term. Never edited: revoking sets `revoked_at`. Every grant has a reason and an author (an e-mail), and usually an end date.
+ * kind: MODULE | FEATURE | LIMIT | QUOTA — key/value semantics in commercial/entitlements.ts.
+ */
+export const entitlementGrants = pgTable('entitlement_grants', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  organizationId: uuid('organization_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
+  kind: varchar('kind', { length: 8 }).notNull(),
+  key: varchar('key', { length: 60 }).notNull(),
+  value: jsonb('value'),
+  source: varchar('source', { length: 10 }).notNull().default('ADMIN'),
+  reason: varchar('reason', { length: 300 }).notNull(),
+  grantedBy: varchar('granted_by', { length: 255 }).notNull(),
+  startsAt: timestamp('starts_at').notNull().defaultNow(),
+  expiresAt: timestamp('expires_at'),
+  revokedAt: timestamp('revoked_at'),
+  revokedBy: varchar('revoked_by', { length: 255 }),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+}, (table) => [index('entitlement_grants_org_idx').on(table.organizationId)]);
+
+/**
+ * Metered use of a limited feature (today: AI requests). One row per organisation, quota, period (DAY / MONTH) and window; incremented atomically under
+ * a row lock, so two simultaneous requests can never both take the last unit. `by_feature` breaks the month down for the owner's usage panel.
+ */
+export const quotaUsage = pgTable('quota_usage', {
+  organizationId: uuid('organization_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
+  quota: varchar('quota', { length: 30 }).notNull(),
+  period: varchar('period', { length: 5 }).notNull(),
+  windowStart: date('window_start').notNull(),
+  used: integer('used').notNull().default(0),
+  byFeature: jsonb('by_feature').notNull().default({}),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+}, (table) => [primaryKey({ columns: [table.organizationId, table.quota, table.period, table.windowStart] })]);
+
+/**
+ * Wholesale billing of ONE client by ONE reseller (organizations.billing_mode = 'PARTNER'). Kept apart from `organizations` on purpose: the client
+ * organisation never reads it, so a reseller's buy price, plan choice and resale price can never leak to the client it manages. `resale_monthly_cents`
+ * is the reseller's OWN price to its client (Humely does not invoice it and does not need to know it; it only feeds the reseller's margin view).
+ */
+export const partnerClientBilling = pgTable('partner_client_billing', {
+  organizationId: uuid('organization_id').primaryKey().references(() => organizations.id, { onDelete: 'cascade' }),
+  partnerUserId: uuid('partner_user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  plan: varchar('plan', { length: 20 }).notNull(),
+  seatCap: integer('seat_cap'),
+  resaleMonthlyCents: integer('resale_monthly_cents'),
+  createdBy: varchar('created_by', { length: 255 }).notNull(),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+}, (table) => [index('partner_client_billing_partner_idx').on(table.partnerUserId)]);
+
+/** A month closed for a reseller: the wholesale statement frozen exactly as computed (lines, discount, totals, the offer that applied). Never recomputed. */
+export const partnerStatements = pgTable('partner_statements', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  partnerUserId: uuid('partner_user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  period: varchar('period', { length: 7 }).notNull(),
+  offerSnapshot: jsonb('offer_snapshot').notNull(),
+  statement: jsonb('statement').notNull(),
+  netCents: integer('net_cents').notNull(),
+  createdBy: varchar('created_by', { length: 255 }).notNull(),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+}, (table) => [uniqueIndex('partner_statements_partner_period_idx').on(table.partnerUserId, table.period)]);

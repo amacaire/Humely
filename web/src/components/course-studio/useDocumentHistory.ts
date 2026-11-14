@@ -3,7 +3,7 @@
 import { useCallback, useRef, useState } from 'react';
 
 // The same local, client-side-only undo/redo already proven in the template block editor
-// (components/template-builder/BlockEditor.tsx's useHistory) — no DB version is created per keystroke;
+// (the Creator Studio's history reducer, lib/studio/history.ts) — no DB version is created per keystroke;
 // rapid edits within 800ms coalesce into one history step.
 
 type HistoryState<T> = { past: T[]; present: T; future: T[] };

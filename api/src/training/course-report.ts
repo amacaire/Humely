@@ -115,6 +115,42 @@ export function questionStats(
     .sort((a, b) => a.correctPercent - b.correctPercent || b.answered - a.answered);
 }
 
+export type DropOff = {
+  started: number; completed: number; abandoned: number; completionPercent: number; avgScore: number | null; avgDurationMinutes: number | null;
+  /** The unfinished attempts, grouped by the last content opened, the most frequent first. `percent` is of all unfinished attempts. */
+  stoppedAt: Array<{ itemId: string; title: string; type: string; count: number; percent: number }>;
+  /** Unfinished attempts that never opened any content (or whose last content no longer exists). */
+  noProgress: number;
+};
+
+/** Where people stop. Pure: attempts in, figures out. An attempt is "abandoned" while it is not completed; the content it stopped at is the last one it
+ * opened. No per-person line: only counts, so it can be shown without exposing anyone. */
+export function dropOff(
+  attempts: Array<{ lastItemId: string | null; completed: boolean; score: number | null; startedAt: Date; completedAt: Date | null }>,
+  titles: Map<string, { title: string; type: string }>,
+): DropOff {
+  const done = attempts.filter((a) => a.completed);
+  const open = attempts.filter((a) => !a.completed);
+  const counts = new Map<string, number>();
+  let noProgress = 0;
+  for (const a of open) {
+    if (a.lastItemId && titles.has(a.lastItemId)) counts.set(a.lastItemId, (counts.get(a.lastItemId) ?? 0) + 1);
+    else noProgress += 1;
+  }
+  const scored = done.filter((a) => a.score !== null);
+  const durations = done.filter((a) => a.completedAt).map((a) => (a.completedAt as Date).getTime() - a.startedAt.getTime());
+  return {
+    started: attempts.length,
+    completed: done.length,
+    abandoned: open.length,
+    completionPercent: attempts.length === 0 ? 0 : Math.round((100 * done.length) / attempts.length),
+    avgScore: scored.length === 0 ? null : Math.round(scored.reduce((sum, a) => sum + (a.score as number), 0) / scored.length),
+    avgDurationMinutes: durations.length === 0 ? null : Math.round(durations.reduce((s, d) => s + d, 0) / durations.length / 60_000),
+    stoppedAt: [...counts.entries()].map(([itemId, count]) => ({ itemId, title: titles.get(itemId)!.title, type: titles.get(itemId)!.type, count, percent: Math.round((100 * count) / open.length) })).sort((x, y) => y.count - x.count || x.itemId.localeCompare(y.itemId)),
+    noProgress,
+  };
+}
+
 export type StaleAssignment = {
   assignmentId: string; employeeId: string; employeeName: string; trainingId: string; trainingTitle: string;
   status: 'ASSIGNED' | 'IN_PROGRESS' | 'RETAKE_REQUIRED'; createdAt: string; daysSinceAssigned: number; inviteStatus?: AssignmentRow['inviteStatus'];

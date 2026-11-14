@@ -14,6 +14,7 @@ import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { DropdownMenu } from '../ui/DropdownMenu';
 import { NewAutomationDialog } from './NewAutomationDialog';
 import { NewTrainingProgramDialog } from './NewTrainingProgramDialog';
+import { presetFromQuery, type ProgramPreset } from '../../lib/program-presets';
 import { HelpLink } from '../help/HelpLink';
 import { attentionRank, audienceText, cadenceText, nextSend } from './program-schedule';
 
@@ -88,12 +89,16 @@ export function ProgramsView({ kind = 'SIMULATION' }: { kind?: 'SIMULATION' | 'T
   const searchParams = useSearchParams();
   const appliedOpenFromQuery = useRef(false);
   const [newOpen, setNewOpen] = useState(false);
+  const [preset, setPreset] = useState<ProgramPreset | null>(null);
   useEffect(() => {
     if (appliedOpenFromQuery.current || searchParams.get('create') !== '1') return;
     appliedOpenFromQuery.current = true;
+    setPreset(presetFromQuery(searchParams));
     setNewOpen(true);
     const params = new URLSearchParams(window.location.search);
     params.delete('create');
+    params.delete('preset');
+    params.delete('employee');
     const query = params.toString();
     window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}`);
   }, [searchParams]);
@@ -102,7 +107,9 @@ export function ProgramsView({ kind = 'SIMULATION' }: { kind?: 'SIMULATION' | 'T
   // Each product area lists only its own programs: simulations under Simulateur, course programs under Académie.
   // Deleted (archived) programs are excluded here — delete is a soft-archive server-side (so campaign history and
   // audit trail survive), but from this list the point is exactly what "supprimer" promises: it's gone.
-  const programs = allPrograms.filter((p) => (p.kind ?? 'SIMULATION') === kind && p.status !== 'ARCHIVED');
+  const [showArchived, setShowArchived] = useState(false);
+  const archivedCount = allPrograms.filter((p) => (p.kind ?? 'SIMULATION') === kind && p.status === 'ARCHIVED').length;
+  const programs = allPrograms.filter((p) => (p.kind ?? 'SIMULATION') === kind && (showArchived ? p.status === 'ARCHIVED' : p.status !== 'ARCHIVED'));
   const isTraining = kind === 'TRAINING';
   // A program's detail page lives under its own kind's section — /programs for training, /automatisation for
   // simulation — never nested one inside the other (see ProgramDetailView.tsx's own `listHref`, which this mirrors).
@@ -160,6 +167,11 @@ export function ProgramsView({ kind = 'SIMULATION' }: { kind?: 'SIMULATION' | 'T
     },
     onError: (cause) => toast.error(cause instanceof Error ? cause.message : 'Action impossible'),
   });
+  const restoreMutation = useMutation({
+    mutationFn: (id: string) => apiFetch(`/awareness-programs/${id}/restore`, { method: 'POST' }),
+    onSuccess: () => { invalidate(); toast.success('Programme restauré : il est en pause, reprenez-le quand vous voulez.'); },
+    onError: (cause) => toast.error(cause instanceof Error ? cause.message : 'Action impossible'),
+  });
   const bulkArchiveMutation = useMutation({
     mutationFn: (ids: string[]) => Promise.all(ids.map((id) => apiFetch(`/awareness-programs/${id}`, { method: 'DELETE' }))),
     onSuccess: (_, ids) => {
@@ -171,7 +183,6 @@ export function ProgramsView({ kind = 'SIMULATION' }: { kind?: 'SIMULATION' | 'T
     onError: (cause) => toast.error(cause instanceof Error ? cause.message : 'Action impossible'),
   });
 
-  const activeCount = programs.filter((p) => p.status === 'ACTIVE').length;
   // "Tout suspendre" is organisation-wide (POST /pause-all pauses every active program, simulations AND training, then locks
   // automation): the confirmation counts both, so pausing from one page never silently stops the other product.
   const activeAll = allPrograms.filter((p) => p.status === 'ACTIVE');
@@ -232,11 +243,11 @@ export function ProgramsView({ kind = 'SIMULATION' }: { kind?: 'SIMULATION' | 'T
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 className="text-3xl font-bold tracking-tight text-slate-950 dark:text-slate-100">{isTraining ? 'Programmes de formation' : 'Automatisation'}</h2>
-          <p className="mt-1.5 max-w-2xl text-sm leading-6 text-slate-500 dark:text-slate-400">{isTraining ? 'Des formations assignées à intervalle régulier, choisies selon les résultats de chacun.' : 'Des campagnes de simulation à intervalle régulier : Humely choisit le scénario et la difficulté selon vos résultats.'}</p>
+          <p className="mt-1.5 max-w-2xl text-sm leading-6 text-slate-500 dark:text-slate-400">{isTraining ? 'Des formations assignées à intervalle régulier : chaque personne reçoit une formation qu’elle n’a pas encore réussie, sans dépasser votre plafond, et vous pouvez cibler les personnes à risque.' : 'Des campagnes de simulation à intervalle régulier : Humely choisit le scénario et la difficulté selon vos résultats.'}</p>
           <p className="mt-2"><HelpLink slug="automatisations-et-programmes" label="Guide : automatiser les campagnes et les formations" /></p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
-          {canOperate && !automationPaused && activeCount > 0 && (
+          {canOperate && !automationPaused && activeAll.length > 0 && (
             <button type="button" disabled={pauseAllMutation.isPending} onClick={() => setConfirmPauseAll(true)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-rose-200 bg-white px-4 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50 dark:border-rose-500/30 dark:bg-slate-900 dark:text-rose-300 dark:hover:bg-rose-500/10">
               <Octagon size={16} aria-hidden />Tout suspendre
             </button>
@@ -281,6 +292,12 @@ export function ProgramsView({ kind = 'SIMULATION' }: { kind?: 'SIMULATION' | 'T
             <button type="button" onClick={() => setSelectedIds(new Set())} className="text-xs font-semibold text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100">Désélectionner</button>
             <button type="button" onClick={() => setConfirmArchiveSelected(true)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-rose-600 px-3 text-xs font-semibold text-white hover:bg-rose-500"><Trash2 size={13} aria-hidden />Archiver la sélection</button>
           </div>
+        </div>
+      )}
+
+      {(archivedCount > 0 || showArchived) && (
+        <div className="flex justify-end">
+          <button type="button" onClick={() => { setShowArchived((v) => !v); setSelectedIds(new Set()); }} className="text-xs font-semibold text-slate-600 underline-offset-2 hover:underline dark:text-slate-300">{showArchived ? `Revenir aux ${nounMany} en cours` : `Voir les ${nounMany} archivés (${archivedCount})`}</button>
         </div>
       )}
 
@@ -337,8 +354,9 @@ export function ProgramsView({ kind = 'SIMULATION' }: { kind?: 'SIMULATION' | 'T
                         trigger={<MoreHorizontal size={17} aria-hidden />}
                         items={[
                           { label: 'Voir le détail et l’historique', icon: <Eye size={14} />, onClick: () => router.push(detailHref(program.id)) },
-                          ...(canDelete ? (['separator'] as const) : []),
-                          ...(canDelete ? [{ label: 'Archiver', icon: <Trash2 size={14} />, onClick: () => setConfirmArchiveOne(program), danger: true }] : []),
+                          ...(canDelete && program.status === 'ARCHIVED' ? [{ label: 'Restaurer', icon: <Play size={14} />, onClick: () => restoreMutation.mutate(program.id) }] : []),
+                          ...(canDelete && program.status !== 'ARCHIVED' ? (['separator'] as const) : []),
+                          ...(canDelete && program.status !== 'ARCHIVED' ? [{ label: 'Archiver', icon: <Trash2 size={14} />, onClick: () => setConfirmArchiveOne(program), danger: true }] : []),
                         ]}
                       />
                     </div>
@@ -350,7 +368,7 @@ export function ProgramsView({ kind = 'SIMULATION' }: { kind?: 'SIMULATION' | 'T
         )}
       </section>
 
-      {newOpen && (isTraining ? <NewTrainingProgramDialog open={newOpen} onClose={() => setNewOpen(false)} /> : <NewAutomationDialog open={newOpen} onClose={() => setNewOpen(false)} />)}
+      {newOpen && (isTraining ? <NewTrainingProgramDialog open={newOpen} onClose={() => setNewOpen(false)} preset={preset} /> : <NewAutomationDialog open={newOpen} onClose={() => setNewOpen(false)} />)}
 
       {/* Approving sends now: the one action of this page that reaches people at once — asked, with what it does. */}
       <ConfirmDialog

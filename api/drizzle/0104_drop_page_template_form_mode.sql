@@ -1,0 +1,1 @@
+ALTER TABLE "page_templates" DROP COLUMN "form_mode";

@@ -7,8 +7,8 @@ describe('employee import template', () => {
 
   it('starts with a byte-order mark and uses the exact column names the API reads', () => {
     expect(text.charCodeAt(0)).toBe(0xfeff);
-    expect(lines[0]).toBe('email;first_name;last_name;department');
-    expect(IMPORT_COLUMNS.map((c) => c.name)).toEqual(['email', 'first_name', 'last_name', 'department']);
+    expect(lines[0]).toBe('email;first_name;last_name;department;groups');
+    expect(IMPORT_COLUMNS.map((c) => c.name)).toEqual(['email', 'first_name', 'last_name', 'department', 'groups']);
   });
   it('gives example lines with as many cells as there are columns', () => {
     expect(lines.length).toBeGreaterThan(1);

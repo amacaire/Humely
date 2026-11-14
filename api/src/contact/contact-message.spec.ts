@@ -48,6 +48,10 @@ describe('validateContactMessage', () => {
     expect(() => validateContactMessage(base({ email: 'not-an-email' }))).toThrow(ContactMessageError);
   });
 
+  it('accepts the quote-request topic', () => {
+    expect(validateContactMessage(base({ topic: 'devis' }))?.topic).toBe('devis');
+  });
+
   it('rejects an unknown topic', () => {
     expect(() => validateContactMessage(base({ topic: 'something_else' }))).toThrow(ContactMessageError);
   });

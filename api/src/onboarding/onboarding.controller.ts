@@ -2,7 +2,7 @@ import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
 import { Request } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/permissions.guard';
-import { RequirePermissions } from '../auth/require-permissions.decorator';
+import { AnyMember, RequirePermissions } from '../auth/require-permissions.decorator';
 import { TenantService, AuthenticatedUser } from '../tenant/tenant.service';
 import { AuditService } from '../audit/audit.service';
 import { EmailDomainsService } from './email-domains.service';
@@ -20,11 +20,20 @@ export class OnboardingController {
   ) {}
 
   @Get()
+  @RequirePermissions('organization.settings.manage')
   getStatus(@Req() req: Request & { user?: AuthenticatedUser }) {
     return this.onboardingService.getStatus(this.tenantService.requireTenantId(req.user));
   }
 
+  /** The activation path: real progress, what to do next, what blocks what, and the trial state. Readable by any member (it is progress, not settings). */
+  @Get('activation')
+  @AnyMember('the dashboard\'s activation card: progress, not settings')
+  getActivation(@Req() req: Request & { user?: AuthenticatedUser }) {
+    return this.onboardingService.getActivation(this.tenantService.requireTenantId(req.user));
+  }
+
   @Get('email-domain')
+  @RequirePermissions('organization.settings.manage')
   getEmailDomain(@Req() req: Request & { user?: AuthenticatedUser }) {
     return this.emailDomainsService.get(this.tenantService.requireTenantId(req.user));
   }

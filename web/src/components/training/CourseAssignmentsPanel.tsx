@@ -53,7 +53,7 @@ export function CourseAssignmentsPanel({ trainingId, onAssign }: { trainingId: s
         <button type="button" onClick={onAssign} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-violet-600 px-3.5 text-xs font-semibold text-white hover:bg-violet-700"><Send size={13} aria-hidden />Assigner</button>
       </header>
       {people.length === 0 ? (
-        <p className="px-6 py-10 text-center text-sm text-slate-400 dark:text-slate-500">{isLoading ? 'Chargement…' : 'Ce cours n’est assigné à personne. Assignez-le à des personnes ou à des groupes.'}</p>
+        <p className="px-6 py-10 text-center text-sm text-slate-400 dark:text-slate-500">{isLoading ? 'Chargement…' : 'Cette formation n’est assignée à personne. Assignez-le à des personnes ou à des groupes.'}</p>
       ) : (
         <ul className="divide-y divide-slate-100 dark:divide-slate-800">
           {people.map((p) => (
@@ -67,7 +67,7 @@ export function CourseAssignmentsPanel({ trainingId, onAssign }: { trainingId: s
                   {p.status === 'COMPLETED' && <button type="button" onClick={() => downloadCertificate.mutate({ assignmentId: p.assignmentId, employeeName: p.employeeName })} disabled={downloadCertificate.isPending} title="Télécharger le certificat de réussite" className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-semibold text-violet-600 hover:bg-violet-50 disabled:opacity-50"><Award size={13} aria-hidden />Certificat</button>}
                   {p.status !== 'COMPLETED' && <button type="button" onClick={() => resend.mutate(p.assignmentId)} disabled={resend.isPending || p.inviteStatus === 'PENDING'} title="Envoyer à nouveau l’e-mail (avec un nouveau lien : l’ancien ne fonctionnera plus)" className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-semibold text-violet-600 hover:bg-violet-50 disabled:opacity-50"><Mail size={13} aria-hidden />{p.inviteStatus === 'SENT' ? 'Renvoyer' : 'Envoyer'} l’e-mail</button>}
                   <button type="button" onClick={() => regenerate.mutate(p.assignmentId)} disabled={regenerate.isPending} title="Générer un nouveau lien (l’ancien ne fonctionnera plus)" className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-semibold text-violet-600 hover:bg-violet-50 disabled:opacity-50"><Link2 size={13} aria-hidden />Nouveau lien</button>
-                  {p.status === 'ASSIGNED' && <button type="button" onClick={() => { if (confirm(`Retirer ce cours à ${p.employeeName} ?`)) unassign.mutate(p.assignmentId); }} disabled={unassign.isPending} className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"><UserMinus size={13} aria-hidden />Retirer</button>}
+                  {p.status === 'ASSIGNED' && <button type="button" onClick={() => { if (confirm(`Retirer cette formation à ${p.employeeName} ?`)) unassign.mutate(p.assignmentId); }} disabled={unassign.isPending} className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"><UserMinus size={13} aria-hidden />Retirer</button>}
                 </span>
               </div>
               {link?.assignmentId === p.assignmentId && (

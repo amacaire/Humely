@@ -1,3 +1,4 @@
+import { landingJourneyScript } from './landing-journey-asset';
 import { Body, Controller, Get, GoneException, HttpCode, Param, Post, Req, Res } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
@@ -32,8 +33,8 @@ const originOf = (url: string) => {
  * exactly as designed (inline styles, remote images/fonts) and lets the form go to the API and on to the learning page —
  * while still allowing no script at all and no framing.
  */
-const landingPageCsp = (apiUrl: string, appUrl: string, withScript = false) =>
-  ["default-src 'none'", ...(withScript ? [`script-src ${originOf(apiUrl)}`, `connect-src ${originOf(apiUrl)}`] : []), "style-src 'unsafe-inline' https: http:", 'img-src https: http: data:', 'font-src https: http: data:', `form-action ${originOf(apiUrl)} ${originOf(appUrl)}`, "base-uri 'none'", "frame-ancestors 'none'"].join('; ');
+const landingPageCsp = (apiUrl: string, appUrl: string, withScript = false, withJourney = false) =>
+  ["default-src 'none'", ...(withScript || withJourney ? [`script-src ${originOf(apiUrl)}`] : []), ...(withScript ? [`connect-src ${originOf(apiUrl)}`] : []), "style-src 'unsafe-inline' https: http:", 'img-src https: http: data:', 'font-src https: http: data:', `form-action ${originOf(apiUrl)} ${originOf(appUrl)}`, "base-uri 'none'", "frame-ancestors 'none'"].join('; ');
 
 /** Public, unauthenticated endpoints hit from simulated phishing emails. Never expose organization/employee IDs here. */
 @Controller()
@@ -71,14 +72,53 @@ export class TrackingController {
     const appUrl = process.env.APP_URL ?? 'http://localhost:3000';
     const apiUrl = process.env.API_URL ?? 'http://localhost:3001';
     try {
-      const { html, withScript } = await this.trackingService.getLandingPage(token, apiUrl, appUrl, contextOf(req));
+      const { html, withScript, withJourney } = await this.trackingService.getLandingPage(token, apiUrl, appUrl, contextOf(req));
       res.set('Content-Type', 'text/html; charset=utf-8');
-      res.set('Content-Security-Policy', landingPageCsp(apiUrl, appUrl, withScript));
+      res.set('Content-Security-Policy', landingPageCsp(apiUrl, appUrl, withScript, withJourney));
       res.set('Cache-Control', 'no-store');
       res.send(html);
     } catch (error) {
       res.redirect(302, fallbackFor(error, appUrl, token));
     }
+  }
+
+  /** The second page of a two-page journey. A campaign with a single page has none: the visitor goes where an error always goes. */
+  @Get('p/:token/next')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  async landingSecondPage(@Param('token') token: string, @Req() req: Request, @Res() res: Response) {
+    const appUrl = process.env.APP_URL ?? 'http://localhost:3000';
+    const apiUrl = process.env.API_URL ?? 'http://localhost:3001';
+    try {
+      const { html, withScript, withJourney } = await this.trackingService.getLandingPage(token, apiUrl, appUrl, contextOf(req), 2);
+      res.set('Content-Type', 'text/html; charset=utf-8');
+      res.set('Content-Security-Policy', landingPageCsp(apiUrl, appUrl, withScript, withJourney));
+      res.set('Cache-Control', 'no-store');
+      res.send(html);
+    } catch (error) {
+      res.redirect(302, fallbackFor(error, appUrl, token));
+    }
+  }
+
+  /** What the form of the FIRST page of a journey submits to: nothing is read or recorded, the visitor just goes on to the second page. */
+  @Post('p/:token/continue')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  continueToSecondPage(@Param('token') token: string, @Res() res: Response) {
+    const apiUrl = (process.env.API_URL ?? 'http://localhost:3001').replace(/\/$/, '');
+    // 303: the follow-up is a GET, and the (empty) POST is never replayed.
+    res.redirect(303, `${apiUrl}/p/${encodeURIComponent(token)}/next`);
+  }
+
+  /** The small script that carries the e-mail from the first page of a two-page journey to the second, in the browser only. */
+  @Get('p/_assets/landing-journey.js')
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  landingJourneyAsset(@Res() res: Response) {
+    const script = landingJourneyScript();
+    if (!script.available) {
+      res.status(404).end();
+      return;
+    }
+    res.set({ 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', ETag: `"${script.version}"` });
+    res.send(script.body);
   }
 
   /** The small script that measures password strength locally on simulated login pages (opt-in per organisation). */

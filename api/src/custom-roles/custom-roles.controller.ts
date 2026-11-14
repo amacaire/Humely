@@ -7,9 +7,10 @@ import { TenantService, AuthenticatedUser } from '../tenant/tenant.service';
 import { DatabaseService } from '../db/database.service';
 import { CustomRolesService } from './custom-roles.service';
 import { CreateCustomRoleDto, UpdateCustomRoleDto } from './dto';
+import { FeatureGuard, RequireFeature } from '../commercial/feature.guard';
 
 @Controller('api/v1/custom-roles')
-@UseGuards(JwtAuthGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard)
 export class CustomRolesController {
   constructor(
     private readonly customRolesService: CustomRolesService,
@@ -27,6 +28,7 @@ export class CustomRolesController {
   }
 
   @Post()
+  @RequireFeature('roles.custom')
   @RequirePermissions('administration.permissions.manage')
   async create(@Req() req: Request & { user?: AuthenticatedUser }, @Body() body: CreateCustomRoleDto) {
     const organizationId = this.tenantService.requireTenantId(req.user);
@@ -35,6 +37,7 @@ export class CustomRolesController {
   }
 
   @Patch(':id')
+  @RequireFeature('roles.custom')
   @RequirePermissions('administration.permissions.manage')
   async update(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string, @Body() body: UpdateCustomRoleDto) {
     const organizationId = this.tenantService.requireTenantId(req.user);
@@ -43,6 +46,7 @@ export class CustomRolesController {
   }
 
   @Delete(':id')
+  @RequireFeature('roles.custom')
   @RequirePermissions('administration.permissions.manage')
   async delete(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);

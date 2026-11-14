@@ -384,7 +384,10 @@ describe('explainability', () => {
   it('builds the explanation modal payload from the live config', () => {
     const model = explainModel();
     expect(model.version).toBe('HRM_V1');
-    expect(model.dimensions.reduce((a, d) => a + d.weightPercent, 0)).toBeGreaterThanOrEqual(99);
+    expect(model.behaviors).toHaveLength(4);
+    expect(model.behaviors.reduce((a, d) => a + d.weightPercent, 0)).toBeGreaterThanOrEqual(99);
+    expect(model.maturity.bands.map((b) => b.band)).toEqual(['SOLID', 'PRACTICE', 'REINFORCE']);
+    expect(model.maturity.formula).toBe('maturité = 100 − indice de risque');
     expect(model.principles.map((p) => p.key)).toEqual(expect.arrayContaining(['recency', 'repetition', 'difficulty', 'confidence']));
   });
 });
@@ -472,18 +475,18 @@ describe('aggregation', () => {
   const rich = (idx: number, clicked: boolean) => employee(idx, [5, 35, 70, 110, 150, 190].map((ago) => exposure({ ago, clicked })));
 
   it('counts unmeasured people separately and never scores them as 0', () => {
-    const results = [rich(1, false), rich(2, true), employee(3, [])];
+    const results = [rich(1, false), rich(2, true), rich(3, false), rich(4, true), rich(5, false), employee(6, [])];
     const agg = aggregateRisk(results, 'ORGANIZATION');
-    expect(agg.totalEmployees).toBe(3);
-    expect(agg.measuredEmployees).toBe(2);
+    expect(agg.totalEmployees).toBe(6);
+    expect(agg.measuredEmployees).toBe(5);
     expect(agg.distribution.unmeasured).toBe(1);
-    expect(agg.coverage).toBeCloseTo(2 / 3);
+    expect(agg.coverage).toBeCloseTo(5 / 6);
   });
 
   it('is not a raw average: a confident reading outweighs a shaky one', () => {
     const solid = rich(1, false);
     const shaky = employee(2, [exposure({ ago: 3, clicked: true, submitted: true, landing: true })]);
-    const agg = aggregateRisk([solid, shaky], 'ORGANIZATION');
+    const agg = aggregateRisk([solid, shaky], 'ORGANIZATION', modelWithMinGroupSize(HRM_V1, 1));
     const plainMean = (solid.score! + shaky.score!) / 2;
     expect(shaky.confidence).toBeLessThan(solid.confidence);
     expect(Math.abs(agg.score! - solid.score!)).toBeLessThan(Math.abs(plainMean - solid.score!) + 10);
@@ -523,8 +526,19 @@ describe('aggregation', () => {
     expect(small.totalEmployees).toBe(2);
   });
 
-  it('does not suppress an organisation, but caps its confidence when few people are measured', () => {
-    const agg = aggregateRisk([rich(1, true), rich(2, false)], 'ORGANIZATION');
+  it('suppresses the organisation exactly like a group: one or two measured people never make an « organisation score »', () => {
+    for (const people of [[rich(1, true)], [rich(1, true), rich(2, false)], [rich(1, true), rich(2, false), rich(3, false), rich(4, true)]]) {
+      const agg = aggregateRisk(people, 'ORGANIZATION');
+      expect(agg.suppressed).toBe(true);
+      expect(agg.score).toBeNull();
+      expect(agg.riskLevel).toBeNull();
+      expect(agg.dimensions).toEqual({ phishing: null, credential: null, reporting: null, trainingEngagement: null, improvement: null });
+    }
+    expect(aggregateRisk([1, 2, 3, 4, 5].map((i) => rich(i, i % 2 === 0)), 'ORGANIZATION').suppressed).toBe(false);
+  });
+
+  it('caps the confidence of a small organisation when the threshold was lowered by its administrator', () => {
+    const agg = aggregateRisk([rich(1, true), rich(2, false), rich(3, false)], 'ORGANIZATION', modelWithMinGroupSize(HRM_V1, 3));
     expect(agg.suppressed).toBe(false);
     expect(agg.score).not.toBeNull();
     expect(agg.confidence).toBeLessThan(HRM_V1.confidence.lowBelow);
@@ -603,7 +617,8 @@ describe('executive summary', () => {
     const members = [1, 2, 3, 4, 5, 6].map((i) => employee(i, [5, 35, 70, 110, 150, 190].map((ago) => exposure({ ago, clicked: i % 2 === 0 }))));
     const agg = aggregateRisk(members, 'ORGANIZATION');
     const text = buildExecutiveSummary({ current: agg, change30: -8 });
-    expect(text).toContain(`${agg.score}/100`);
-    expect(text).toContain('baisse de 8 points');
+    expect(text).toContain(`${100 - agg.score!}/100`);
+    expect(text).toContain('progression de 8 points');
+    expect(text).toMatch(/maturité cyber humaine est « (Solide|À pratiquer|À renforcer) »/);
   });
 });

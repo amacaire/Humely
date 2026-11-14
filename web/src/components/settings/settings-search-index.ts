@@ -64,6 +64,9 @@ export const SETTINGS_SEARCH_INDEX: SettingEntry[] = [
 
   // --- Modules ---------------------------------------------------------------------------------------------------
   { label: 'Human Risk', description: 'Réglages du module de risque humain.', href: '/settings/organization/human-risk', page: 'Human Risk', group: 'Modules', permission: MANAGE },
+  { label: 'Période d’observation d’une campagne', description: 'Temps laissé aux destinataires pour réagir avant que les résultats deviennent définitifs.', href: '/settings/organization/human-risk', page: 'Human Risk', group: 'Modules', permission: MANAGE },
+  { label: 'Seuil de confidentialité des groupes', description: 'Nombre minimal de personnes mesurées pour afficher un chiffre collectif.', href: '/settings/organization/human-risk', page: 'Human Risk', group: 'Modules', permission: MANAGE },
+  { label: 'Durée de conservation des résultats individuels', description: 'Pseudonymisation des résultats de campagne après un délai.', href: '/settings/organization/human-risk', page: 'Human Risk', group: 'Modules', permission: MANAGE },
   { label: 'Détection des fuites de données', description: 'Alerte si l’adresse e-mail d’un collaborateur apparaît dans une fuite publique.', href: '/settings/exposure', page: 'Fuites de données', group: 'Modules', permission: MANAGE },
   { label: 'Mesurer la robustesse des mots de passe en simulation', description: 'Estimation locale, sans jamais transmettre la valeur saisie.', href: '/settings/password-health', page: 'Password Health', group: 'Modules', permission: MANAGE },
   { label: 'Identifier la personne concernée (Password Health)', description: 'Rattache le niveau de robustesse à la personne, pour l’accompagnement.', href: '/settings/password-health', page: 'Password Health', group: 'Modules', permission: MANAGE },

@@ -28,7 +28,7 @@ function RequestedPlanCell({ requestedPlan }: { requestedPlan: RequestedPlan }) 
 
 const MODULES: Array<{ value: Module; label: string; hint: string }> = [
   { value: 'SIMULATOR', label: 'Simulateur', hint: 'Campagnes de phishing, scénarios, programmes de simulation' },
-  { value: 'TRAINING', label: 'Académie', hint: 'Bibliothèque de cours, assignations, programmes de formation' },
+  { value: 'TRAINING', label: 'Académie', hint: 'Bibliothèque de formations, assignations, programmes de formation' },
   { value: 'RISK', label: 'Risque humain', hint: 'Tableau de bord du risque, exposition, recommandations' },
   { value: 'SENTINEL', label: 'Sentinel', hint: 'Posture de sécurité des identités : Microsoft 365, Active Directory' },
 ];

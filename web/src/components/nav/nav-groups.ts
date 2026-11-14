@@ -9,6 +9,8 @@ export type NavLeaf = {
   alsoActiveFor?: string[];
   /** Same, for URLs a prefix cannot describe (the middle segment is an id). Always more specific than any prefix. */
   alsoActivePatterns?: RegExp[];
+  /** A paid feature (catalogue key) this page belongs to: an organisation whose offer lacks it still sees the page in the menu, marked, with the explanation behind it. */
+  feature?: string;
 };
 
 /** The products Humely sells separately; a group belongs to one of them (see GROUP_MODULE). */
@@ -34,12 +36,13 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Simulateur',
     icon: FishingHook,
     leaves: [
-      { label: 'Campagnes', href: '/campaigns' },
-      { label: 'Automatisation', href: '/automatisation' },
+      { label: 'Campagnes', href: '/campaigns', permission: 'campaigns.view' },
+      { label: 'Automatisation', href: '/automatisation', permission: 'programs.view' },
       { label: 'Modèles de campagnes', href: '/campaigns/library', permission: 'templates.view' },
-      { label: 'Pages de simulation', href: '/page-templates' },
-      { label: 'Modèles d’e-mails', href: '/email-templates' },
-      { label: 'Signalements', href: '/phishing-reports' },
+      { label: 'Pages de simulation', href: '/page-templates', permission: 'templates.view' },
+      { label: 'Modèles d’e-mails', href: '/email-templates', permission: 'templates.view' },
+      { label: 'Ressources visuelles', href: '/studio/assets', permission: 'templates.view' },
+      { label: 'Signalements', href: '/phishing-reports', permission: 'reports.view' },
     ],
   },
   {
@@ -49,10 +52,10 @@ export const NAV_GROUPS: NavGroup[] = [
     leaves: [
       // Two catalogues, because they are two different things: what Humely provides (consumed) and what the organization authors.
       // /training/:id is the earlier content viewer, still reached from a Humely course's own page.
-      { label: 'Bibliothèque de cours', href: '/formations', permission: 'training.view', alsoActiveFor: ['/training'] },
+      { label: 'Formations Humely', href: '/formations', permission: 'training.view', alsoActiveFor: ['/training'] },
       // Creating a course and the studio only ever concern the organization's own courses. A course's detail page (/formations/:id) can be
       // either kind — it says which through a navigation hint (nav-hint.ts).
-      { label: 'Mes cours', href: '/formations/mes-cours', permission: 'training.view', alsoActiveFor: ['/formations/create'], alsoActivePatterns: [/^\/formations\/[^/]+\/edit\/?$/] },
+      { label: 'Mes formations', href: '/formations/mes-cours', permission: 'training.view', feature: 'course.studio', alsoActiveFor: ['/formations/create'], alsoActivePatterns: [/^\/formations\/[^/]+\/edit\/?$/] },
       { label: 'Rapport de formation', href: '/formations/reports', permission: 'training.view' },
       // Course programs (automatic assignment on a cadence), kept apart from the simulation programs under Simulateur.
       { label: 'Programmes de formation', href: '/programs', permission: 'programs.view' },
@@ -67,10 +70,10 @@ export const NAV_GROUPS: NavGroup[] = [
     icon: ShieldAlert,
     leaves: [
       { label: 'Vue d’ensemble', href: '/risk', permission: 'risk.view' },
-      { label: 'Actions prioritaires', href: '/risk/actions', permission: 'risk.view' },
-      { label: 'Personnes à suivre', href: '/risk/employees', permission: 'risk.individual.view' },
-      { label: 'Groupes', href: '/risk/groups', permission: 'risk.view' },
-      { label: 'Fuites de données', href: '/risk/exposure', permission: 'risk.view' },
+      { label: 'Actions prioritaires', href: '/risk/actions', permission: 'risk.view', feature: 'risk.detail' },
+      { label: 'Accompagnement', href: '/risk/employees', permission: 'risk.individual.view', feature: 'risk.detail' },
+      { label: 'Groupes', href: '/risk/groups', permission: 'risk.view', feature: 'risk.detail' },
+      { label: 'Fuites de données', href: '/risk/exposure', permission: 'risk.view', feature: 'risk.detail' },
     ],
   },
   {
@@ -93,7 +96,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Employés',
     icon: Users,
     leaves: [
-      { label: 'Employés', href: '/employees' },
+      { label: 'Employés', href: '/employees', permission: 'employees.view' },
       { label: 'Groupes', href: '/employees/groups', permission: 'groups.view' },
     ],
   },
@@ -102,8 +105,8 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Rapports',
     icon: BarChart3,
     leaves: [
-      { label: 'Résultats de simulation', href: '/reports' },
-      { label: 'Archives des rapports', href: '/reports/archive' },
+      { label: 'Résultats de simulation', href: '/reports', permission: 'reports.view' },
+      { label: 'Archives des rapports', href: '/reports/archive', permission: 'reports.view', feature: 'reports.archive' },
     ],
   },
   {
@@ -118,19 +121,22 @@ export const NAV_GROUPS: NavGroup[] = [
 
 type Can = (permission: string) => boolean;
 
-export type VisibleLeaf = NavLeaf & { locked: boolean };
+/** `locked`: staff switched the product off for the organisation (not openable). `planLocked`: the organisation's OFFER does not include it (still openable: the page explains what it is and which offer has it). */
+export type VisibleLeaf = NavLeaf & { locked: boolean; planLocked: boolean };
 export type VisibleGroup = { group: NavGroup; leaves: VisibleLeaf[] };
 
 const GROUP_MODULE: Partial<Record<NavGroup['id'], ProductModule>> = { simulator: 'SIMULATOR', academy: 'TRAINING', risk: 'RISK', sentinel: 'SENTINEL' };
 
 /** Groups with nothing the member may open disappear entirely. */
 /** A product the organization has not bought stays in the menu, marked locked, so its value stays visible. */
-export function visibleGroups(can: Can, locked: ReadonlySet<ProductModule> = new Set()): VisibleGroup[] {
+export function visibleGroups(can: Can, locked: ReadonlySet<ProductModule> = new Set(), planLocked: ReadonlySet<ProductModule> = new Set(), lockedFeatures: ReadonlySet<string> = new Set()): VisibleGroup[] {
   return NAV_GROUPS
     .map((group) => {
       const productModule = GROUP_MODULE[group.id];
       const isLocked = productModule !== undefined && locked.has(productModule);
-      return { group, leaves: group.leaves.filter((l) => !l.permission || can(l.permission)).map((l) => ({ ...l, locked: isLocked })) };
+      // A product switched off by staff takes precedence: nothing to explain, nothing to open.
+      const isPlanLocked = !isLocked && productModule !== undefined && planLocked.has(productModule);
+      return { group, leaves: group.leaves.filter((l) => !l.permission || can(l.permission)).map((l) => ({ ...l, locked: isLocked, planLocked: isPlanLocked || (!isLocked && l.feature !== undefined && lockedFeatures.has(l.feature)) })) };
     })
     .filter((g) => g.leaves.length > 0);
 }

@@ -7,7 +7,14 @@ import sanitizeHtml from 'sanitize-html';
 // legacy content here that would need the extra room.
 
 const ALLOWED_TAGS = ['p', 'br', 'b', 'strong', 'i', 'em', 'u', 'h2', 'h3', 'blockquote', 'ol', 'ul', 'li', 'a', 'img'];
-const ALLOWED_ATTRIBUTES = { a: ['href'], img: ['src', 'alt'] };
+/** A `<blockquote data-callout="…">` is a highlighted box (information / warning / good practice); without the attribute it stays a
+ * plain quote. Only these three values survive — anything else loses the attribute and falls back to a plain quote. */
+export const CALLOUT_KINDS = ['info', 'warning', 'tip'] as const;
+const ALLOWED_ATTRIBUTES: sanitizeHtml.IOptions['allowedAttributes'] = {
+  a: ['href'],
+  img: ['src', 'alt'],
+  blockquote: [{ name: 'data-callout', multiple: false, values: [...CALLOUT_KINDS] }],
+};
 
 const SANITIZE_OPTIONS: sanitizeHtml.IOptions = {
   allowedTags: ALLOWED_TAGS,

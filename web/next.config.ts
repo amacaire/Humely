@@ -52,6 +52,10 @@ const tokenPageCsp = [
   "frame-ancestors 'none'",
 ].join('; ');
 
+// The course player alone may also play videos: an uploaded file is streamed by the API, an external one is played by YouTube (privacy-enhanced
+// domain) or Vimeo in an isolated frame. The other personal-link pages (simulations, portal, league…) keep the narrower policy above.
+const coursePageCsp = [tokenPageCsp, `media-src 'self' blob: ${apiOrigin}${devApi}`, 'frame-src https://www.youtube-nocookie.com https://player.vimeo.com'].join('; ');
+
 const nextConfig: NextConfig = {
   // NEXT_OUTPUT=standalone only for the container images (web/Dockerfile): a self-contained server, traced from the monorepo
   // root (dependencies are hoisted there). Unset, `next dev` / `next build` behave exactly as before.
@@ -90,7 +94,7 @@ const nextConfig: NextConfig = {
       ...['/mon-espace/:path*', '/s/:path*', '/cours/:path*', '/league/:path*', '/recap/:path*'].map((source) => ({
         source,
         headers: [
-          { key: 'Content-Security-Policy', value: tokenPageCsp },
+          { key: 'Content-Security-Policy', value: source.startsWith('/cours') ? coursePageCsp : tokenPageCsp },
           { key: 'Referrer-Policy', value: 'no-referrer' },
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'X-Frame-Options', value: 'DENY' },

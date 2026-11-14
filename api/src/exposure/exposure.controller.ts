@@ -12,6 +12,7 @@ import { DatabaseService } from '../db/database.service';
 import { AuthenticatedUser, TenantService } from '../tenant/tenant.service';
 import { ExposureQueueService } from './exposure-queue.service';
 import { ExposureService } from './exposure.service';
+import { FeatureGuard, RequireFeature } from '../commercial/feature.guard';
 
 type Req_ = Request & { user?: AuthenticatedUser };
 
@@ -25,7 +26,8 @@ const toInt = (v?: string) => (v !== undefined && v !== '' && Number.isFinite(Nu
 
 /** Data-breach monitoring. The organisation always comes from the session; no endpoint accepts an e-mail address to look up. */
 @Controller('api/v1/exposure')
-@UseGuards(JwtAuthGuard, PermissionsGuard, ModuleGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard, ModuleGuard, FeatureGuard)
+@RequireFeature('risk.detail')
 @RequireModule('RISK')
 export class ExposureController {
   constructor(
@@ -50,8 +52,13 @@ export class ExposureController {
 
   @Get('employees')
   @RequirePermissions('risk.individual.view')
-  employees(@Req() req: Req_, @Query('level') level?: string, @Query('search') search?: string, @Query('page') page?: string, @Query('limit') limit?: string) {
-    return this.exposure.list(this.tenant.requireTenantId(req.user), { level, search, page: toInt(page), limit: toInt(limit) });
+  async employees(@Req() req: Req_, @Query('level') level?: string, @Query('search') search?: string, @Query('page') page?: string, @Query('limit') limit?: string) {
+    const organizationId = this.tenant.requireTenantId(req.user);
+    const result = await this.exposure.list(organizationId, { level, search, page: toInt(page), limit: toInt(limit) });
+    // Named people and the leaks tied to their address: a consultation of nominative data, recorded like the people list of Human Risk (who, when, how many — never a name or a search text).
+    const count = (result as { items?: unknown[] }).items?.length ?? 0;
+    await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'EXPOSURE_INDIVIDUAL_LIST_VIEWED', resourceType: 'exposure_list', metadata: { resultCount: count, filters: { level, search: Boolean(search) }, page: toInt(page) ?? 1 } });
+    return result;
   }
 
   /** Turning it on sends the employees' e-mail addresses to a third party: it needs the organisation-settings permission AND an explicit acknowledgement. */

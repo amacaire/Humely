@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Mail, Send } from 'lucide-react';
 import { useState } from 'react';
 import { useAuth } from '../../../../../lib/auth-context';
-import { PropertyField, inputCls } from '../../../../../components/template-builder/PropertiesPanel';
+import { PropertyField, inputCls } from '../../../../../components/ui/PropertyField';
 import { courseEmailSettingsApi, type CourseEmailSettings, type CourseEmailVariant } from '../../../../../lib/training-settings';
 import { useToast } from '../../../../../lib/toast-context';
 

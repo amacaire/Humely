@@ -1,14 +1,15 @@
 "use client";
 
 import { ChevronDown, ChevronUp, Copy, Eye, Pencil, Trash2 } from 'lucide-react';
-import { ITEM_TYPE_LABEL, flattenCourseItems, type CourseDocument, type CourseItem } from '../../lib/course-content';
+import { ITEM_TYPE_LABEL, flattenCourseItems, itemKindLabel, type CourseDocument, type CourseItem } from '../../lib/course-content';
+import { statusOf, type CourseAnalysis } from '../../lib/course-completion';
 import { AddContentMenu, type AddableKind } from './AddContentMenu';
 import { ITEM_TYPE_ICON } from './item-icons';
 
 export type Selection = { sectionId: string; itemId: string } | null;
 
 function itemLabel(item: CourseItem): string {
-  if (item.type === 'SLIDE') return item.title.trim() || 'Diapositive sans titre';
+  if (item.type === 'SLIDE') return item.title.trim() || 'Texte sans titre';
   if (item.type === 'QUESTION') return item.prompt.trim() || 'Question sans intitulé';
   return item.title.trim() || ITEM_TYPE_LABEL[item.type];
 }
@@ -21,8 +22,8 @@ function ItemIcon({ item }: { item: CourseItem }) {
   return <Icon size={12} aria-hidden />;
 }
 
-function ContentRow({ item, number, canMoveUp, canMoveDown, onSelect, onPreview, onDuplicate, onRemove, onMoveUp, onMoveDown }: {
-  item: CourseItem; number: number; canMoveUp: boolean; canMoveDown: boolean;
+function ContentRow({ item, number, status, canMoveUp, canMoveDown, onSelect, onPreview, onDuplicate, onRemove, onMoveUp, onMoveDown }: {
+  item: CourseItem; number: number; status: 'ok' | 'review' | 'todo'; canMoveUp: boolean; canMoveDown: boolean;
   onSelect: () => void; onPreview: () => void; onDuplicate: () => void; onRemove: () => void; onMoveUp: () => void; onMoveDown: () => void;
 }) {
   return (
@@ -35,7 +36,7 @@ function ContentRow({ item, number, canMoveUp, canMoveDown, onSelect, onPreview,
         <button type="button" onClick={onSelect} className="flex w-full items-start gap-3 px-5 py-5 text-left outline-none focus-visible:bg-violet-50/60 dark:focus-visible:bg-violet-500/10 sm:items-center">
           <span aria-hidden className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-violet-600 text-xs font-bold text-white sm:mt-0">{number}</span>
           <span className="min-w-0 flex-1">
-            <span className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wide text-violet-500 dark:text-violet-400"><ItemIcon item={item} />{ITEM_TYPE_LABEL[item.type]}</span>
+            <span className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wide text-violet-500 dark:text-violet-400"><ItemIcon item={item} />{itemKindLabel(item)}{status !== 'ok' && <span className={`ml-2 rounded-full px-2 py-0.5 text-[10px] font-semibold normal-case tracking-normal ring-1 ring-inset ${status === 'todo' ? 'bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-500/30' : 'bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30'}`}>{status === 'todo' ? 'À compléter' : 'À vérifier'}</span>}</span>
             <span className="mt-1 block truncate text-sm font-semibold text-slate-800 dark:text-slate-200">{itemLabel(item)}</span>
           </span>
         </button>
@@ -57,8 +58,11 @@ function ContentRow({ item, number, canMoveUp, canMoveDown, onSelect, onPreview,
  * single implicit section now (see `Studio.tsx`'s `addContent`), so nothing here needs to expose that structure.
  */
 export function ContentList({
-  doc, onSelect, onPreviewItem, onAddItem, onRemoveItem, onDuplicateItem, onMoveItem,
+  variant, analysis, doc, onSelect, onPreviewItem, onAddItem, onRemoveItem, onDuplicateItem, onMoveItem,
 }: {
+  variant: 'organization' | 'platform';
+  /** What each content still lacks, from the publish rules themselves (a pill on the card). */
+  analysis: CourseAnalysis;
   doc: CourseDocument;
   onSelect: (selection: Selection) => void;
   onPreviewItem: (sectionId: string, itemId: string) => void;
@@ -73,7 +77,7 @@ export function ContentList({
     return (
       <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 px-6 py-16 text-center">
         <p className="mb-3 text-sm text-slate-500 dark:text-slate-400">Cette formation ne contient encore aucun contenu.</p>
-        <AddContentMenu className="mx-auto max-w-[220px]" onPick={onAddItem} />
+        <AddContentMenu variant={variant} className="mx-auto max-w-[220px]" onPick={onAddItem} />
       </div>
     );
   }
@@ -86,6 +90,7 @@ export function ContentList({
             key={item.id}
             item={item}
             number={index + 1}
+            status={statusOf(analysis.byItem.get(item.id) ?? [])}
             canMoveUp={i > 0}
             canMoveDown={i < flat.length - 1}
             onSelect={() => onSelect({ sectionId, itemId: item.id })}
@@ -98,7 +103,7 @@ export function ContentList({
         ))}
       </div>
 
-      <AddContentMenu className="max-w-[220px]" onPick={onAddItem} />
+      <AddContentMenu variant={variant} className="max-w-[220px]" onPick={onAddItem} />
     </div>
   );
 }

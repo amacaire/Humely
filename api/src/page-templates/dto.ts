@@ -1,4 +1,4 @@
-import { IsBoolean, IsIn, IsObject, IsOptional, IsString, MinLength, ValidateIf } from 'class-validator';
+import { IsBoolean, IsIn, IsObject, IsOptional, IsString, IsUUID, MinLength, ValidateIf } from 'class-validator';
 import { TEMPLATE_LANGUAGES } from '../common/template-languages';
 
 export class CreatePageTemplateDto {
@@ -45,7 +45,12 @@ export class CreatePageTemplateDto {
   language?: string;
 }
 
-export class UpdatePageTemplateDto extends CreatePageTemplateDto {}
+export class UpdatePageTemplateDto extends CreatePageTemplateDto {
+  /** The `updatedAt` the editor last saw: when the template has changed since, the save is refused (409 TEMPLATE_CONFLICT) instead of overwriting. */
+  @IsOptional()
+  @IsString()
+  baseUpdatedAt?: string;
+}
 
 export class SetActiveDto {
   @IsBoolean()
@@ -55,4 +60,12 @@ export class SetActiveDto {
 export class TranslateTemplateDto {
   @IsIn(TEMPLATE_LANGUAGES)
   language!: string;
+}
+
+
+/** The page a visitor reaches after submitting this one (a second system page), or null to make this a single-page journey again. */
+export class SetNextPageDto {
+  @ValidateIf((o) => o.nextPageTemplateId !== null)
+  @IsUUID()
+  nextPageTemplateId!: string | null;
 }

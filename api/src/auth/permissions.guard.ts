@@ -1,4 +1,4 @@
-import { CanActivate, ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { CanActivate, ExecutionContext, ForbiddenException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { isSessionRevoked } from './session-revocation';
 import { Reflector } from '@nestjs/core';
 import { and, eq } from 'drizzle-orm';
@@ -7,7 +7,7 @@ import { DatabaseService } from '../db/database.service';
 import { customRoles, organizationMembers, organizations, users } from '../db/schema';
 import { effectivePermissions, ALL_PERMISSION_KEYS, type Role } from './permissions';
 import { decidePermissionAccess } from './permissions-guard-rules';
-import { PERMISSIONS_KEY } from './require-permissions.decorator';
+import { PERMISSIONS_KEY, PERMISSION_EXEMPT_KEY } from './require-permissions.decorator';
 import type { AuthenticatedUser } from '../tenant/tenant.service';
 
 /** Enforces @RequirePermissions() by re-reading the user's active status (from `users`) and role +
@@ -19,6 +19,8 @@ import type { AuthenticatedUser } from '../tenant/tenant.service';
  * request, not after their token expires or they log back in. */
 @Injectable()
 export class PermissionsGuard implements CanActivate {
+  private readonly logger = new Logger(PermissionsGuard.name);
+
   constructor(
     private readonly reflector: Reflector,
     private readonly database: DatabaseService,
@@ -31,6 +33,8 @@ export class PermissionsGuard implements CanActivate {
       context.getClass(),
     ]);
 
+    const exemption = this.reflector.getAllAndOverride<unknown>(PERMISSION_EXEMPT_KEY, [context.getHandler(), context.getClass()]);
+
     const request = context.switchToHttp().getRequest<{ user?: AuthenticatedUser; activeSession?: Awaited<ReturnType<typeof assertActiveSession>> }>();
     const authUser = request.user;
     if (!authUser) throw new UnauthorizedException();
@@ -42,8 +46,14 @@ export class PermissionsGuard implements CanActivate {
     // remaining 7-day lifetime (docs/audits/permissions-audit.md §C SEC-3).
     // JwtAuthGuard (always first) already read it for this very request: reused, not queried again (2 queries saved on every call).
     const session = request.activeSession ?? await assertActiveSession(this.database, authUser.sub, authUser.tenantId);
-    const decision = decidePermissionAccess(required, session);
+    const decision = decidePermissionAccess(required, session, Boolean(exemption));
     if (decision.allowed) return true;
+
+    // A route nobody declared a right for: refused, and said loudly — it is a bug to fix (route-authorization.spec.ts catches it before it ships).
+    if (decision.undeclared) {
+      this.logger.error(`Route without a declared permission refused: ${context.getClass().name}.${context.getHandler().name} — add @RequirePermissions(...), @AnyMember(...) or @AuthorizedInHandler(...)`);
+      throw new ForbiddenException('Vous n’avez pas les droits nécessaires.');
+    }
 
     // Only the sensitive `administration.*` family is logged here — a routine denial on an
     // ordinary business permission (e.g. campaigns.create) is expected RBAC friction, not a

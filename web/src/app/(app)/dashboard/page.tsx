@@ -24,6 +24,7 @@ import { PilotageTiles, type Coverage, type HumanRisk, type TrainingFigures } fr
 import { PERIODS, buildAttention, buildVerdict, measuringReason, pendingSummary, summarizeReactions, trendPhrase, type AttentionFacts, type BehaviorBreakdown, type PendingCampaign, type PeriodId } from '../../../components/dashboard/dashboard-utils';
 import type { HeroNotice } from '../../../components/dashboard/VigilanceHero';
 import { QuickStartDialog } from '../../../components/QuickStartDialog';
+import { ActivationCard } from '../../../components/commercial/ActivationCard';
 import { useProductTour } from '../../../components/tour/ProductTour';
 import { HelpLink } from '../../../components/help/HelpLink';
 
@@ -164,6 +165,8 @@ export default function DashboardPage() {
           {canCreate && !nothingStarted && <Link href="/campaigns?create=1" className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-slate-950 px-4 text-sm font-semibold text-white shadow-lg shadow-slate-900/10 hover:bg-slate-800 dark:bg-violet-600 dark:shadow-violet-950/40 dark:hover:bg-violet-500"><Plus size={16} aria-hidden />Nouvelle campagne</Link>}
         </div>
       </header>
+
+      <ActivationCard />
 
       {!hasData ? (
         <>

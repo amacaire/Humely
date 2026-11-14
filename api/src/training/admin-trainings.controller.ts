@@ -6,6 +6,8 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PlatformAdminGuard } from '../auth/platform-admin.guard';
 import { AuthenticatedUser } from '../tenant/tenant.service';
 import { MAX_COURSE_IMAGE_BYTES } from './course-image';
+import { MAX_FILE_BYTES } from './course-file';
+import { CourseFileService } from './course-file.service';
 import { AdminListTrainingsQueryDto, CreateTrainingDraftDto, UpdateTrainingContentDto, UpdateTrainingMetadataDto } from './dto';
 import { TrainingService } from './training.service';
 
@@ -24,6 +26,7 @@ type UploadedImage = { buffer: Buffer };
 export class AdminTrainingsController {
   constructor(
     private readonly trainings: TrainingService,
+    private readonly courseFiles: CourseFileService,
     private readonly audit: AuditService,
   ) {}
 
@@ -78,6 +81,19 @@ export class AdminTrainingsController {
   uploadImage(@Param('trainingId', ParseUUIDPipe) trainingId: string, @UploadedFile() file?: UploadedImage) {
     if (!file?.buffer) throw new BadRequestException('Aucun fichier reçu.');
     return this.trainings.saveContentImage(null, trainingId, file.buffer);
+  }
+
+  /** Same as the organisations' upload, for Humely's own catalogue (stored apart, under `platform`). */
+  @Post(':trainingId/files')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_FILE_BYTES } }))
+  uploadFile(@Param('trainingId', ParseUUIDPipe) trainingId: string, @Query('kind') kind: string, @UploadedFile() file?: { buffer: Buffer; originalname?: string }) {
+    if (!file?.buffer) throw new BadRequestException('Aucun fichier reçu.');
+    return this.courseFiles.upload(null, trainingId, kind, file.buffer, file.originalname);
+  }
+
+  @Get(':trainingId/files/:assetId/access')
+  fileAccess(@Param('trainingId', ParseUUIDPipe) trainingId: string, @Param('assetId', ParseUUIDPipe) assetId: string) {
+    return this.courseFiles.grant(null, trainingId, assetId);
   }
 
   @Get(':trainingId/versions')

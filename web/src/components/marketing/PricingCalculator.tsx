@@ -3,8 +3,9 @@
 import Link from 'next/link';
 import { useId, useState } from 'react';
 import { Check, HelpCircle, Minus, Plus, RotateCcw } from 'lucide-react';
-import { ANNUAL_MONTHS_OFFERED, BILLED_MONTHS_ANNUAL, MAX_EMPLOYEES, PRICING_PLANS, SLIDER_MAX, clampEmployees, estimatePrice, type BillingPeriod } from '../../lib/pricing';
+import { ANNUAL_MONTHS_OFFERED, BILLED_MONTHS_ANNUAL, ENTERPRISE_PLAN, MAX_EMPLOYEES, PRICING_PLANS, SLIDER_MAX, clampEmployees, estimatePrice, type BillingPeriod } from '../../lib/pricing';
 import { trackMarketingEvent } from '../../lib/marketing-analytics';
+import { IncludeMark } from './IncludeMark';
 
 const DEFAULT_EMPLOYEES = 25;
 const DEFAULT_BILLING: BillingPeriod = 'monthly';
@@ -40,7 +41,7 @@ export function PricingCalculator({ onAskAdvisor }: { onAskAdvisor: () => void }
       <div aria-hidden className="marketing-blob pointer-events-none absolute -left-24 -top-10 h-80 w-80 rounded-full bg-indigo-200/40 blur-3xl" />
       <div aria-hidden className="marketing-blob pointer-events-none absolute -right-20 top-20 h-80 w-80 rounded-full bg-amber-200/50 blur-3xl" />
 
-      <div className="relative mx-auto max-w-6xl px-6 pb-24 pt-16 sm:pt-24">
+      <div className="relative mx-auto max-w-[76rem] px-6 pb-24 pt-16 sm:pt-24">
         <p className="text-center text-xs font-bold uppercase tracking-[0.18em] text-violet-600">Calculateur</p>
         <h1 id="calculateur-titre" className="mt-3 text-center text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Combien coûterait Humely pour votre équipe ?</h1>
         <p className="mx-auto mt-4 max-w-2xl text-center text-sm text-slate-600">Indiquez votre effectif : les deux offres se mettent à jour instantanément, pour que vous puissiez les comparer à votre propre taille d’organisation.</p>
@@ -54,7 +55,7 @@ export function PricingCalculator({ onAskAdvisor }: { onAskAdvisor: () => void }
             disabled={isDefault}
             title="Réinitialiser la configuration"
             aria-label="Réinitialiser la configuration"
-            className="absolute right-5 top-5 flex h-8 w-8 items-center justify-center rounded-full text-slate-400 outline-none transition-colors hover:bg-white hover:text-violet-700 focus-visible:ring-2 focus-visible:ring-violet-400 disabled:pointer-events-none disabled:opacity-0"
+            className="absolute right-5 top-5 flex h-8 w-8 items-center justify-center rounded-full text-slate-600 outline-none transition-colors hover:bg-white hover:text-violet-700 focus-visible:ring-2 focus-visible:ring-violet-400 disabled:pointer-events-none disabled:opacity-0"
           >
             <RotateCcw size={14} aria-hidden />
           </button>
@@ -113,7 +114,7 @@ export function PricingCalculator({ onAskAdvisor }: { onAskAdvisor: () => void }
             <button type="button" aria-pressed={billing === 'monthly'} onClick={() => setBilling('monthly')} className={`flex-1 rounded-full px-4 py-2 text-sm font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-violet-400 ${billing === 'monthly' ? 'bg-violet-600 text-white' : 'text-slate-500 hover:text-slate-800'}`}>Mensuelle</button>
             <button type="button" aria-pressed={billing === 'annual'} onClick={() => setBilling('annual')} className={`flex-1 rounded-full px-4 py-2 text-sm font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-violet-400 ${billing === 'annual' ? 'bg-violet-600 text-white' : 'text-slate-500 hover:text-slate-800'}`}>Annuelle</button>
           </div>
-          {billing === 'monthly' && <p className="mt-2 text-center text-xs text-slate-400">Passez en annuel : {ANNUAL_MONTHS_OFFERED} mois offerts.</p>}
+          {billing === 'monthly' && <p className="mt-2 text-center text-xs text-slate-600">Passez en annuel : {ANNUAL_MONTHS_OFFERED} mois offerts.</p>}
         </div>
 
         {/* Result cards, one per plan, updated live from the shared configuration above. */}
@@ -133,11 +134,16 @@ export function PricingCalculator({ onAskAdvisor }: { onAskAdvisor: () => void }
                 </p>
 
                 {/* Calculation breakdown — how this number was reached, never left ambiguous. */}
-                <p className="mt-2 text-xs leading-5 text-slate-500">
-                  {estimate.minimumApplied
+                <div className="mt-2 text-xs leading-5 text-slate-500">
+                  {estimate.lines.length > 1 ? (
+                    <>
+                      <ul>{estimate.lines.map((l) => <li key={l.from}>{l.from} à {l.to} : {l.count} × {eur2.format(l.perEmployee)} = {eur2.format(l.subtotal)}</li>)}</ul>
+                      {estimate.minimumApplied && <p>Minimum mensuel de {eur0.format(plan.minimum)} HT appliqué.</p>}
+                    </>
+                  ) : estimate.minimumApplied
                     ? <>Minimum mensuel de {eur0.format(plan.minimum)} HT appliqué ({employees} collaborateur{employees > 1 ? 's' : ''} × {eur2.format(plan.perEmployee)} = {eur2.format(estimate.rawMonthly)}).</>
                     : <>{employees} collaborateur{employees > 1 ? 's' : ''} × {eur2.format(plan.perEmployee)} HT.</>}
-                </p>
+                </div>
                 <p className="mt-1 text-xs text-slate-500">
                   {billing === 'monthly'
                     ? `Facturé ${eur0.format(estimate.chargePerCycle)} HT chaque mois.`
@@ -164,7 +170,7 @@ export function PricingCalculator({ onAskAdvisor }: { onAskAdvisor: () => void }
 
                 <ul className="mt-6 space-y-3 text-sm text-slate-700">
                   {plan.includes.map((item) => (
-                    <li key={item} className="flex gap-3"><Check size={16} aria-hidden className="mt-0.5 shrink-0 text-violet-600" />{item}</li>
+                    <li key={item} className="flex gap-3"><IncludeMark item={item} />{item}</li>
                   ))}
                 </ul>
 
@@ -175,13 +181,26 @@ export function PricingCalculator({ onAskAdvisor }: { onAskAdvisor: () => void }
           })}
         </div>
 
+        {employees >= MAX_EMPLOYEES && <p role="status" className="mt-4 text-center text-sm font-medium text-violet-700">Au-delà de {MAX_EMPLOYEES.toLocaleString('fr-FR')} collaborateurs, la tarification se fait sur devis.</p>}
+
+        <article aria-labelledby="entreprise-titre" className="mt-6 flex flex-col gap-6 rounded-3xl border border-slate-200 bg-white p-8 md:flex-row md:items-center md:justify-between">
+          <div className="max-w-2xl">
+            <h2 id="entreprise-titre" className="text-2xl font-bold text-slate-900">{ENTERPRISE_PLAN.name} <span className="text-base font-medium text-slate-500">· sur devis</span></h2>
+            <p className="mt-2 text-sm text-slate-600">{ENTERPRISE_PLAN.tagline}</p>
+            <ul className="mt-4 grid gap-x-8 gap-y-2 text-sm text-slate-700 sm:grid-cols-2">
+              {ENTERPRISE_PLAN.includes.map((item) => <li key={item} className="flex gap-3"><IncludeMark item={item} />{item}</li>)}
+            </ul>
+          </div>
+          <Link href="/contact?sujet=devis"  className="inline-flex shrink-0 items-center justify-center rounded-full border border-slate-300 bg-white px-7 py-3.5 font-semibold text-slate-800 hover:border-indigo-300 hover:text-indigo-700">Demander un devis</Link>
+        </article>
+
         {/* Discreet, opt-in entry point to the advisor questionnaire — never shown expanded by
             default, see PricingTools.tsx. */}
-        <button type="button" onClick={onAskAdvisor} className="mx-auto mt-6 flex w-fit items-center gap-1.5 text-xs font-semibold text-violet-600 outline-none hover:text-violet-700 hover:underline focus-visible:ring-2 focus-visible:ring-violet-400">
+        <button type="button" onClick={onAskAdvisor} className="mx-auto mt-6 flex min-h-11 w-fit items-center gap-1.5 text-xs font-semibold text-violet-600 outline-none hover:text-violet-700 hover:underline focus-visible:ring-2 focus-visible:ring-violet-400">
           <HelpCircle size={13} aria-hidden />Besoin d’aide pour choisir ? Répondez à 3 questions
         </button>
 
-        <p className="mt-6 text-center text-xs text-slate-500">Estimation indicative, hors taxes, à confirmer avant signature. Humely n’a pas encore de facturation en ligne : ce calculateur configure votre pilote, il ne déclenche aucun paiement.</p>
+        <p className="mt-6 text-center text-xs text-slate-500">Prix en euros, hors taxes. Le montant affiché est calculé par la même règle que celle appliquée au paiement ; la TVA applicable est ajoutée sur la page de paiement. L’essai de 14 jours ne déclenche aucun paiement.</p>
 
         <div className="mt-8 rounded-2xl border border-dashed border-violet-300 bg-violet-50/60 p-6 text-center">
           <p className="text-sm font-semibold text-slate-900">Cabinets et consultants cyber : un compte, tous vos clients</p>

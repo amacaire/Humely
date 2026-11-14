@@ -385,7 +385,8 @@ export class RiskCalculationService {
 
   private async syncRecommendations(organizationId: string, bucket: DateBucket, built: ReturnType<RiskCalculationService['buildAggregateRows']>, _members: Map<string, Set<string>>) {
     const config = CURRENT_MODEL;
-    const orgRecs = generateRecommendations(contextFromAggregate('ORGANIZATION', built.org, bucket.current, built.orgTrend), config);
+    // An organisation measured on too few people is suppressed like a group: no collective recommendation is drawn from a figure that is not shown (« aucune simulation reçue » would even be false).
+    const orgRecs = built.org.suppressed ? [] : generateRecommendations(contextFromAggregate('ORGANIZATION', built.org, bucket.current, built.orgTrend), config);
     await this.recommendations.sync(organizationId, null, orgRecs, config.version);
     for (const group of built.groupResults) {
       const recs = group.agg.suppressed ? [] : generateRecommendations(contextFromAggregate('GROUP', group.agg, group.members, group.trend), config);

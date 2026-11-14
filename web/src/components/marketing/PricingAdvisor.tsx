@@ -43,7 +43,7 @@ export function PricingAdvisor() {
             <p className="mt-5 text-3xl font-bold tracking-tight text-slate-900">Humely {planById(recommendation).name}</p>
             <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-slate-600">{planById(recommendation).tagline}</p>
             <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
-              <Link href={`/signup?plan=${recommendation}`} className="inline-flex items-center justify-center gap-2 rounded-full bg-violet-600 px-7 py-3 font-semibold text-white shadow-lg shadow-violet-600/25 hover:bg-violet-500">Démarrer avec {planById(recommendation).name}<ArrowRight size={16} aria-hidden /></Link>
+              <Link href={`/signup?plan=${recommendation}`} className="inline-flex items-center justify-center gap-2 rounded-full bg-violet-600 px-7 py-3 font-semibold text-white shadow-lg shadow-violet-600/25 hover:bg-violet-500">Essayer {planById(recommendation).name} 14 jours<ArrowRight size={16} aria-hidden /></Link>
               <a href="#calculateur" className="inline-flex items-center justify-center rounded-full border border-slate-300 bg-white px-7 py-3 font-semibold text-slate-800 hover:border-violet-300 hover:text-violet-700">Voir le prix exact</a>
             </div>
             <button type="button" onClick={reset} className="mt-6 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 outline-none hover:text-violet-700 focus-visible:ring-2 focus-visible:ring-violet-400">

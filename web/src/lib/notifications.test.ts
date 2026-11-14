@@ -63,6 +63,6 @@ describe('row wording', () => {
     expect(stateLabel({ readAt: '2026-11-04T10:00:00Z', severity: 'INFO', archivedAt: null })).toBe('');
   });
   it('labels every type the server can send', () => {
-    expect(Object.keys(TYPE_LABEL)).toHaveLength(10);
+    expect(Object.keys(TYPE_LABEL)).toHaveLength(13); // 10 + the three commercial notices (BILLING_ATTENTION, TRIAL_ENDING, SEAT_LIMIT_REACHED)
   });
 });

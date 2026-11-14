@@ -68,7 +68,8 @@ export function renderCourseInviteEmail(data: CourseInviteData): { subject: stri
   const portalUrl = data.portalUrl ? assertSafeUrl(data.portalUrl) : null;
   const org = oneLine(data.orgName) || 'Votre organisation';
   const title = oneLine(data.courseTitle) || 'Formation';
-  const first = oneLine(data.firstName);
+  // "—" is what an import leaves for a first name the file did not give: greet without it rather than say "Bonjour —,".
+  const first = oneLine(data.firstName).replace(/^—$/, '');
   const description = data.description ? truncate(oneLine(data.description), 220) : '';
   const category = data.category ? oneLine(data.category) : '';
   const meta = metaParts(data);

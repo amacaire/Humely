@@ -37,8 +37,8 @@ export const STATUS_LABEL: Record<TrainingStatus, string> = { DRAFT: 'Brouillon'
 
 /** All the wording of the training screens in one place (ready to move to an i18n catalogue: the project has none yet). */
 export const TEXT = {
-  library: { title: 'Bibliothèque de cours', subtitle: 'Des cours prêts à l’emploi, créés et tenus à jour par Humely : parcourez-les pour développer les bons réflexes de cybersécurité.', create: 'Créer un cours' },
-  mine: { title: 'Mes cours', subtitle: 'Les cours créés par votre organisation : brouillons, cours publiés (prêts à être assignés) et cours archivés.' },
+  library: { title: 'Bibliothèque de formations', subtitle: 'Des formations prêtes à l’emploi, créées et tenues à jour par Humely : parcourez-les pour développer les bons réflexes de cybersécurité.', create: 'Créer une formation' },
+  mine: { title: 'Mes formations', subtitle: 'Les formations créées par votre organisation : brouillons, formations publiées (prêtes à être assignées) et formations archivées.' },
   reports: { title: 'Rapports de formation', empty: 'Les rapports de formation apparaîtront ici.' },
 } as const;
 
@@ -65,7 +65,7 @@ export function relativeDate(iso: string, now: Date = new Date()): string {
 }
 
 /** A person-facing message for a failed call. Never the backend's own text (it may be technical, or in another language). */
-export function friendlyError(cause: unknown, action: 'load' | 'create' | 'update' | 'archive' = 'load'): string {
+export function friendlyError(cause: unknown, action: 'load' | 'create' | 'update' | 'archive' | 'delete' = 'load'): string {
   if (cause instanceof HttpError) {
     if (cause.status === 401) return 'Votre session a expiré. Reconnectez-vous pour continuer.';
     if (cause.status === 403) return 'Vous n’avez pas les droits nécessaires pour cette action.';
@@ -75,7 +75,7 @@ export function friendlyError(cause: unknown, action: 'load' | 'create' | 'updat
     if (cause.status === 429) return 'Trop de tentatives. Patientez un instant avant de réessayer.';
     if (cause.status >= 500) return 'Un problème est survenu de notre côté. Réessayez dans un instant.';
   }
-  const failed = { load: 'Impossible de charger les formations', create: 'Impossible de créer la formation', update: 'Impossible d’enregistrer les modifications', archive: 'Impossible d’archiver la formation' }[action];
+  const failed = { load: 'Impossible de charger les formations', create: 'Impossible de créer la formation', update: 'Impossible d’enregistrer les modifications', archive: 'Impossible d’archiver la formation', delete: 'Impossible de supprimer le brouillon' }[action];
   return `${failed}. Vérifiez votre connexion et réessayez.`;
 }
 

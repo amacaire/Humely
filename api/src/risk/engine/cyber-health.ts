@@ -1,3 +1,4 @@
+import { bandOf, maturityOf } from './behaviors';
 import { CURRENT_MODEL, type RiskModelConfig } from './config';
 import { generateRecommendations, contextFromEmployee } from './recommendations';
 import type { EmployeeRiskResult } from './types';
@@ -49,7 +50,9 @@ const KEEP_GOING = 'Gardez le réflexe : en cas de doute, ne cliquez pas et sign
 export function buildCyberHealth(result: EmployeeRiskResult | null, config: RiskModelConfig = CURRENT_MODEL, courses?: { completed: number; pending: number }): CyberHealth {
   if (!result || result.score === null || result.riskLevel === null) return { stage: 'NOT_ENOUGH_DATA', ...pick('NOT_ENOUGH_DATA'), trajectory: null, strengths: [], nextSteps: [{ code: 'KEEP_GOING', text: KEEP_GOING }], pendingTrainings: result?.features.pendingTrainings ?? 0 };
 
-  const stage: HealthStage = result.confidence < config.confidence.lowBelow ? 'EARLY' : result.riskLevel === 'VERY_LOW' || result.riskLevel === 'LOW' ? 'SOLID' : result.riskLevel === 'MODERATE' ? 'PROGRESSING' : 'CONSOLIDATE';
+  // The stage reads the SAME maturity bands as the organisation's dashboard (behaviors.ts): Solide → réflexes solides, À pratiquer → en progression, À renforcer → à consolider.
+  const band = bandOf(maturityOf(result.score));
+  const stage: HealthStage = result.confidence < config.confidence.lowBelow ? 'EARLY' : band === 'SOLID' ? 'SOLID' : band === 'PRACTICE' ? 'PROGRESSING' : 'CONSOLIDATE';
 
   const strengths: string[] = [];
   for (const s of result.positiveSignals) {

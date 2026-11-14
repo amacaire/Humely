@@ -1,65 +1,67 @@
 "use client";
 
-import { HelpCircle, Info } from 'lucide-react';
-import { LEVEL_META, type Overview } from '../../lib/risk';
-import { ConfidenceMeter } from './ConfidenceMeter';
-import { RiskLevelBadge } from './RiskLevelBadge';
-import { TrendIndicator } from './TrendIndicator';
+import { Info } from 'lucide-react';
+import { BAND_META, EVOLUTION_META, MATURITY_THRESHOLDS, type Overview } from '../../lib/risk';
 
-/** Answers, in five seconds: where are we, is it moving, how sure are we. The number is never shown alone. */
-/** `periodLabel`: the comparison window chosen on the page ("90 jours") — the change is always said with it. */
-export function RiskHero({ overview, onExplain, periodLabel }: { overview: Overview; onExplain: () => void; periodLabel?: string }) {
-  const hero = overview.hero;
-  if (!hero) return null;
-  const level = hero.riskLevel;
-  const accent = level ? LEVEL_META[level].hex : '#94a3b8';
-  const comparison = hero.changeVsPeriod ?? hero.change30d;
-  const comparisonLabel = hero.changeVsPeriod !== null ? (periodLabel ? `en ${periodLabel}` : 'sur la période') : 'en 30 jours';
+const RELIABILITY_STYLE = { HIGH: 'bg-emerald-500', MEDIUM: 'bg-amber-400', LOW: 'bg-orange-400', NONE: 'bg-slate-300' } as const;
+const RELIABILITY_FILL = { HIGH: 'w-full', MEDIUM: 'w-2/3', LOW: 'w-1/3', NONE: 'w-0' } as const;
+
+/**
+ * The headline, in five seconds: how mature is the organisation (higher is better), is it moving, how far can the measure be trusted. One number, one band, ONE
+ * evolution — the risk index the model computes underneath is not shown here (it stays in the individual detail and the exports).
+ * `periodLabel`: the comparison window chosen on the page ("90 jours").
+ */
+export function RiskHero({ overview, periodLabel }: { overview: Overview; periodLabel: string }) {
+  const maturity = overview.maturity;
+  if (!maturity) return null;
+  const band = BAND_META[maturity.band];
+  const BandIcon = band.icon;
+  const evolution = EVOLUTION_META[maturity.evolution];
+  const reliability = maturity.reliability;
 
   return (
-    <section className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-[0_2px_10px_rgba(15,23,42,0.025)]" aria-label="Risque humain">
-      <div className="flex flex-wrap items-start justify-between gap-6">
-        <div>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-slate-500 dark:text-slate-400">
-            {overview.scope === 'GROUP' ? 'Risque humain du groupe' : 'Risque humain observé'}
-            <button type="button" onClick={onExplain} className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-semibold text-violet-700 outline-none hover:bg-violet-50 focus-visible:ring-2 focus-visible:ring-violet-400 dark:text-violet-300 dark:hover:bg-violet-500/10"><HelpCircle size={12} aria-hidden />Comment est calculé ce score ?</button>
+    <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_2px_10px_rgba(15,23,42,0.025)] dark:border-slate-800 dark:bg-slate-900" aria-label="Maturité cyber humaine">
+      <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-5">
+        <div className="min-w-0">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{overview.scope === 'GROUP' ? 'Maturité cyber humaine du groupe' : 'Maturité cyber humaine'}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <p className="flex items-end gap-1.5">
+              <span className="text-6xl font-bold leading-none tracking-tight text-slate-950 dark:text-slate-100">{maturity.value}</span>
+              <span className="pb-1.5 text-lg font-medium text-slate-400 dark:text-slate-500">/ 100</span>
+            </p>
+            <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-bold ring-1 ring-inset ${band.chip}`}><BandIcon size={15} aria-hidden />{band.label}</span>
           </div>
-          <div className="mt-3 flex items-end gap-3">
-            <span className="text-6xl font-bold leading-none tracking-tight text-slate-950 dark:text-slate-100" style={{ color: hero.score === null ? '#94a3b8' : undefined }}>{hero.score ?? '—'}</span>
-            {hero.score !== null && <span className="pb-1.5 text-lg font-medium text-slate-400 dark:text-slate-500">/ 100</span>}
-          </div>
-          <div className="mt-3 flex flex-wrap items-center gap-3">
-            <RiskLevelBadge level={level} dataState={hero.dataState} />
-            {hero.score !== null && comparison !== null && Math.abs(comparison) >= 1 && (
-              <span className={`text-sm font-semibold ${comparison < 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
-                {comparison < 0 ? '↓' : '↑'} {Math.abs(comparison)} point{Math.abs(comparison) > 1 ? 's' : ''} {comparisonLabel}
-              </span>
-            )}
-            {hero.trend === 'INSUFFICIENT_DATA'
-              ? <span className="text-xs text-slate-500 dark:text-slate-400">Tendance sur 30 jours : pas encore mesurable</span>
-              : <span className="inline-flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">Tendance sur 30 jours :<TrendIndicator trend={hero.trend} change={hero.change30d} /></span>}
-          </div>
+          <p className={`mt-3 text-sm font-semibold ${evolution.tone === 'good' ? 'text-emerald-700 dark:text-emerald-300' : evolution.tone === 'bad' ? 'text-orange-700 dark:text-orange-300' : 'text-slate-500 dark:text-slate-400'}`}>
+            <span aria-hidden>{evolution.symbol}</span> {maturity.evolutionLabel}
+            {maturity.change !== null && <span className="font-medium"> · {maturity.change > 0 ? '+' : ''}{maturity.change} point{Math.abs(maturity.change) > 1 ? 's' : ''} en {periodLabel}</span>}
+          </p>
         </div>
 
-        <div className="w-full space-y-3 rounded-xl bg-slate-50/70 p-4 sm:w-auto sm:min-w-[240px] dark:bg-slate-800/60">
-          <div>
-            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Confiance dans ce score</div>
-            <div className="mt-1"><ConfidenceMeter confidence={hero.confidence} /></div>
+        <div className="w-full space-y-2 rounded-xl bg-slate-50/70 p-4 sm:w-64 dark:bg-slate-800/60">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-medium text-slate-500 dark:text-slate-400">Fiabilité de la mesure</span>
+            <span className="font-semibold text-slate-700 dark:text-slate-200">{reliability.label.replace('Fiabilité ', '')}</span>
           </div>
-          <div className="flex justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
-            <span>Employés mesurés</span>
-            <span className="font-semibold tabular-nums text-slate-700 dark:text-slate-300">{hero.measured} / {hero.users}</span>
-          </div>
-          {hero.dataState === 'LOW_CONFIDENCE' && <p className="max-w-[260px] text-[11px] leading-4 text-amber-700 dark:text-amber-300">Première estimation, à interpréter avec prudence : elle se fiabilise avec de nouvelles simulations.</p>}
+          <div className="h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700" aria-hidden><div className={`h-full rounded-full ${RELIABILITY_STYLE[reliability.level]} ${RELIABILITY_FILL[reliability.level]}`} /></div>
+          {overview.coverage.measured !== null && (
+            <p className="flex justify-between pt-1 text-xs text-slate-500 dark:text-slate-400"><span>Personnes mesurées</span><span className="font-semibold tabular-nums text-slate-700 dark:text-slate-200">{overview.coverage.measured} / {overview.coverage.total}</span></p>
+          )}
         </div>
       </div>
 
-      <div className="mt-5 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800" aria-hidden>
-        <div className="h-full rounded-full" style={{ width: `${hero.score ?? 0}%`, background: accent }} />
+      {/* The gauge shows where the two thresholds are: a band is never a mystery. */}
+      <div className="relative mt-6 h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800" role="img" aria-label={`Maturité ${maturity.value} sur 100, niveau ${band.label}`}>
+        <div className="h-full rounded-full" style={{ width: `${maturity.value}%`, background: band.hex }} />
+        {[MATURITY_THRESHOLDS.practice, MATURITY_THRESHOLDS.solid].map((t) => <span key={t} aria-hidden className="absolute top-0 h-full w-px bg-white/90 dark:bg-slate-900" style={{ left: `${t}%` }} />)}
+      </div>
+      <div className="relative mt-1 h-4 text-[10px] text-slate-400 dark:text-slate-500" aria-hidden>
+        <span className="absolute left-0">À renforcer</span>
+        <span className="absolute -translate-x-1/2" style={{ left: `${MATURITY_THRESHOLDS.practice}%` }}>{MATURITY_THRESHOLDS.practice}</span>
+        <span className="absolute -translate-x-1/2" style={{ left: `${MATURITY_THRESHOLDS.solid}%` }}>{MATURITY_THRESHOLDS.solid}</span>
+        <span className="absolute right-0">Solide</span>
       </div>
 
-      <p className="mt-4 flex items-start gap-2 text-sm leading-6 text-slate-600 dark:text-slate-400"><Info size={15} aria-hidden className="mt-1 shrink-0 text-violet-400" />{overview.executiveSummary}</p>
-      {hero.score === 0 && <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Un score de 0 signifie qu’aucun comportement à risque n’a été observé — pas l’absence de risque.</p>}
+      <p className="mt-3 flex items-start gap-2 text-sm leading-6 text-slate-600 dark:text-slate-400"><Info size={15} aria-hidden className="mt-1 shrink-0 text-violet-400" />{overview.executiveSummary}</p>
     </section>
   );
 }

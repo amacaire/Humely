@@ -1,4 +1,4 @@
-import { IsArray, IsBoolean, IsDateString, IsEmail, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, Min, MinLength, ValidateBy } from 'class-validator';
+import { IsArray, IsBoolean, IsDateString, IsEmail, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateBy } from 'class-validator';
 import { isTimeZone } from '../common/geo';
 
 const IANA_TIME_ZONE = ValidateBy({ name: 'isTimeZone', validator: { validate: (v) => isTimeZone(v), defaultMessage: () => 'Fuseau horaire inconnu (ex. Europe/Paris).' } });
@@ -17,10 +17,12 @@ const DEADLINE_DAYS = [7, 14, 30] as const;
 export class CreateAwarenessProgramDto {
   @IsString()
   @MinLength(1)
+  @MaxLength(255)
   name!: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(2000)
   description?: string;
 
   /** SIMULATION (default): each cycle launches a phishing campaign. TRAINING: each cycle assigns courses only. */
@@ -135,16 +137,28 @@ export class CreateAwarenessProgramDto {
   @IsArray()
   @IsEmail({}, { each: true })
   reportRecipients?: string[];
+
+  /** TRAINING programs: someone who joins the audience later gets a course without waiting for the next cycle (AUTOMATIC mode only). */
+  @IsOptional()
+  @IsBoolean()
+  welcomeNewHires?: boolean;
+
+  /** TRAINING programs: a cycle goes to the people whose Human Risk level is high, plus those not measured yet. */
+  @IsOptional()
+  @IsBoolean()
+  riskFocus?: boolean;
 }
 
 export class UpdateAwarenessProgramDto {
   @IsOptional()
   @IsString()
   @MinLength(1)
+  @MaxLength(255)
   name?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(2000)
   description?: string;
 
   @IsOptional()
@@ -237,6 +251,16 @@ export class UpdateAwarenessProgramDto {
   @IsArray()
   @IsEmail({}, { each: true })
   reportRecipients?: string[];
+
+  /** TRAINING programs: someone who joins the audience later gets a course without waiting for the next cycle (AUTOMATIC mode only). */
+  @IsOptional()
+  @IsBoolean()
+  welcomeNewHires?: boolean;
+
+  /** TRAINING programs: a cycle goes to the people whose Human Risk level is high, plus those not measured yet. */
+  @IsOptional()
+  @IsBoolean()
+  riskFocus?: boolean;
 }
 
 /** Separate from UpdateAwarenessProgramDto and gated by its own `programs.automate` permission at

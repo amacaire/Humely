@@ -1,5 +1,5 @@
 import { BrandingService } from '../organizations/branding.service';
-import { DIMENSION_LABELS } from '../risk/engine/explain';
+import { BEHAVIORS } from '../risk/engine/behaviors';
 import { mkdir, writeFile } from 'fs/promises';
 import { randomUUID } from 'crypto';
 import { join } from 'path';
@@ -355,8 +355,8 @@ export class EmployeePortalService {
       contacts: await this.contactsOf(organizationId),
       linkExpiresAt,
       nextBestAction,
-      skills: skills.enabled ? skills.skills.map((s) => ({ key: s.key, label: DIMENSION_LABELS[s.key], band: s.band })) : null,
-      focusSkill: focusSkill ? { key: focusSkill.key, label: DIMENSION_LABELS[focusSkill.key], band: focusSkill.band } : null,
+      skills: skills.enabled ? skills.skills.map((s) => ({ key: s.key, label: BEHAVIORS[s.key].label, band: s.band })) : null,
+      focusSkill: focusSkill ? { key: focusSkill.key, label: BEHAVIORS[focusSkill.key].label, band: focusSkill.band } : null,
       trainings: { toDo, done, overdue },
       progression: gam ? { totalXp: gam.totalXp, level: gam.level, nextLevel: gam.nextLevel, levelPercent: gam.levelPercent, streak: gam.streak } : null,
       // nextSteps isn't repeated since "Mes formations" and nextBestAction already cover it.

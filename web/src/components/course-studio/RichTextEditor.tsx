@@ -1,10 +1,12 @@
 "use client";
 
-import { Bold, Heading2, HelpCircle, Image as ImageIcon, Italic, Link2, List, ListOrdered, Loader2, Quote, Underline, Upload } from 'lucide-react';
+import { AlertTriangle, Bold, Heading2, HelpCircle, Info, ThumbsUp, Image as ImageIcon, Italic, Link2, List, ListOrdered, Loader2, Quote, Underline, Upload } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { apiUpload, getApiOrigin, HttpError } from '../../lib/api';
 import { useToast } from '../../lib/toast-context';
 import { isHttpsImageUrl } from '../../lib/course-content';
+import type { CalloutKind } from '../../lib/sanitize-rich-text';
+import { CALLOUT_LABELS, CALLOUT_STYLES } from './callout-styles';
 import type { TrainingScopeConfig } from '../../lib/training-scope';
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -35,7 +37,7 @@ function ToolbarButton({ icon: Icon, label, onClick }: { icon: typeof Bold; labe
  * Built on `document.execCommand`: deprecated by spec but still the pragmatic, dependency-free way to get this exact toolbar
  * without introducing a rich-text library — see docs/training/course-studio.md for the trade-off.
  */
-export function RichTextEditor({ value, onChange, scope, trainingId, placeholder = 'Le contenu de cette diapositive…' }: { value: string; onChange: (html: string) => void; scope: TrainingScopeConfig; trainingId: string; placeholder?: string }) {
+export function RichTextEditor({ value, onChange, scope, trainingId, placeholder = 'Le contenu de ce texte…' }: { value: string; onChange: (html: string) => void; scope: TrainingScopeConfig; trainingId: string; placeholder?: string }) {
   const toast = useToast();
   const editorRef = useRef<HTMLDivElement>(null);
   const helpRef = useRef<HTMLDivElement>(null);
@@ -75,6 +77,59 @@ export function RichTextEditor({ value, onChange, scope, trainingId, placeholder
   function exec(command: string, arg?: string) {
     editorRef.current?.focus();
     document.execCommand(command, false, arg);
+    emit();
+  }
+
+  /** Turns the block under the cursor into a highlighted box, switches its kind, or — when it already has that kind — takes the box
+   * off again (the text stays). Works on the `<blockquote>` the browser makes, tagged with `data-callout`. */
+  function toggleCallout(kind: CalloutKind) {
+    const root = editorRef.current;
+    if (!root) return;
+    root.focus();
+    const quoteAt = () => {
+      const node = window.getSelection()?.anchorNode;
+      const el = node && node.nodeType === Node.TEXT_NODE ? node.parentElement : (node as Element | null);
+      const found = el?.closest('blockquote');
+      return found && root.contains(found) ? found : null;
+    };
+    let quote = quoteAt();
+    if (quote?.getAttribute('data-callout') === kind) {
+      while (quote.firstChild) quote.parentNode?.insertBefore(quote.firstChild, quote);
+      quote.remove();
+    } else {
+      if (!quote) { document.execCommand('formatBlock', false, '<blockquote>'); quote = quoteAt(); }
+      quote?.setAttribute('data-callout', kind);
+    }
+    emit();
+  }
+
+  /** Enter on an empty line at the end of a highlighted box leaves the box (as in any editor with callouts), instead of the browser
+   * cloning the box — which would leave an empty, titled one behind. */
+  function onKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    if (e.key !== 'Enter' || e.shiftKey) return;
+    const root = editorRef.current;
+    const selection = window.getSelection();
+    if (!root || !selection || !selection.isCollapsed || !selection.anchorNode) return;
+    const node = selection.anchorNode;
+    const el = node.nodeType === Node.TEXT_NODE ? node.parentElement : (node as Element);
+    const quote = el?.closest('blockquote[data-callout]');
+    if (!quote || !root.contains(quote)) return;
+    // The line the caret is on: the closest block inside the box, or the box itself when the text sits directly in it.
+    const line = el?.closest('p, li, h2, h3, div');
+    const lineEl = line && quote.contains(line) && line !== quote ? line : quote;
+    if (lineEl.textContent?.trim()) return;
+    e.preventDefault();
+    if (lineEl !== quote) lineEl.remove();
+    const after = document.createElement('p');
+    after.appendChild(document.createElement('br'));
+    quote.after(after);
+    // An empty box (nothing but that empty line) is no use: drop it rather than keep a titled, empty frame.
+    if (!quote.textContent?.trim() && !quote.querySelector('img')) quote.remove();
+    const range = document.createRange();
+    range.setStart(after, 0);
+    range.collapse(true);
+    selection.removeAllRanges();
+    selection.addRange(range);
     emit();
   }
 
@@ -126,6 +181,9 @@ export function RichTextEditor({ value, onChange, scope, trainingId, placeholder
         <span className="mx-1 h-5 w-px bg-slate-200 dark:bg-slate-700" aria-hidden />
         <ToolbarButton icon={Heading2} label="Titre" onClick={() => exec('formatBlock', '<h2>')} />
         <ToolbarButton icon={Quote} label="Citation" onClick={() => exec('formatBlock', '<blockquote>')} />
+        <ToolbarButton icon={Info} label={CALLOUT_LABELS.info} onClick={() => toggleCallout('info')} />
+        <ToolbarButton icon={AlertTriangle} label={CALLOUT_LABELS.warning} onClick={() => toggleCallout('warning')} />
+        <ToolbarButton icon={ThumbsUp} label={CALLOUT_LABELS.tip} onClick={() => toggleCallout('tip')} />
         <span className="mx-1 h-5 w-px bg-slate-200 dark:bg-slate-700" aria-hidden />
         <ToolbarButton icon={ListOrdered} label="Liste numérotée" onClick={() => exec('insertOrderedList')} />
         <ToolbarButton icon={List} label="Liste à puces" onClick={() => exec('insertUnorderedList')} />
@@ -169,11 +227,12 @@ export function RichTextEditor({ value, onChange, scope, trainingId, placeholder
           contentEditable
           suppressContentEditableWarning
           onInput={emit}
+          onKeyDown={onKeyDown}
           onBlur={emit}
           role="textbox"
           aria-multiline="true"
-          aria-label="Contenu de la diapositive"
-          className="min-h-[420px] max-w-none px-5 py-5 text-base leading-7 text-slate-800 dark:text-slate-200 outline-none sm:px-6 sm:py-6 [&_a]:text-violet-600 dark:[&_a]:text-violet-400 [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-slate-200 dark:[&_blockquote]:border-slate-700 [&_blockquote]:pl-3 [&_blockquote]:text-slate-500 dark:[&_blockquote]:text-slate-400 [&_h2]:text-xl [&_h2]:font-bold [&_h2]:text-slate-950 dark:[&_h2]:text-slate-100 [&_img]:my-2 [&_img]:max-w-full [&_img]:rounded-lg [&_li]:ml-4 [&_ol]:list-decimal [&_p]:my-1.5 [&_ul]:list-disc"
+          aria-label="Contenu du texte"
+          className={`min-h-[420px] max-w-none px-5 py-5 text-base leading-7 text-slate-800 dark:text-slate-200 outline-none sm:px-6 sm:py-6 [&_a]:text-violet-600 dark:[&_a]:text-violet-400 [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-slate-200 dark:[&_blockquote]:border-slate-700 [&_blockquote]:pl-3 [&_blockquote]:text-slate-500 dark:[&_blockquote]:text-slate-400 [&_h2]:text-xl [&_h2]:font-bold [&_h2]:text-slate-950 dark:[&_h2]:text-slate-100 [&_img]:my-2 [&_img]:max-w-full [&_img]:rounded-lg [&_li]:ml-4 [&_ol]:list-decimal [&_p]:my-1.5 [&_ul]:list-disc ${CALLOUT_STYLES}`}
         />
       </div>
     </div>

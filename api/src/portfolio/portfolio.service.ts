@@ -1,6 +1,7 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { and, asc, desc, eq, gt, inArray, isNull, isNotNull, ne, notLike, sql } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service';
+import { hiddenBy, minGroupSizes } from './risk-privacy-floor';
 import { auditLogs, campaigns, customRoles, employees, microsoftConnections, organizationInvitations, organizationMembers, organizationPrivateMeta, organizations, realPhishingReports, riskAggregateSnapshots, users } from '../db/schema';
 import { AuditService } from '../audit/audit.service';
 import { loadEffectivePermissions } from '../auth/permissions.guard';
@@ -172,7 +173,7 @@ export class PortfolioService {
     const [meta] = await db.select({ note: organizationPrivateMeta.note, tags: organizationPrivateMeta.tags, commercialStatus: organizationPrivateMeta.commercialStatus, favorite: organizationPrivateMeta.favorite }).from(organizationPrivateMeta).where(and(eq(organizationPrivateMeta.userId, userId), eq(organizationPrivateMeta.organizationId, organizationId)));
 
     const [risk] = can('risk.view')
-      ? await db.select({ score: riskAggregateSnapshots.score, riskLevel: riskAggregateSnapshots.riskLevel, trend: riskAggregateSnapshots.trend, dataState: riskAggregateSnapshots.dataState, suppressed: riskAggregateSnapshots.suppressed, calculatedOn: riskAggregateSnapshots.calculatedOn })
+      ? await db.select({ score: riskAggregateSnapshots.score, riskLevel: riskAggregateSnapshots.riskLevel, trend: riskAggregateSnapshots.trend, dataState: riskAggregateSnapshots.dataState, suppressed: riskAggregateSnapshots.suppressed, measuredCount: riskAggregateSnapshots.measuredCount, calculatedOn: riskAggregateSnapshots.calculatedOn })
         .from(riskAggregateSnapshots).where(and(eq(riskAggregateSnapshots.organizationId, organizationId), isNull(riskAggregateSnapshots.groupId))).orderBy(desc(riskAggregateSnapshots.calculatedOn)).limit(1)
       : [];
 
@@ -211,7 +212,7 @@ export class PortfolioService {
       deletionScheduledAt: isManager ? item?.deletionScheduledAt ?? null : null,
       attention: isManager ? item?.attention ?? [] : [],
       employeeCount: can('employees.view') ? item?.employeeCount ?? (await this.countEmployees(organizationId)) : null,
-      risk: risk ? (risk.suppressed ? { suppressed: true } : { suppressed: false, score: risk.score, level: risk.riskLevel, trend: risk.trend, dataState: risk.dataState, calculatedOn: risk.calculatedOn }) : null,
+      risk: risk ? (hiddenBy(risk, (await minGroupSizes(this.database, [organizationId])).get(organizationId)) ? { suppressed: true } : { suppressed: false, score: risk.score, level: risk.riskLevel, trend: risk.trend, dataState: risk.dataState, calculatedOn: risk.calculatedOn }) : null,
       recentCampaigns,
       team,
       pendingInvitations,

@@ -54,13 +54,12 @@ export function greetingLine(counts: { total: number; done: number; overdue: num
   return counts.done === counts.total ? 'Toutes vos formations sont terminées.' : `${counts.done} formation${counts.done > 1 ? 's' : ''} terminée${counts.done > 1 ? 's' : ''} sur ${counts.total}.`;
 }
 
-/** Words an employee uses. Two dimensions of the risk model (following courses, progressing after one) are habits, not skills: not listed here. */
+/** The four behaviours (same keys as the API, api/src/risk/engine/behaviors.ts), in the words an employee uses. */
 const SKILL_LABELS: Record<string, string> = {
-  phishing: 'Repérer le phishing',
-  credential: 'Protéger ses identifiants',
-  reporting: 'Signaler les messages suspects',
-  attachment: 'Se méfier des pièces jointes',
-  socialEngineering: 'Déjouer les arnaques (QR, SMS, appels)',
+  recognize: 'Reconnaître les messages piégés',
+  credentials: 'Protéger ses identifiants',
+  report: 'Signaler les messages suspects',
+  learn: 'Se former et progresser',
 };
 
 export const BAND_LABEL: Record<SkillBand, string> = { SOLID: 'Solide', PRACTICE: 'À pratiquer', REINFORCE: 'À renforcer', NOT_MEASURED: 'Pas encore mesurée' };

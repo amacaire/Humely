@@ -41,7 +41,19 @@ export type ReportOverview = {
   campaigns: Array<{ campaignId: string; name: string; status: string; kpis: { targeted: number; openRate: number; clickRate: number; submissionRate: number; reportRate: number; awarenessScore: number } }>;
   insights: string[];
   recommendations: string[];
+  /** The counts behind the rates, and the sends of campaigns with a page to type on — the only ones where a submission can exist
+   * (api/src/reports/reports.service.ts). Absent in reports archived before them. */
+  counts?: { sent: number; submitted: number } | null;
+  submissionMeasurable?: number | null;
 };
+
+/** Credentials typed, as a share of the sends that could produce them. Null when every send could (or the report predates the base):
+ * the plain submission rate is then the right figure. Without this, a campaign with no page to type on lowers the rate for nobody's behaviour. */
+export function submissionOnMeasurableSends(overview: Pick<ReportOverview, 'counts' | 'submissionMeasurable'>): { rate: number; base: number } | null {
+  const base = overview.submissionMeasurable;
+  if (!overview.counts || base === null || base === undefined || base <= 0 || base >= overview.counts.sent) return null;
+  return { rate: overview.counts.submitted / base, base };
+}
 
 export const STATUS_LABELS: Record<string, string> = { DRAFT: 'Brouillon', SCHEDULED: 'Planifiée', QUEUED: 'En file', RUNNING: 'En cours', PAUSED: 'En pause', COMPLETED: 'Terminée', CANCELLED: 'Annulée', FAILED: 'Échec' };
 
@@ -50,7 +62,7 @@ export const BEHAVIOR_LABELS: Record<string, { label: string; color: string }> =
   OPENED_ONLY: { label: 'Ouvert seulement', color: '#38bdf8' },
   CLICKED_OR_VISITED: { label: 'Cliqué', color: '#f59e0b' },
   SUBMITTED: { label: 'Informations soumises', color: '#f43f5e' },
-  REPORTED: { label: 'Signalé', color: '#10b981' },
+  REPORTED: { label: 'Signalé avant tout clic', color: '#10b981' },
 };
 
 export const percent = (v: number) => `${(v * 100).toFixed(1).replace('.', ',')} %`;

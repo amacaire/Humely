@@ -257,7 +257,12 @@ export function paletteEntries(query: string, quick: QuickResponse | undefined, 
 /** Which entry an arrow key lands on: wraps around, never out of range, safe on an empty list. */
 export const moveActive = (index: number, delta: 1 | -1, length: number): number => (length === 0 ? 0 : (index + delta + length) % length);
 
-/** Whether a key event is the palette shortcut (Ctrl+K, or ⌘K on a Mac) — and not someone typing "k" in a field with a modifier meaning something else. */
-export function isPaletteShortcut(e: { key: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean }): boolean {
-  return e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
+/**
+ * Whether a key event is the palette shortcut (Ctrl+K, or ⌘K on a Mac) — and not someone typing "k" in a field with a modifier meaning something else.
+ *
+ * `key` is optional on purpose: the DOM types promise a string, but Chrome dispatches a bare `keydown` with NO `key` when a suggestion is picked from
+ * a field's autocomplete / autofill list (e.g. an e-mail address in "Destinataires du rapport"). That event is not a keystroke, so it is simply not the shortcut.
+ */
+export function isPaletteShortcut(e: { key?: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean }): boolean {
+  return typeof e.key === 'string' && e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
 }

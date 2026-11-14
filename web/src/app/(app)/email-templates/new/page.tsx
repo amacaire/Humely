@@ -1,13 +1,14 @@
 "use client";
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { ArrowLeft, Code2, ExternalLink, Eye, LayoutGrid, ShieldAlert } from 'lucide-react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { ArrowLeft, Code2, Eye, LayoutGrid, ShieldAlert } from 'lucide-react';
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { apiFetch } from '../../../../lib/api';
 import { useToast } from '../../../../lib/toast-context';
-import { GenerateTemplateDialog } from '../../../../components/assistant/GenerateTemplateDialog';
+import { Suspense } from 'react';
+import { NewTemplateStart } from '../../../../components/studio/NewTemplateStart';
 import { TemplatePreview } from '../../../../components/TemplatePreview';
 import { TemplateVariablesPanel, type TemplateVariable } from '../../../../components/TemplateVariablesPanel';
 import { emptyDocument, type TemplateBlockDocument } from '../../../../lib/template-blocks';
@@ -31,7 +32,7 @@ const VARIABLES: TemplateVariable[] = [
   { token: 'link', label: 'Lien de clic de la campagne — à utiliser sur un bouton ou un lien', sample: 'https://app.humely.fr/t/…' },
 ];
 
-export default function NewEmailTemplate() {
+function CodeTemplateForm() {
   const router = useRouter();
   const toast = useToast();
   const [name, setName] = useState('');
@@ -40,10 +41,11 @@ export default function NewEmailTemplate() {
   const [subjectTouched, setSubjectTouched] = useState(false);
   const [category, setCategory] = useState('Général');
   const [language, setLanguage] = useState('fr');
-  const [editorMode, setEditorMode] = useState<'HTML' | 'VISUAL'>('VISUAL');
+  const [editorMode, setEditorMode] = useState<'HTML' | 'VISUAL'>('HTML');
   const [contentType, setContentType] = useState<'PLAINTEXT' | 'HTML'>('HTML');
   const [body, setBody] = useState('');
-  const [blocks, setBlocks] = useState<TemplateBlockDocument>(emptyDocument());
+  // The visual editor has its own start screen; this form only writes HTML, so the (empty) document below is never sent.
+  const blocks: TemplateBlockDocument = emptyDocument();
   const [isActive, setIsActive] = useState(true);
   const [preview, setPreview] = useState<{ html: string; subject?: string } | null>(null);
   const [error, setError] = useState('');
@@ -77,24 +79,6 @@ export default function NewEmailTemplate() {
       clearDraft('email-template-new');
       toast.success(`Modèle « ${created.name} » créé.`);
       router.push('/email-templates');
-    },
-    onError: (cause) => setError(cause instanceof Error ? cause.message : 'Création impossible'),
-  });
-
-  // Creates the draft right away (an empty or AI-generated set of blocks is fine — the template has
-  // to exist with a real id before its own full-screen editor page can load it), then opens that
-  // editor in a new tab exactly like the one on the edit page, and moves this tab onto the now-real
-  // edit page so navigating back/forward lands on a real resource instead of a stale "new" form.
-  const createAndOpenEditor = useMutation({
-    mutationFn: () =>
-      apiFetch<{ id: string; name: string }>('/email-templates', {
-        method: 'POST',
-        body: JSON.stringify({ name, subject, category, language, contentType: 'HTML', editorMode: 'VISUAL', blocks, isActive }),
-      }),
-    onSuccess: (created) => {
-      clearDraft('email-template-new');
-      window.open(`/email-templates/${created.id}/editor`, '_blank');
-      router.replace(`/email-templates/${created.id}`);
     },
     onError: (cause) => setError(cause instanceof Error ? cause.message : 'Création impossible'),
   });
@@ -145,22 +129,13 @@ export default function NewEmailTemplate() {
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex gap-2">
-            <button onClick={() => setEditorMode('VISUAL')} className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${editorMode === 'VISUAL' ? 'bg-violet-600 text-white' : 'border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'}`}><LayoutGrid size={13} />Éditeur visuel</button>
+            <button onClick={() => router.push('/email-templates/new')} className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${editorMode === 'VISUAL' ? 'bg-violet-600 text-white' : 'border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'}`}><LayoutGrid size={13} />Éditeur visuel</button>
             <button onClick={() => setEditorMode('HTML')} className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${editorMode === 'HTML' ? 'bg-slate-900 text-white' : 'border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'}`}><Code2 size={13} />Code</button>
             {editorMode === 'HTML' && (
               <button onClick={() => setContentType(contentType === 'HTML' ? 'PLAINTEXT' : 'HTML')} className="rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400">
                 {contentType === 'HTML' ? 'Passer en texte brut' : 'Passer en HTML'}
               </button>
             )}
-            <GenerateTemplateDialog
-              kind="EMAIL"
-              onGenerated={(result) => {
-                setBlocks(result.blocks);
-                setEditorMode('VISUAL');
-                if (!name.trim()) setName(result.name);
-                if (!subject.trim()) setSubject(result.subject);
-              }}
-            />
           </div>
           <div className="flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-800 p-1">
             <button onClick={() => setIsActive(false)} className={`rounded-md px-3 py-1 text-xs font-semibold ${!isActive ? 'bg-slate-900 text-white' : 'text-slate-500 dark:text-slate-400'}`}>Brouillon</button>
@@ -168,25 +143,6 @@ export default function NewEmailTemplate() {
           </div>
         </div>
 
-        {editorMode === 'VISUAL' ? (
-          <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-10 text-center">
-            <LayoutGrid size={28} className="text-violet-500" aria-hidden />
-            <div>
-              <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">L’éditeur visuel s’ouvre en plein écran, dans un nouvel onglet</p>
-              <p className="mx-auto mt-1 max-w-md text-xs text-slate-500 dark:text-slate-400">Le modèle est d’abord créé comme brouillon, puis l’éditeur s’ouvre avec tout l’espace nécessaire pour le construire.</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => { setNameTouched(true); setSubjectTouched(true); if (name.trim() && subject.trim()) createAndOpenEditor.mutate(); }}
-              disabled={!name.trim() || !subject.trim() || createAndOpenEditor.isPending}
-              className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-40"
-            >
-              <ExternalLink size={15} aria-hidden />{createAndOpenEditor.isPending ? 'Création…' : 'Ouvrir l’éditeur visuel'}
-            </button>
-            {(!name.trim() || !subject.trim()) && <p className="text-[11px] text-rose-500">Entrez d’abord le nom du modèle et le sujet de l’e-mail ci-dessus.</p>}
-            {blocks.blocks.length > 0 && <p className="text-[11px] text-slate-400 dark:text-slate-500">{blocks.blocks.length} bloc{blocks.blocks.length === 1 ? '' : 's'} déjà préparé{blocks.blocks.length === 1 ? '' : 's'} (via « Générer avec l’IA »).</p>}
-          </div>
-        ) : (
           <div className="flex flex-col gap-3 lg:flex-row lg:items-stretch">
             <textarea
               ref={bodyRef}
@@ -198,7 +154,6 @@ export default function NewEmailTemplate() {
             />
             <TemplateVariablesPanel variables={VARIABLES} onInsert={insertVariable} />
           </div>
-        )}
 
         <div className="flex items-start gap-2 rounded-lg border border-amber-100 bg-amber-50 p-3 text-xs text-amber-700">
           <ShieldAlert size={15} className="mt-0.5 shrink-0" />
@@ -222,4 +177,14 @@ export default function NewEmailTemplate() {
       )}
     </div>
   );
+}
+
+/** Default: the visual start screen (pick a layout, land in the Studio). `?mode=code` keeps the hand-written HTML form, as an advanced path. */
+function Switch() {
+  const code = useSearchParams().get('mode') === 'code';
+  return code ? <CodeTemplateForm /> : <NewTemplateStart kind="email" />;
+}
+
+export default function NewEmailTemplate() {
+  return <Suspense fallback={null}><Switch /></Suspense>;
 }

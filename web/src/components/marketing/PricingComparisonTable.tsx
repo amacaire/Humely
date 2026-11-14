@@ -37,14 +37,14 @@ export function PricingComparisonTable() {
             <details key={category.id} open={i === 0} className="group">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 text-sm font-semibold text-slate-900 outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-400">
                 {category.label}
-                <ChevronDown size={16} aria-hidden className="shrink-0 text-slate-400 transition-transform group-open:rotate-180" />
+                <ChevronDown size={16} aria-hidden className="shrink-0 text-slate-600 transition-transform group-open:rotate-180" />
               </summary>
               <div className="divide-y divide-slate-50 border-t border-slate-100 bg-slate-50/30">
                 {category.rows.map((row) => (
                   <div key={row.label} className="grid grid-cols-[1fr_88px_88px] items-center gap-3 px-5 py-3 text-sm sm:grid-cols-[1fr_120px_120px]">
                     <span className="min-w-0">
                       <span className="block text-slate-700">{row.label}</span>
-                      {row.hint && <span className="mt-0.5 block text-xs leading-4 text-slate-400">{row.hint}</span>}
+                      {row.hint && <span className="mt-0.5 block text-xs leading-4 text-slate-600">{row.hint}</span>}
                     </span>
                     <span className="text-center"><Cell value={row.essentiel} /></span>
                     <span className="rounded-md bg-violet-50/50 py-1.5 text-center"><Cell value={row.pro} /></span>

@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import type OpenAI from 'openai';
 import { AuditService } from '../audit/audit.service';
 import { AI_MODEL, createOpenRouterClient } from './ai-client';
+import { redactForModel } from './model-payload-guard';
 import { CampaignReportTool } from './tools/campaign-report.tool';
 import { CreateCourseDraftTool } from './tools/create-course-draft.tool';
 import { CreateTemplateDraftTool } from './tools/create-template-draft.tool';
@@ -131,7 +132,8 @@ export class AiAssistantService {
           this.logger.warn(`Tool ${call.name} failed: ${cause instanceof Error ? cause.message : cause}`);
         }
         yield { type: 'tool_result', tool: call.name, data };
-        messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(data) });
+        // The user's screen gets the full result; the external model only gets it with every personal field removed.
+        messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(redactForModel(data)) });
       }
     }
 

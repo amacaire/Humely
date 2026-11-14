@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../../lib/api';
 import type { LearningPath, LibraryCard, LibraryPreview, Locale, QuizFeedbackData, TeachableMoment } from '../../lib/learning-types';
 import { PostPhishingExperience, type ExperienceServices } from '../learning/PostPhishingExperience';
+import { DifficultyBadge } from './DifficultyBadge';
 import { DIFFICULTY, SEVERITY_LABEL, SIGNAL_LABEL, templateHref } from './library-meta';
 
 type Tab = 'email' | 'landing' | 'after';
@@ -65,7 +66,6 @@ export function LibraryPreviewModal({ card, onClose, canUse }: { card: LibraryCa
     complete: async () => ({ completed: false }),
   }), [after.data]);
 
-  const difficulty = DIFFICULTY[card.difficulty];
   const TABS: Array<[Tab, string]> = [['email', 'E-mail'], ['landing', 'Page de destination'], ['after', 'Après le clic']];
 
   return (
@@ -74,7 +74,7 @@ export function LibraryPreviewModal({ card, onClose, canUse }: { card: LibraryCa
       <div ref={panel} className="relative flex w-full max-w-6xl flex-col overflow-hidden bg-white dark:bg-slate-900 shadow-2xl sm:rounded-2xl">
         <header className="flex items-start justify-between gap-4 border-b border-slate-100 dark:border-slate-800 px-5 py-4 sm:px-6">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2"><h2 className="text-base font-bold text-slate-900 dark:text-slate-100">{card.name}</h2><span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${difficulty.chip}`}>{difficulty.label}</span></div>
+            <div className="flex flex-wrap items-center gap-2"><h2 className="text-base font-bold text-slate-900 dark:text-slate-100">{card.name}</h2><DifficultyBadge level={card.difficulty} /></div>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{card.description}</p>
           </div>
           <div className="flex shrink-0 items-center gap-2">

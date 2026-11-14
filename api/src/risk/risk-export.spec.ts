@@ -1,63 +1,90 @@
-import { buildRiskExportCsv, type RiskExportOverview } from './risk-export';
+import { buildRiskExportCsv, unavailableReason, type RiskExportOverview } from './risk-export';
+import { buildBehaviorCards, buildCoverageBlock, buildEffectsBlock, buildMaturityBlock } from './risk-presentation';
+
+const dims = { phishing: 40, credential: null, reporting: 60, trainingEngagement: 30, improvement: null };
+const rates = { clickRate90: 0.2, reportRate90: 0.4, credentialRate90: null, trainingCompletionRate: 0.7 };
+const measuredBy = { recognize: 8, credentials: 0, report: 8, learn: 6 };
 
 const BASE: RiskExportOverview = {
   scope: 'ORGANIZATION',
   period: '90d',
+  minGroupSize: 5,
   model: { name: 'Modèle HRM v1' },
   calculatedAt: '2026-10-01T00:00:00Z',
-  executiveSummary: 'Le risque humain observé est modéré (48/100).',
-  hero: { score: 48, riskLevel: 'MODERATE', riskLevelLabel: 'Modéré', confidence: 60, users: 10, measured: 8 },
-  kpis: {
-    humanRisk: { value: 48, delta: -3 },
-    reportingRate: { value: 40, delta: 5 },
-    trainingEffectiveness: { averageReduction: 12, measured: 6 },
-    coverage: { value: 80, delta: 0 },
-  },
-  dimensions: [
-    { key: 'phishing', label: 'Résilience au phishing', value: 40 },
-    { key: 'credential', label: 'Résilience aux identifiants', value: null, configDependent: true },
-    { key: 'reporting', label: 'Comportement de signalement', value: 60 },
-  ],
-  distribution: { counts: { VERY_LOW: 1, LOW: 3, MODERATE: 2, HIGH: 1, VERY_HIGH: 1, unmeasured: 2 }, percent: { VERY_LOW: 12.5, LOW: 37.5, MODERATE: 25, HIGH: 12.5, VERY_HIGH: 12.5 } },
+  executiveSummary: 'La maturité cyber humaine est « À pratiquer » (52/100).',
+  maturity: buildMaturityBlock({ riskIndex: 48, previousRiskIndex: 55, confidence: 60, previousConfidence: 50, dataState: 'MEASURED' }),
+  behaviors: buildBehaviorCards({ dimensions: dims, previousDimensions: null, previousReliable: false, currentReliable: true, rates, total: 10, measuredBy, minGroupSize: 5 }),
+  coverage: buildCoverageBlock({ total: 10, measured: 8, measuredBy, minGroupSize: 5, confidence: 60, daysSinceLastExposure: 10 }),
   series: [
-    { date: '2026-09-01T00:00:00Z', score: 55, confidence: 50 },
-    { date: '2026-10-01T00:00:00Z', score: 48, confidence: 60 },
+    { date: '2026-09-01T00:00:00Z', maturity: 45, confidence: 50 },
+    { date: '2026-10-01T00:00:00Z', maturity: 52, confidence: 60 },
   ],
-  topRiskDrivers: [{ label: 'Interactions avec des liens de phishing simulés', impact: 6.4 }],
-  positiveSignals: [{ label: 'Signalements de simulations', impact: -3.2 }],
+  actions: [{ title: 'Encourager le signalement', reason: '6 personnes sur 10 signalent rarement.', expectedOutcome: 'Davantage de signalements.', howToKnow: 'Le taux de signalement augmente.', affectedText: '6 personnes' }],
+  effects: buildEffectsBlock({ measured: 6, improved: 5, averageReduction: 12, periodDays: 365, minGroupSize: 5 }),
 };
 
-describe('buildRiskExportCsv', () => {
-  it('never shows a group the dashboard itself would hide (confidentiality threshold)', () => {
-    const csv = buildRiskExportCsv({ ...BASE, scope: 'GROUP', suppressed: true });
-    expect(csv).toContain('moins de 5 employés mesurés');
-    expect(csv).not.toContain('48');
-    expect(csv).not.toContain('Dimension,Score');
+describe('Rapport direction (CSV)', () => {
+  it('shows nothing for an organisation or a group below the threshold, and says why', () => {
+    for (const reason of ['TOO_FEW', 'COMPLEMENT'] as const) {
+      const csv = buildRiskExportCsv({ ...BASE, suppressed: true, suppressedReason: reason, maturity: null, behaviors: null, coverage: null, series: [], actions: [], effects: null });
+      expect(csv).toMatch(reason === 'TOO_FEW' ? /Données insuffisantes pour établir une mesure fiable/ : /Groupe non affiché/);
+      expect(csv).not.toContain('Maturité (/100)');
+      expect(csv).not.toContain('52');
+    }
   });
 
   it('shows a clear message instead of numbers when there is no data yet', () => {
-    const csv = buildRiskExportCsv({ ...BASE, hero: null, kpis: null });
+    const csv = buildRiskExportCsv({ ...BASE, maturity: null, behaviors: null, coverage: null });
     expect(csv).toContain('Pas encore assez de données');
-    expect(csv).not.toContain('Dimension,Score');
+    expect(csv).not.toContain('Comportement,Niveau');
   });
 
-  it('includes every section the dashboard renders, nothing a named employee would appear in', () => {
+  it('carries the maturity, the four behaviours, the limits, the actions and the observed effects', () => {
     const csv = buildRiskExportCsv(BASE);
-    expect(csv).toContain('Risque humain (/100),48,-3');
-    expect(csv).toContain('Résilience au phishing,40');
-    expect(csv).toContain('Modéré,2,25%');
-    expect(csv).toContain('Interactions avec des liens de phishing simulés,6');
-    // No employee name/email column anywhere — this export never carries individual data.
-    expect(csv.toLowerCase()).not.toMatch(/email|prénom|nom de famille/);
+    expect(csv).toContain('Maturité (/100),52');
+    expect(csv).toContain('Niveau,À pratiquer');
+    expect(csv).toContain('Reconnaître les leurres,');
+    expect(csv).toContain('Protéger ses identifiants,Pas encore mesuré');
+    expect(csv).toContain('Signaler les menaces,');
+    expect(csv).toContain('Se former et progresser,');
+    expect(csv).toContain('Limites de la mesure');
+    expect(csv).toContain('Encourager le signalement — 6 personnes');
+    expect(csv).toContain('6 cas mesurés sur 365 jours');
+    expect(csv).toContain('pas une preuve');
+    expect(csv).toContain('Lecture,');
   });
 
-  it('explains that an unmeasured dimension can be a campaign-configuration fact, not a data gap', () => {
+  it('never carries a person: no name, e-mail or individual column, and no level held by a few people', () => {
     const csv = buildRiskExportCsv(BASE);
-    expect(csv).toContain('Résilience aux identifiants,Non mesurée (aucune page de connexion configurée sur les simulations reçues)');
+    expect(csv.toLowerCase()).not.toMatch(/e-?mail|prénom|nom de famille|@/);
+    expect(csv).toContain('Rapport agrégé : il ne contient aucune donnée individuelle');
+  });
+
+  it('does not show an effect measured on fewer cases than the threshold', () => {
+    const csv = buildRiskExportCsv({ ...BASE, effects: buildEffectsBlock({ measured: 3, improved: 3, averageReduction: 20, periodDays: 365, minGroupSize: 5 }) });
+    expect(csv).toContain('Pas encore assez de cas mesurés');
+    expect(csv).not.toContain('Évolution moyenne');
+  });
+
+  it('never states a count of people below the threshold', () => {
+    const small = { recognize: 3, credentials: 0, report: 3, learn: 3 };
+    const csv = buildRiskExportCsv({
+      ...BASE,
+      behaviors: buildBehaviorCards({ dimensions: dims, previousDimensions: null, previousReliable: false, currentReliable: true, rates, total: 10, measuredBy: small, minGroupSize: 5 }),
+      coverage: buildCoverageBlock({ total: 10, measured: 8, measuredBy: small, minGroupSize: 5, confidence: 60, daysSinceLastExposure: 10 }),
+    });
+    expect(csv).toContain('Non affiché (seuil)');
+    expect(csv).not.toMatch(/Reconnaître les leurres,[^\n]*,3,/);
   });
 
   it('escapes CSV special characters', () => {
-    const csv = buildRiskExportCsv({ ...BASE, executiveSummary: 'Risque "modéré", à surveiller' });
-    expect(csv).toContain('"Risque ""modéré"", à surveiller"');
+    const csv = buildRiskExportCsv({ ...BASE, executiveSummary: 'Maturité "à pratiquer", à suivre' });
+    expect(csv).toContain('"Maturité ""à pratiquer"", à suivre"');
+  });
+
+  it('explains why there is nothing to show, for the PDF as well', () => {
+    expect(unavailableReason(BASE)).toBeNull();
+    expect(unavailableReason({ ...BASE, suppressed: true, suppressedReason: 'TOO_FEW' })?.title).toMatch(/Données insuffisantes/);
+    expect(unavailableReason({ ...BASE, maturity: null })?.title).toMatch(/Pas encore assez/);
   });
 });

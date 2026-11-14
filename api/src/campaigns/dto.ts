@@ -7,8 +7,11 @@ export class CreateCampaignDto {
   @MinLength(1)
   name!: string;
 
+  /** Legacy, optional: no longer asked in the UI. It never drove sending, delivery or reports — only a label — so the
+   * column keeps its default unless an older client still sends one. */
+  @IsOptional()
   @IsIn(OBJECTIVES)
-  objective!: (typeof OBJECTIVES)[number];
+  objective?: (typeof OBJECTIVES)[number];
 
   /** Optional: a "fully custom" campaign (Option A in the wizard) supplies its own email/landing
    * templates instead and needs no scenario at all — see CampaignsService.create for the rule

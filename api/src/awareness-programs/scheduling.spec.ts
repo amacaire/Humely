@@ -1,4 +1,4 @@
-import { computeNextRunAt, computeRetestFollowUpAt, computeRetryAt } from './scheduling';
+import { computeNextRunAt, computeRetestFollowUpAt, computeRetryAt, extractDayInTimezone, nextOccurrenceOfHour } from './scheduling';
 
 describe('computeNextRunAt', () => {
   it('advances by 7 days for WEEKLY, preserving the run hour in the given timezone', () => {
@@ -55,5 +55,46 @@ describe('computeRetestFollowUpAt', () => {
     const from = new Date('2026-01-01T00:00:00.000Z');
     const retestAt = computeRetestFollowUpAt(from);
     expect(retestAt.getTime() - from.getTime()).toBe(14 * 24 * 60 * 60_000);
+  });
+});
+
+describe('monthly cadence anchored on the first run', () => {
+  it('goes to the last day of a shorter month instead of sliding into the next one', () => {
+    // From 31 January: 28 February (2027), not 3 March.
+    const next = computeNextRunAt(new Date('2027-01-31T08:00:00.000Z'), 'MONTHLY', 'UTC', 8, 31);
+    expect(next.toISOString()).toBe('2027-02-28T08:00:00.000Z');
+  });
+
+  it('comes back to the anchor day as soon as the month has it', () => {
+    // From 28 February the anchor is still the 31st: 31 March.
+    const next = computeNextRunAt(new Date('2027-02-28T08:00:00.000Z'), 'MONTHLY', 'UTC', 8, 31);
+    expect(next.toISOString()).toBe('2027-03-31T08:00:00.000Z');
+  });
+
+  it('applies the same rule to a quarterly cadence and across a year end', () => {
+    expect(computeNextRunAt(new Date('2026-11-30T08:00:00.000Z'), 'QUARTERLY', 'UTC', 8, 30).toISOString()).toBe('2027-02-28T08:00:00.000Z');
+    expect(computeNextRunAt(new Date('2026-12-15T08:00:00.000Z'), 'MONTHLY', 'UTC', 8, 15).toISOString()).toBe('2027-01-15T08:00:00.000Z');
+  });
+
+  it('reads the anchor day in the program time zone, not in UTC', () => {
+    // 23:30 UTC on the 30th is already the 31st in Paris (winter, UTC+1).
+    expect(extractDayInTimezone(new Date('2027-01-30T23:30:00.000Z'), 'Europe/Paris')).toBe(31);
+  });
+});
+
+describe('nextOccurrenceOfHour', () => {
+  it('is today when the hour is still ahead by the lead time', () => {
+    expect(nextOccurrenceOfHour(new Date('2026-10-01T05:00:00.000Z'), 'Europe/Paris', 9).toISOString()).toBe('2026-10-01T07:00:00.000Z');
+  });
+
+  it('is tomorrow when the hour has passed or is too close', () => {
+    expect(nextOccurrenceOfHour(new Date('2026-10-01T09:00:00.000Z'), 'Europe/Paris', 9).toISOString()).toBe('2026-10-02T07:00:00.000Z');
+    expect(nextOccurrenceOfHour(new Date('2026-10-01T06:30:00.000Z'), 'Europe/Paris', 9).toISOString()).toBe('2026-10-02T07:00:00.000Z');
+  });
+});
+
+describe('computeRetryAt', () => {
+  it('uses the given delay', () => {
+    expect(computeRetryAt(new Date('2026-10-01T00:00:00.000Z'), 60).toISOString()).toBe('2026-10-01T01:00:00.000Z');
   });
 });

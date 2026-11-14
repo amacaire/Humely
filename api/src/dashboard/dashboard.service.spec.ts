@@ -91,19 +91,23 @@ describe('DashboardService', () => {
 });
 
 describe('pickTeams', () => {
-  const row = (over: Partial<RiskGroupRow>): RiskGroupRow => ({ groupId: 'g', name: 'G', measured: 10, suppressed: false, score: 50, riskLevel: 'MEDIUM', trend: 'STABLE', reportingRate: 20, ...over });
+  const row = (over: Partial<RiskGroupRow>): RiskGroupRow => ({ groupId: 'g', name: 'G', measured: 10, suppressed: false, maturity: 50, band: 'PRACTICE', score: 50, riskLevel: 'MODERATE', trend: 'STABLE', evolution: 'STEADY', reportingRate: 20, ...over });
 
-  it('keeps the riskiest groups, never one under the confidentiality threshold', () => {
+  it('keeps the groups where the maturity is lowest (where to act first), never one under the confidentiality threshold', () => {
     const teams = pickTeams([
-      row({ groupId: 'a', score: 30 }), row({ groupId: 'b', score: 80 }), row({ groupId: 'c', suppressed: true, score: null, riskLevel: null }),
-      row({ groupId: 'd', score: 60 }), row({ groupId: 'e', score: 70 }), row({ groupId: null, score: 99 }),
+      row({ groupId: 'a', maturity: 70 }), row({ groupId: 'b', maturity: 20 }), row({ groupId: 'c', suppressed: true, measured: null, maturity: null, score: null, riskLevel: null }),
+      row({ groupId: 'd', maturity: 40 }), row({ groupId: 'e', maturity: 30 }), row({ groupId: null, maturity: 1 }),
     ]);
     expect(teams.map((t) => t.groupId)).toEqual(['b', 'e', 'd']);
     expect(teams[0]).not.toHaveProperty('suppressed');
   });
 
+  it('never lists a group whose size is hidden or whose maturity is unknown', () => {
+    expect(pickTeams([row({ groupId: 'a', measured: null }), row({ groupId: 'b', maturity: null })])).toEqual([]);
+  });
+
   it('shows a limited membership its own groups only', () => {
-    expect(pickTeams([row({ groupId: 'a', score: 90 }), row({ groupId: 'b', score: 40 })], ['b']).map((t) => t.groupId)).toEqual(['b']);
+    expect(pickTeams([row({ groupId: 'a', maturity: 10 }), row({ groupId: 'b', maturity: 60 })], ['b']).map((t) => t.groupId)).toEqual(['b']);
     expect(pickTeams([row({ groupId: 'a' })], [])).toEqual([]);
   });
 });

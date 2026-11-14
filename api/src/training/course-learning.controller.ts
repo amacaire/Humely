@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Header, Param, ParseUUIDPipe, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ModuleGuard } from '../modules/module.guard';
@@ -9,7 +9,7 @@ import { AuditService } from '../audit/audit.service';
 import { DatabaseService } from '../db/database.service';
 import { loadScopedEmployeeIds } from '../employees/employee-scope';
 import { AuthenticatedUser, TenantService } from '../tenant/tenant.service';
-import { AssignTrainingDto, EmailPreviewDto } from './course-learning.dto';
+import { AssignTrainingDto, EmailPreviewDto, RemindEmployeesDto } from './course-learning.dto';
 import { CourseLearningService } from './course-learning.service';
 import { CertificatePdfService } from './certificate-pdf.service';
 import { TrainingImpactService } from './training-impact.service';
@@ -34,8 +34,21 @@ export class CourseLearningController {
   @RequirePermissions('training.edit')
   async assign(@Req() req: AuthedRequest, @Body() body: AssignTrainingDto) {
     const organizationId = this.tenantService.requireTenantId(req.user);
-    const result = await this.learning.assign(organizationId, body);
+    const scopedIds = await loadScopedEmployeeIds(this.database, req.user!.sub, organizationId);
+    const result = await this.learning.assign(organizationId, body, scopedIds);
     await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'TRAINING_ASSIGNED', resourceType: 'training', resourceId: body.trainingId });
+    return result;
+  }
+
+  /** "Relancer" for a list of people: the unfinished courses of each get a reminder now. `dryRun` answers the same question without sending. */
+  @Post('training-assignments/remind')
+  @HttpCode(200)
+  @RequirePermissions('training.edit')
+  async remind(@Req() req: AuthedRequest, @Body() body: RemindEmployeesDto) {
+    const organizationId = this.tenantService.requireTenantId(req.user);
+    const scopedIds = await loadScopedEmployeeIds(this.database, req.user!.sub, organizationId);
+    const result = await this.learning.remindEmployees(organizationId, body.employeeIds, scopedIds, body.dryRun === true);
+    if (!result.dryRun) await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'TRAINING_REMINDERS_SENT', resourceType: 'training_assignment', metadata: { people: result.people, reminders: result.assignments, skipped: result.skippedCount } });
     return result;
   }
 
@@ -53,20 +66,24 @@ export class CourseLearningController {
 
   @Post('training-assignments/:assignmentId/resend')
   @RequirePermissions('training.edit')
-  resend(@Req() req: AuthedRequest, @Param('assignmentId', ParseUUIDPipe) assignmentId: string) {
-    return this.learning.resendInvite(this.tenantService.requireTenantId(req.user), assignmentId);
+  async resend(@Req() req: AuthedRequest, @Param('assignmentId', ParseUUIDPipe) assignmentId: string) {
+    const organizationId = this.tenantService.requireTenantId(req.user);
+    await this.learning.assertAssignmentInScope(organizationId, assignmentId, await loadScopedEmployeeIds(this.database, req.user!.sub, organizationId));
+    return this.learning.resendInvite(organizationId, assignmentId);
   }
 
   @Post('training-assignments/preview')
   @RequirePermissions('training.edit')
-  preview(@Req() req: AuthedRequest, @Body() body: AssignTrainingDto) {
-    return this.learning.preview(this.tenantService.requireTenantId(req.user), body);
+  async preview(@Req() req: AuthedRequest, @Body() body: AssignTrainingDto) {
+    const organizationId = this.tenantService.requireTenantId(req.user);
+    return this.learning.preview(organizationId, body, await loadScopedEmployeeIds(this.database, req.user!.sub, organizationId));
   }
 
   @Delete('training-assignments/:assignmentId')
   @RequirePermissions('training.edit')
   async unassign(@Req() req: AuthedRequest, @Param('assignmentId', ParseUUIDPipe) assignmentId: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
+    await this.learning.assertAssignmentInScope(organizationId, assignmentId, await loadScopedEmployeeIds(this.database, req.user!.sub, organizationId));
     const result = await this.learning.unassign(organizationId, assignmentId);
     await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'TRAINING_UNASSIGNED', resourceType: 'training_assignment', resourceId: assignmentId });
     return result;
@@ -74,8 +91,10 @@ export class CourseLearningController {
 
   @Post('training-assignments/:assignmentId/link')
   @RequirePermissions('training.edit')
-  regenerateLink(@Req() req: AuthedRequest, @Param('assignmentId', ParseUUIDPipe) assignmentId: string) {
-    return this.learning.regenerateLink(this.tenantService.requireTenantId(req.user), assignmentId);
+  async regenerateLink(@Req() req: AuthedRequest, @Param('assignmentId', ParseUUIDPipe) assignmentId: string) {
+    const organizationId = this.tenantService.requireTenantId(req.user);
+    await this.learning.assertAssignmentInScope(organizationId, assignmentId, await loadScopedEmployeeIds(this.database, req.user!.sub, organizationId));
+    return this.learning.regenerateLink(organizationId, assignmentId);
   }
 
   /** The same certificate the person can already download from their own course player / "Mon espace" —
@@ -137,6 +156,20 @@ export class CourseLearningController {
   @RequirePermissions('training.view')
   courseQuestions(@Req() req: AuthedRequest, @Param('trainingId', ParseUUIDPipe) trainingId: string) {
     return this.learning.courseQuestionStats(this.tenantService.requireTenantId(req.user), trainingId);
+  }
+
+  /** Where learners stop in this course, plus the headline figures (see CourseLearningService.dropOffReport). */
+  @Get('training-reports/courses/:trainingId/drop-off')
+  @RequirePermissions('training.view')
+  courseDropOff(@Req() req: AuthedRequest, @Param('trainingId', ParseUUIDPipe) trainingId: string) {
+    return this.learning.dropOffReport(this.tenantService.requireTenantId(req.user), trainingId);
+  }
+
+  /** Who confirmed the written commitments of this course, and when (a trace of having taken note, not a legal signature). */
+  @Get('training-reports/courses/:trainingId/acknowledgements')
+  @RequirePermissions('training.view')
+  courseAcknowledgements(@Req() req: AuthedRequest, @Param('trainingId', ParseUUIDPipe) trainingId: string) {
+    return this.learning.acknowledgementsReport(this.tenantService.requireTenantId(req.user), trainingId);
   }
 
   /** Follow-up list: unfinished assignments untouched for at least `days` (default 14, clamped to [1, 365]). */

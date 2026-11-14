@@ -1,16 +1,19 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { and, count, desc, eq, isNull, or } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 import { AppException } from '../common/app-exception';
-import { COURSE_IMAGES_DIR } from '../common/storage-paths';
+import { COURSE_IMAGES_DIR, courseFilesDirOf } from '../common/storage-paths';
 import { generateSecureToken, hashToken } from '../common/tokens';
 import { DatabaseService } from '../db/database.service';
-import { trainingAssignments, trainingModules } from '../db/schema';
-import { CourseContentError, validateCourseDocument, validateForPublish, type CourseDocument } from './course-content';
+import { trainingAssets, trainingAssignments, trainingModules } from '../db/schema';
+import { CourseContentError, MAX_COURSE_CONTENT_BYTES, validateCourseDocument, validateForPublish, type CourseDocument } from './course-content';
 import { validateCourseImage } from './course-image';
+import { assetIdsOf } from './course-file';
+import { activityFingerprints } from './course-activity';
 import { sanitizeSlideContent } from './rich-text';
+import { summarizeModel } from './training-model';
 import { CreateTrainingDraftDto, CreateTrainingDto, ListTrainingsQueryDto, UpdateTrainingMetadataDto } from './dto';
 import { isEditableBy, normalizePaging, paginationMeta } from './library-query';
 import { slugCandidate, slugify } from './slug';
@@ -18,6 +21,11 @@ import { TrainingRepository } from './training.repository';
 
 const DEFAULT_CATEGORY = 'Sécurité générale';
 const SLUG_ATTEMPTS = 8;
+
+/** A new course that starts with one empty Text content, so the author lands on something to write in rather than on a blank page. */
+function firstTextDocument(): CourseDocument {
+  return { version: 1, objectives: [], sections: [{ id: `section_${randomUUID().slice(0, 8)}`, title: '', items: [{ id: `item_${randomUUID().slice(0, 8)}`, type: 'SLIDE', title: '', content: '' }] }] };
+}
 
 @Injectable()
 export class TrainingService {
@@ -48,6 +56,19 @@ export class TrainingService {
     return { trainingId: id, versionNumber: version.versionNumber, content: version.content as CourseDocument, publishedAt: version.publishedAt };
   }
 
+  /** The Humely courses a new course can start from: published, with a Studio version, summarised for the gallery. Only what any organisation may already
+   * read in the library — never a draft. */
+  async listModels() {
+    const rows = await this.repository.findPlatformModels();
+    return rows.map(({ content, ...row }) => ({ ...row, ...summarizeModel(content as CourseDocument) }));
+  }
+
+  /** A new draft for this organisation made from a Humely model: the author's title, the model's metadata and a copy of its published content (files included). */
+  async createFromModel(owner: string, authorId: string, modelId: string, title: string) {
+    await this.libraryCourseForCopy(owner, modelId);
+    return this.duplicate(owner, authorId, modelId, title);
+  }
+
   // --- Humely staff: the platform catalogue (POST/GET/PATCH /admin/trainings) ---------------------------------------------------
 
   async listPlatform(query: { search?: string; status?: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED' }) {
@@ -66,7 +87,7 @@ export class TrainingService {
 
   /** Always a DRAFT owned by the caller: an organization's own course (scope, tenant and author come from the session, never from
    * the request body), or — `owner === null`, only ever reached from the Humely-staff admin API — a PLATFORM course. */
-  async createDraft(owner: string | null, authorId: string, input: CreateTrainingDraftDto) {
+  async createDraft(owner: string | null, authorId: string, input: Omit<CreateTrainingDraftDto, 'withFirstText'> & { withFirstText?: boolean }) {
     const base = slugify(input.title);
     for (let attempt = 0; attempt < SLUG_ATTEMPTS; attempt += 1) {
       const slug = slugCandidate(base, attempt);
@@ -87,6 +108,7 @@ export class TrainingService {
             createdBy: authorId,
           },
           authorId,
+          input.withFirstText ? firstTextDocument() : undefined,
         );
       } catch (error) {
         // Two requests racing for the same slug: the unique index decides, the loser simply takes the next suffix.
@@ -115,13 +137,14 @@ export class TrainingService {
    * organization never has visibility into a draft Humely staff haven't published yet, so there is nothing else to copy
    * from). Either way the copy is fully independent going forward: editing it never touches the source, and the source's
    * own assignments/campaigns are unaffected. Title suffixed "(copie)". */
-  async duplicate(owner: string, authorId: string, id: string) {
+  async duplicate(owner: string, authorId: string, id: string, title?: string) {
     const owned = await this.repository.findOwned(owner, id);
     const source = owned ?? (await this.libraryCourseForCopy(owner, id));
     const draft = owned ? await this.repository.findDraftVersion(owned.id) : null;
     const version = draft ?? (await this.repository.findPublishedVersionOf(owner, id));
+    const copyTitle = title ?? `${source.title} (copie)`;
     const copy = await this.createDraft(owner, authorId, {
-      title: `${source.title} (copie)`,
+      title: copyTitle,
       description: source.description ?? '',
       category: source.category,
       difficulty: source.difficulty ?? undefined,
@@ -130,9 +153,31 @@ export class TrainingService {
     });
     if (version) {
       const copyDraft = await this.getContent(owner, copy.id);
-      await this.updateContent(owner, copy.id, copyDraft.revision, version.content);
+      await this.updateContent(owner, copy.id, copyDraft.revision, await this.withOwnFiles(owner, copy.id, version.content as CourseDocument), { trusted: true });
     }
-    return { id: copy.id, title: `${source.title} (copie)` };
+    return { id: copy.id, title: copyTitle };
+  }
+
+  /** A copy must not point at somebody else's files: those of a Humely-catalogue course (or any file that is not this organisation's) are copied into
+   * the organisation's own private storage, under new ids, and the copy's content is rewritten to use them. Files already the organisation's own are
+   * shared as they are (two of its courses may show the same PDF). A file whose bytes are gone is left out of the copy, which then says so at publish. */
+  private async withOwnFiles(owner: string | null, copyId: string, content: CourseDocument): Promise<CourseDocument> {
+    const ids = assetIdsOf(content);
+    if (ids.length === 0) return content;
+    const rows = await this.database.client.select().from(trainingAssets).where(inArray(trainingAssets.id, ids));
+    let json = JSON.stringify(content);
+    for (const row of rows) {
+      if ((row.organizationId ?? null) === owner) continue;
+      const newId = randomUUID();
+      const dir = courseFilesDirOf(owner);
+      try {
+        await mkdir(dir, { recursive: true });
+        await copyFile(join(courseFilesDirOf(row.organizationId), row.id), join(dir, newId));
+      } catch { continue; }
+      await this.database.client.insert(trainingAssets).values({ id: newId, organizationId: owner, trainingId: copyId, kind: row.kind, originalName: row.originalName, mime: row.mime, sizeBytes: row.sizeBytes });
+      json = json.split(row.id).join(newId);
+    }
+    return JSON.parse(json) as CourseDocument;
   }
 
   /** The Humely-library course a `duplicate()` not owned by this organization must be — anything else (another tenant's
@@ -150,6 +195,48 @@ export class TrainingService {
     if (training.status === 'ARCHIVED') return { id, status: 'ARCHIVED' as const };
     await this.repository.update(owner, id, { status: 'ARCHIVED' });
     return { id, status: 'ARCHIVED' as const };
+  }
+
+  /** Hard deletion of a DRAFT that never reached learners. Anything that was published, or is still referenced (campaign, assignment, attempt),
+   * can only be archived: the database refuses the delete (23503) and the author is told why. */
+  async deleteDraft(owner: string | null, id: string) {
+    const training = await this.requireOwned(owner, id);
+    if (training.status !== 'DRAFT') throw new ConflictException('Seul un brouillon peut être supprimé. Une formation publiée ou archivée se retire par archivage.');
+    if ((await this.repository.countPublishedVersions(id)) > 0) throw new ConflictException('Cette formation a déjà été publiée : elle peut seulement être archivée.');
+    try {
+      await this.repository.deleteOwned(owner, id);
+    } catch (error) {
+      const code = (error as { code?: string; cause?: { code?: string } }).code ?? (error as { cause?: { code?: string } }).cause?.code;
+      if (code === '23503') throw new ConflictException('Cette formation est déjà utilisée par une campagne ou une assignation : elle peut seulement être archivée.');
+      throw error;
+    }
+    return { id, deleted: true as const };
+  }
+
+  /** Editable by this caller: owned and not archived — the rule every write to a course (content, images, files) follows. */
+  async requireEditable(owner: string | null, id: string) {
+    const training = await this.requireOwned(owner, id);
+    if (training.status === 'ARCHIVED') throw new ConflictException('Cette formation est archivée et ne peut plus être modifiée.');
+    return training;
+  }
+
+  /** Readable by this caller — their own course, or a published Humely one — with who owns it (null: Humely). What viewing a course's files needs. */
+  async requireVisible(owner: string | null, id: string): Promise<{ id: string; ownerId: string | null }> {
+    if (owner === null) {
+      const own = await this.repository.findOwned(null, id);
+      if (!own) throw new NotFoundException('Formation introuvable.');
+      return { id: own.id, ownerId: null };
+    }
+    const row = await this.repository.findVisibleById(owner, id);
+    if (!row) throw new NotFoundException('Formation introuvable.');
+    return { id: row.id, ownerId: row.organizationId ?? null };
+  }
+
+  private async hasMissingAssets(owner: string | null, content: CourseDocument): Promise<boolean> {
+    const ids = assetIdsOf(content);
+    if (ids.length === 0) return false;
+    const found = await this.database.client.select({ id: trainingAssets.id }).from(trainingAssets).where(and(inArray(trainingAssets.id, ids), owner === null ? isNull(trainingAssets.organizationId) : eq(trainingAssets.organizationId, owner)));
+    return found.length !== ids.length;
   }
 
   /** Owned by this organization, or a clear refusal: a Humely course is visible but not editable (403), another tenant's does not exist (404). */
@@ -171,10 +258,25 @@ export class TrainingService {
     return { trainingId: training.id, content: draft.content as CourseDocument, revision: draft.revision, updatedAt: draft.updatedAt };
   }
 
+  private async assertActivitiesAllowed(trainingId: string, owner: string, incoming: CourseDocument, currentDraft: unknown) {
+    const wanted = activityFingerprints(incoming.sections.flatMap((s) => s.items));
+    if (wanted.length === 0) return;
+    // What this course may already hold: what its draft and published version contain (read back through the same validation, so a round trip never looks like a change),
+    // and what the library handed out for it.
+    const normalised = (content: unknown): string[] => {
+      try { return activityFingerprints(validateCourseDocument(content).sections.flatMap((s) => s.items)); } catch { return []; }
+    };
+    const published = await this.repository.findPublishedVersionOf(owner, trainingId);
+    const known = new Set([...normalised(currentDraft), ...normalised(published?.content), ...(await this.repository.findActivityFingerprints(trainingId))]);
+    if (wanted.some((fingerprint) => !known.has(fingerprint))) {
+      throw new AppException('ACTIVITY_NOT_ALLOWED', 'Les activités interactives sont créées par Humely : ajoutez-les depuis la bibliothèque d’activités, elles ne peuvent pas être créées ni modifiées ici.', HttpStatus.FORBIDDEN);
+    }
+  }
+
   /** Autosave: replaces the draft's content wholesale (never a partial patch — one validated shape, one transaction, the same
    * choice already made for template `blocks`). `expectedRevision` is the optimistic lock: a stale write is refused (409),
    * never silently overwritten by whichever request lands last. */
-  async updateContent(owner: string | null, id: string, expectedRevision: number, rawContent: unknown) {
+  async updateContent(owner: string | null, id: string, expectedRevision: number, rawContent: unknown, options: { trusted?: boolean } = {}) {
     const training = await this.requireOwned(owner, id);
     if (training.status === 'ARCHIVED') throw new ConflictException('Cette formation est archivée et ne peut plus être modifiée.');
     const draft = await this.requireDraft(training.id);
@@ -182,10 +284,15 @@ export class TrainingService {
     let content: CourseDocument;
     try {
       content = sanitizeCourseDocument(validateCourseDocument(rawContent));
+      if (Buffer.byteLength(JSON.stringify(content), 'utf8') > MAX_COURSE_CONTENT_BYTES) throw new CourseContentError('Cette formation est trop volumineuse : allégez les textes ou les listes.');
     } catch (error) {
       if (error instanceof CourseContentError) throw new BadRequestException(error.message);
       throw error;
     }
+
+    // Interactive activities are designed by Humely: an organisation's course may only hold ones the library handed out (or that were already in it). Enforced here, on the
+    // server, whatever the studio shows. Humely's own catalogue (owner null) and the server's own copies (a duplicate, a portfolio push: `trusted`) are not asked.
+    if (owner !== null && !options.trusted) await this.assertActivitiesAllowed(training.id, owner, content, draft.content);
 
     const updated = await this.repository.writeDraftContent(draft.id, expectedRevision, content);
     if (!updated) throw new ConflictException('Cette formation a été modifiée ailleurs. Rechargez son contenu avant de continuer.');
@@ -237,6 +344,8 @@ export class TrainingService {
 
     const content = validateCourseDocument(draft.content);
     const { blocking } = validateForPublish(content);
+    // A file the course points at must still exist and belong to this organisation (the rule on the course alone cannot know that).
+    if (await this.hasMissingAssets(owner, content)) blocking.push('Un fichier utilisé par la formation est introuvable : importez-le de nouveau.');
     if (blocking.length > 0) throw new AppException('PUBLISH_BLOCKED', blocking.join(' '));
 
     const result = await this.repository.publishDraft(training.id, owner, draft.id, actorId);

@@ -6,6 +6,7 @@ import { apiFetch } from '../../../../lib/api';
 import { useAuth } from '../../../../lib/auth-context';
 import { useToast } from '../../../../lib/toast-context';
 import { SaveBar } from '../../../../components/settings/SaveBar';
+import { AiUsagePanel } from '../../../../components/commercial/AiUsagePanel';
 
 type Settings = { enabled: boolean; showWidget: boolean };
 
@@ -56,6 +57,8 @@ export default function AiAssistantSettingsPage() {
           );
         })}
       </section>
+
+      <AiUsagePanel />
 
       {canManage && <SaveBar dirty={changed.length > 0} saving={save.isPending} summary={changed.map((k) => TOGGLES.find((t) => t.key === k)?.label ?? k)} onSave={() => save.mutate()} onCancel={() => setDraft({})} />}
     </div>

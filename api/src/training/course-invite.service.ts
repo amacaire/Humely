@@ -1,9 +1,11 @@
 import { BrandingService } from '../organizations/branding.service';
 import { Injectable, Logger } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { EmailService } from '../campaigns/email.service';
 import { DatabaseService } from '../db/database.service';
-import { trainingAssignments } from '../db/schema';
+import { awarenessPrograms, trainingAssignments } from '../db/schema';
+import { NotificationsService } from '../notifications/notifications.service';
+import { groupKeys } from '../notifications/notification-rules';
 import { inviteFailureReason } from './course-invite-reason';
 import { renderCourseInviteEmail, type CourseInviteData } from './course-invite-email';
 
@@ -28,7 +30,7 @@ export const appBaseUrl = () => (process.env.APP_URL ?? 'http://localhost:3000')
 export class CourseInviteService {
   private readonly logger = new Logger(CourseInviteService.name);
 
-  constructor(private readonly database: DatabaseService, private readonly email: EmailService, private readonly branding: BrandingService) {}
+  constructor(private readonly database: DatabaseService, private readonly email: EmailService, private readonly branding: BrandingService, private readonly notifications: NotificationsService) {}
 
   sender(organizationId: string) { return this.email.senderFor(organizationId); }
 
@@ -40,7 +42,8 @@ export class CourseInviteService {
   /** Marks the jobs PENDING (awaited, so the caller's response is truthful), then delivers them in the background. */
   async dispatch(jobs: InviteJob[]) {
     if (jobs.length === 0) return;
-    for (const job of jobs) await this.database.client.update(trainingAssignments).set({ inviteStatus: 'PENDING', inviteError: null }).where(eq(trainingAssignments.id, job.assignmentId));
+    // The dispatch time and attempt count are what let a restart that left an invitation PENDING be detected and retried (CourseLearningService.retryInvites).
+    for (const job of jobs) await this.database.client.update(trainingAssignments).set({ inviteStatus: 'PENDING', inviteError: null, inviteDispatchedAt: new Date(), inviteAttempts: sql`${trainingAssignments.inviteAttempts} + 1` }).where(eq(trainingAssignments.id, job.assignmentId));
     void this.run(jobs).catch((cause) => this.logger.error(`invite batch crashed: ${cause instanceof Error ? cause.message : 'unknown'}`));
   }
 
@@ -66,5 +69,23 @@ export class CourseInviteService {
       this.logger.warn(`course invite to assignment ${job.assignmentId} failed: ${cause instanceof Error ? cause.message : 'unknown'}`);
     }
     await this.database.client.update(trainingAssignments).set({ ...set, inviteError: set.inviteError?.slice(0, 200) ?? null }).where(eq(trainingAssignments.id, job.assignmentId));
+    if (set.inviteStatus === 'FAILED') await this.tellAdministrators(job, set.inviteError).catch((cause) => this.logger.warn(`invite failure notice not sent: ${cause instanceof Error ? cause.message : 'unknown'}`));
+  }
+
+  /** A program's invitation that will not be retried (no sending server, or the last attempt failed): whoever manages programs is told, once per situation —
+   * the run itself shows "Terminée" because the assignment exists, so without this nobody would learn that people never received their link. */
+  private async tellAdministrators(job: InviteJob, reason: string | null) {
+    const [row] = await this.database.client.select({ programId: trainingAssignments.programId, attempts: trainingAssignments.inviteAttempts }).from(trainingAssignments).where(eq(trainingAssignments.id, job.assignmentId));
+    if (!row?.programId) return;
+    if (row.attempts < 3 && reason !== NO_TRANSPORT_REASON) return; // a retry is still coming
+    const [program] = await this.database.client.select({ name: awarenessPrograms.name }).from(awarenessPrograms).where(eq(awarenessPrograms.id, row.programId));
+    await this.notifications.notifyUsersWithPermission(job.organizationId, 'programs.activate', {
+      type: 'PROGRAM_RUN_FAILED',
+      title: `Programme « ${program?.name ?? 'formation'} » : des e-mails n’ont pas pu être envoyés`,
+      body: (reason ?? 'Envoi impossible.').slice(0, 200),
+      link: `/programs/${row.programId}`,
+      groupKey: groupKeys.programInvites(row.programId),
+      regroupBody: '{count} e-mails d’invitation n’ont pas pu être envoyés. Transmettez les liens manuellement ou corrigez l’envoi (Paramètres → E-mail).',
+    });
   }
 }

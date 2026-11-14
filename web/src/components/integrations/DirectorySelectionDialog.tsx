@@ -1,14 +1,19 @@
 'use client';
 
-import Image from 'next/image';
-import { useEffect } from 'react';
-import { X } from 'lucide-react';
+import { useEffect, useId } from 'react';
+import { Lock, ShieldCheck, UserCheck, Users, X } from 'lucide-react';
 import { DirectorySelectionPanel } from './DirectorySelectionPanel';
 
 export type Connection = { id: string; tenantId: string; tenantName: string | null };
 
-/** Standalone window for choosing the people to import from a directory (used from the employees section). */
+/**
+ * Choosing the people to import from the organisation's directory. Same frame as the quick-start dialog: a full-height sheet on a phone, a centred
+ * panel on a screen, and on the left the rules of the import (what is read, what is not, what happens to people already here). The list and the
+ * import button live in DirectorySelectionPanel, which the quick start uses as well.
+ */
 export function DirectorySelectionDialog({ open, onClose, connections, initialConnectionId }: { open: boolean; onClose: () => void; connections: Connection[]; initialConnectionId: string | null }) {
+  const titleId = useId();
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -19,19 +24,36 @@ export function DirectorySelectionDialog({ open, onClose, connections, initialCo
   if (!open) return null;
 
   return (
-    <div role="dialog" aria-modal="true" aria-labelledby="picker-title" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }} className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm">
-      <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl bg-white dark:bg-slate-900 shadow-2xl shadow-indigo-900/20">
-        <header className="relative shrink-0 overflow-hidden bg-gradient-to-br from-sky-100 via-indigo-50 to-amber-50 px-7 pb-5 pt-6">
-          <button type="button" onClick={onClose} aria-label="Fermer" className="absolute right-4 top-4 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-white/80 dark:bg-slate-900 text-slate-500 dark:text-slate-400 shadow-sm outline-none hover:bg-white dark:hover:bg-slate-900 hover:text-slate-800 dark:hover:text-slate-200 focus-visible:ring-2 focus-visible:ring-violet-400"><X size={17} aria-hidden /></button>
-          <div className="relative flex items-end gap-4 pr-10">
-            <Image src="/brand/mascot/mascot-wave-hq.png" alt="" width={274} height={356} unoptimized className="-mb-2 h-20 w-auto shrink-0 drop-shadow-lg" />
-            <div className="min-w-0 pb-1">
-              <h2 id="picker-title" className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">Choisir les collaborateurs à importer</h2>
-              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Seules les personnes cochées entrent dans Humely.</p>
+    <div onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }} className="fixed inset-0 z-[100] flex items-stretch justify-center bg-slate-950/50 motion-safe:animate-[login-in_200ms_ease-out_both] sm:items-center sm:p-4">
+      <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="flex h-dvh w-full flex-col overflow-hidden bg-white text-slate-900 shadow-2xl shadow-slate-950/30 sm:h-[min(720px,calc(100dvh-2rem))] sm:max-w-[980px] sm:rounded-2xl md:flex-row dark:bg-slate-900 dark:text-slate-100">
+        <aside className="shrink-0 border-b border-slate-200 bg-slate-50 px-5 py-4 md:flex md:w-[264px] md:flex-col md:border-b-0 md:border-r md:px-6 md:py-7 dark:border-slate-800 dark:bg-slate-950/40">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-violet-700 dark:text-violet-300">Microsoft 365</p>
+              <h2 id={titleId} className="mt-1 text-lg font-semibold tracking-tight text-slate-950 dark:text-white">Choisir les collaborateurs</h2>
+            </div>
+            <button type="button" onClick={onClose} aria-label="Fermer" className="-mr-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-500 outline-none hover:bg-slate-200/70 hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-violet-500 md:hidden dark:text-slate-400 dark:hover:bg-slate-800"><X size={17} aria-hidden /></button>
+          </div>
+          <p className="mt-2 hidden text-[13px] leading-5 text-slate-500 md:block dark:text-slate-400">Seules les personnes que vous cochez entrent dans Humely.</p>
+
+          <div className="mt-7 hidden space-y-4 md:block">
+            <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">Ce que Humely lit</p>
+            <ul className="space-y-2.5 text-xs leading-5 text-slate-600 dark:text-slate-400">
+              <li className="flex gap-2.5"><UserCheck size={14} aria-hidden className="mt-0.5 shrink-0 text-violet-600 dark:text-violet-400" />Nom, adresse e-mail, fonction et état du compte.</li>
+              <li className="flex gap-2.5"><Lock size={14} aria-hidden className="mt-0.5 shrink-0 text-violet-600 dark:text-violet-400" />Jamais e-mails, fichiers, messages, calendriers ni Teams.</li>
+              <li className="flex gap-2.5"><ShieldCheck size={14} aria-hidden className="mt-0.5 shrink-0 text-violet-600 dark:text-violet-400" />Aucun mot de passe demandé ni conservé.</li>
+            </ul>
+            <div className="border-t border-slate-200 pt-4 dark:border-slate-800">
+              <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">Déjà dans Humely</p>
+              <p className="mt-1.5 flex items-start gap-2 text-xs leading-5 text-slate-600 dark:text-slate-400"><Users size={14} aria-hidden className="mt-0.5 shrink-0 text-slate-400" />Une personne déjà présente n’est pas recréée. Un ancien employé est restauré avec son historique.</p>
             </div>
           </div>
-        </header>
-        <DirectorySelectionPanel connections={connections} initialConnectionId={initialConnectionId} />
+        </aside>
+
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          <button type="button" onClick={onClose} aria-label="Fermer" className="absolute right-4 top-4 z-10 hidden h-10 w-10 items-center justify-center rounded-lg text-slate-500 outline-none hover:bg-slate-100 hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-violet-500 md:flex dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"><X size={17} aria-hidden /></button>
+          <DirectorySelectionPanel connections={connections} initialConnectionId={initialConnectionId} />
+        </div>
       </div>
     </div>
   );

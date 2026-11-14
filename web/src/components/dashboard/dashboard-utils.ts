@@ -81,10 +81,10 @@ export type PeriodId = (typeof PERIODS)[number]['id'];
 export const REACTION_GROUPS = [
   // Each send in ONE group, by its final reaction — so the labels say where a group stops ("sans saisir", "sans signaler"):
   // otherwise "Ont cliqué 9 %" here would seem to contradict "13 % ont cliqué" in the hero, which counts every step reached.
-  { id: 'reported', label: 'Ont signalé', hint: 'Le bon réflexe, même après avoir cliqué', color: 'var(--reaction-reported)', keys: ['REPORTED'] },
+  { id: 'reported', label: 'Ont signalé avant de cliquer', hint: 'Le signalement précède tout clic ou saisie', color: 'var(--reaction-reported)', keys: ['REPORTED'] },
   { id: 'passive', label: 'N’ont pas donné suite', hint: 'Message ignoré ou seulement ouvert', color: 'var(--reaction-passive)', keys: ['IGNORED', 'OPENED_ONLY'] },
-  { id: 'clicked', label: 'Ont cliqué, sans saisir', hint: 'Sans saisir de mot de passe ni signaler', color: 'var(--reaction-clicked)', keys: ['CLICKED_OR_VISITED'] },
-  { id: 'submitted', label: 'Ont saisi leur mot de passe', hint: 'Sans signaler ensuite', color: 'var(--reaction-submitted)', keys: ['SUBMITTED'] },
+  { id: 'clicked', label: 'Ont cliqué, sans saisir', hint: 'Un signalement ultérieur est compté ici', color: 'var(--reaction-clicked)', keys: ['CLICKED_OR_VISITED'] },
+  { id: 'submitted', label: 'Ont saisi leur mot de passe', hint: 'Même s’ils ont signalé ensuite', color: 'var(--reaction-submitted)', keys: ['SUBMITTED'] },
 ] as const;
 export type ReactionId = (typeof REACTION_GROUPS)[number]['id'];
 

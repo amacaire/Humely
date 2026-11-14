@@ -22,7 +22,7 @@ export const FAQ_CATEGORIES: FaqCategory[] = [
       },
       {
         q: 'Dois-je utiliser les trois modules ?',
-        a: 'Non. Simulation et Sensibilisation sont inclus dans les deux offres et s’utilisent très bien indépendamment. Les fonctionnalités avancées de Risques Humains (vue d’ensemble, centre d’actions) sont réservées à l’offre Pro — voir le comparatif détaillé sur la page tarification.',
+        a: 'Non. Simulation, Sensibilisation et la maturité cyber humaine globale avec sa tendance sont inclus dans les deux offres et s’utilisent très bien indépendamment. Le détail de Risques Humains (quatre comportements, actions prioritaires, accompagnement individuel, groupes, rapport direction) est réservé à l’offre Pro — voir le comparatif détaillé sur la page tarification.',
       },
       {
         q: 'Mes collaborateurs doivent-ils créer un compte ?',
@@ -40,27 +40,47 @@ export const FAQ_CATEGORIES: FaqCategory[] = [
     entries: [
       {
         q: 'Comment est calculé le prix ?',
-        a: 'Chaque offre a un prix par collaborateur et par mois, avec un minimum mensuel qui s’applique en dessous d’un certain effectif. Le calculateur de la page tarification applique exactement cette règle.',
+        a: 'Chaque offre a un prix par collaborateur et par mois, avec un minimum mensuel qui s’applique en dessous d’un certain effectif. Le calculateur de la page tarification applique exactement la règle utilisée au moment du paiement : le montant affiché est le montant demandé, hors taxes.',
+      },
+      {
+        q: 'Qu’est-ce qu’un collaborateur facturé ?',
+        a: 'Une personne active dans Humely. Un collaborateur archivé, désactivé ou effacé n’est pas compté. Les membres de l’équipe d’administration ne sont pas comptés non plus, sauf s’ils sont aussi ajoutés comme collaborateurs. Les collaborateurs n’ont pas de compte à créer.',
+      },
+      {
+        q: 'Quelle offre choisir ?',
+        a: 'Essentiel suffit pour lancer des simulations et des formations en les assignant vous-même, et pour suivre votre score de risque humain. Pro ajoute ce qui évite le travail manuel et permet de piloter : programmes automatiques, détail du risque humain, Course Studio, synchronisation d’annuaire, archives de rapports et Cyber League. Pour un grand volume ou des besoins particuliers (rôles personnalisés, conditions adaptées), demandez un devis Entreprise.',
       },
       {
         q: 'Quelle est la différence entre la facturation mensuelle et annuelle ?',
         a: 'Le tarif par collaborateur est identique. En facturation annuelle, 2 mois sont offerts : vous êtes facturé 10 fois le tarif mensuel en une fois, pour 12 mois de service.',
       },
       {
+        q: 'Comment fonctionne l’essai gratuit, et que se passe-t-il après ?',
+        a: 'L’essai dure 14 jours, sans carte bancaire, avec toutes les fonctions ouvertes ; une campagne y compte au plus 50 destinataires. Aucun paiement n’est jamais déclenché automatiquement. À la fin de l’essai, sans abonnement, vos données restent consultables 30 jours (lecture et export) mais plus rien ne peut être créé ni envoyé ; rien n’est supprimé. Vous choisissez une offre pour continuer.',
+      },
+      {
         q: 'Existe-t-il un engagement contractuel ?',
-        a: 'Vous pouvez essayer Humely librement, sans carte bancaire. Aucune durée d’engagement n’est imposée par la plateforme ; les modalités commerciales définitives sont établies avec vous avant toute signature.',
+        a: 'Aucune durée d’engagement n’est imposée en facturation mensuelle. Vous pouvez résilier depuis votre espace ; l’abonnement reste actif jusqu’à la fin de la période déjà payée.',
       },
       {
         q: 'Peut-on changer de formule en cours de route ?',
-        a: 'Oui. Vous pouvez passer d’Essentiel à Pro à tout moment, en nous le demandant.',
+        a: 'Oui. Le propriétaire de l’organisation peut changer d’offre, d’effectif ou de périodicité depuis Paramètres > Abonnement. Le montant exact du changement est affiché avant de confirmer, et ce que vous gagnez ou perdez comme fonctions est indiqué. Une hausse (plus de collaborateurs, offre supérieure) s’applique tout de suite et se facture au prorata. Une baisse (moins de collaborateurs, offre inférieure, passage de l’annuel au mensuel) prend effet au renouvellement : vous gardez ce que vous avez payé jusque-là, et aucun avoir n’est émis pour la période en cours.',
       },
       {
-        q: 'Peut-on ajouter ou retirer des collaborateurs ?',
-        a: 'Le prix suit votre effectif réel. Pour un montant exact après un changement d’effectif important, utilisez à nouveau le calculateur ou contactez l’équipe.',
+        q: 'Que se passe-t-il si j’ajoute plus de collaborateurs que prévu ?',
+        a: 'Votre abonnement couvre un effectif donné. Au-delà, l’ajout est refusé avec la marche à suivre : le propriétaire augmente l’effectif depuis Paramètres > Abonnement, après avoir vu l’effet sur le prix, ou vous archivez des collaborateurs qui ne sont plus actifs. Rien n’est facturé rétroactivement.',
       },
       {
-        q: 'Comment obtenir un devis exact pour mon entreprise ?',
-        a: 'Configurez votre effectif dans le calculateur de la page tarification : le montant affiché est le montant réel, pas une estimation vague. Pour toute question avant de vous engager, créer votre espace reste le moyen le plus rapide de joindre l’équipe.',
+        q: 'Que se passe-t-il si un paiement échoue ?',
+        a: 'Vos responsables d’abonnement sont prévenus par e-mail, et votre accès reste ouvert 7 jours le temps de mettre à jour votre moyen de paiement. Passé ce délai sans paiement, vos données restent consultables 30 jours mais plus rien ne peut être créé ni envoyé ; rien n’est supprimé.',
+      },
+      {
+        q: 'Existe-t-il un tarif pour les grandes organisations ?',
+        a: 'Oui : l’offre Entreprise, sur devis, pour un grand effectif ou des besoins particuliers. Demandez un devis depuis la page tarification ; l’équipe revient vers vous avec une proposition adaptée.',
+      },
+      {
+        q: 'Existe-t-il une offre pour les revendeurs et les prestataires ?',
+        a: 'Oui : un compte revendeur gère plusieurs organisations clientes depuis un seul accès, avec marque du cabinet et rapport consolidé. Les conditions commerciales de revente (tarif de gros, remises de volume) sont précisées avec chaque partenaire : voyez la page revendeurs et cabinets.',
       },
     ],
   },

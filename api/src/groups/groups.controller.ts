@@ -1,10 +1,14 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import { Request } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/permissions.guard';
 import { RequirePermissions } from '../auth/require-permissions.decorator';
 import { TenantService, AuthenticatedUser } from '../tenant/tenant.service';
 import { AuditService } from '../audit/audit.service';
+import { DatabaseService } from '../db/database.service';
+import { EmployeeLearningService } from '../employees/employee-learning.service';
+import { loadScopedEmployeeIds } from '../employees/employee-scope';
+import { ModulesService } from '../modules/modules.service';
 import { CreateDepartmentGroupsDto, CreateGroupDto, RenameGroupDto } from './dto';
 import { GroupsService } from './groups.service';
 
@@ -15,6 +19,9 @@ export class GroupsController {
     private readonly groupsService: GroupsService,
     private readonly tenantService: TenantService,
     private readonly audit: AuditService,
+    private readonly learning: EmployeeLearningService,
+    private readonly modules: ModulesService,
+    private readonly database: DatabaseService,
   ) {}
 
   @Get()
@@ -58,9 +65,18 @@ export class GroupsController {
     return result;
   }
 
+  /** How the group stands on training: its active members told apart by situation, and the completion rate. Needs `training.view` and the training module. */
+  @Get(':id/progress')
+  @RequirePermissions('groups.view', 'training.view')
+  async progress(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', ParseUUIDPipe) id: string) {
+    const organizationId = this.tenantService.requireTenantId(req.user);
+    await this.modules.assertEnabled(organizationId, 'TRAINING', { write: false });
+    return this.learning.groupProgress(organizationId, id, await loadScopedEmployeeIds(this.database, req.user!.sub, organizationId));
+  }
+
   @Patch(':id')
   @RequirePermissions('groups.edit')
-  async rename(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string, @Body() body: RenameGroupDto) {
+  async rename(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', ParseUUIDPipe) id: string, @Body() body: RenameGroupDto) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const group = await this.groupsService.rename(organizationId, id, body.name);
     await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'GROUP_RENAMED', resourceType: 'group', resourceId: id });
@@ -69,7 +85,7 @@ export class GroupsController {
 
   @Delete(':id')
   @RequirePermissions('groups.delete')
-  async delete(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+  async delete(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', ParseUUIDPipe) id: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const result = await this.groupsService.delete(organizationId, id, req.user!.email);
     await this.audit.record({

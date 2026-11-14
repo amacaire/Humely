@@ -1,17 +1,20 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Eye, RotateCcw } from 'lucide-react';
+import { Eye, RotateCcw } from 'lucide-react';
 import { useParams, useSearchParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { PlayerShell, playerButton, type PlayerSegment } from './PlayerShell';
+import { PlayerFooter } from './PlayerFooter';
+import { PlayerShell, type PlayerSegment } from './PlayerShell';
 import { CourseIntro } from './CourseIntro';
 import { useMinReadGate } from './use-min-read-gate';
 import { CourseItemView } from '../course-studio/CourseItemView';
+import { CourseFilesProvider, studioFileUrlHook } from '../course-studio/course-files';
 import { apiFetch, HttpError } from '../../lib/api';
 import { useRequireAuth } from '../../lib/auth-context';
 import { ORG_SCOPE, type TrainingScopeConfig } from '../../lib/training-scope';
 import { flattenCourseItems, isImmersiveItem, type CourseDocument } from '../../lib/course-content';
+import { blockedReason, navigationOf, nextBlocked, remainingRequired, tocEntries } from '../../lib/course-flow';
 import { friendlyError, type TrainingDetail } from '../../lib/training';
 
 /**
@@ -27,6 +30,7 @@ export function CoursePreview({ scope = ORG_SCOPE, mode = 'draft' }: { scope?: T
   const trainingQuery = useQuery<TrainingDetail>({ queryKey: [scope.queryRoot, 'detail', trainingId], queryFn: () => apiFetch(`${scope.apiBase}/${trainingId}`), enabled: ready, retry });
   const contentQuery = useQuery<{ content: CourseDocument }>({ queryKey: [scope.queryRoot, 'preview-content', mode, trainingId], queryFn: () => apiFetch(`${scope.apiBase}/${trainingId}/${mode === 'published' ? 'published-content' : 'content'}`), enabled: ready, retry, staleTime: 0, gcTime: 0 });
 
+  const fileUrlHook = useMemo(() => studioFileUrlHook(scope, trainingId), [scope, trainingId]);
   const items = contentQuery.data ? flattenCourseItems(contentQuery.data.content) : [];
   const sectionIds = [...new Set(items.map((f) => f.sectionId))];
   const [position, setPosition] = useState<{ index: number; run: number }>({ index: Number.isFinite(startParam) ? Math.max(0, startParam) : 0, run: 0 });
@@ -41,8 +45,13 @@ export function CoursePreview({ scope = ORG_SCOPE, mode = 'draft' }: { scope?: T
   const index = Math.min(position.index, Math.max(items.length - 1, 0));
   const current = items[index];
   const last = items.length > 0 && index === items.length - 1;
-  const mustAnswer = (current?.item.type === 'QUESTION' || current?.item.type === 'INBOX_INVESTIGATION' || current?.item.type === 'SCENARIO' || current?.item.type === 'MATCHING_GAME') && !completedIds.has(current.item.id);
+  // The course's own settings (navigation, going back) apply to the preview exactly as to the real course — see lib/course-flow.ts.
+  const nav = navigationOf(contentQuery.data?.content.settings);
+  const isDone = (item: { id: string }) => completedIds.has(item.id);
   const { locked: timeLocked, remaining: timeRemaining } = useMinReadGate(current ? `${position.run}-${current.item.id}` : undefined, current?.item.type === 'SLIDE' ? current.item.minReadSeconds : undefined);
+  const blocked = nextBlocked(current?.item, current ? isDone(current.item) : true, timeLocked, nav.free);
+  const remaining = remainingRequired(items.map((f) => f.item), isDone);
+  const finishBlocked = last && nav.free && remaining > 0;
   const currentSectionIndex = current ? sectionIds.indexOf(current.sectionId) : 0;
   const segments: PlayerSegment[] = sectionIds.map((id, i) => {
     const sectionItems = items.filter((f) => f.sectionId === id);
@@ -53,7 +62,8 @@ export function CoursePreview({ scope = ORG_SCOPE, mode = 'draft' }: { scope?: T
   });
 
   const go = (delta: number) => {
-    if (delta > 0 && (mustAnswer || timeLocked)) return;
+    if (delta > 0 && blocked) return;
+    if (delta < 0 && !nav.canGoBack) return;
     setPosition((p) => ({ ...p, index: Math.max(0, Math.min(p.index + delta, Math.max(items.length - 1, 0))) }));
   };
   const reset = () => { setPosition((p) => ({ index: 0, run: p.run + 1 })); setCompletedIds(new Set()); setShowIntro(true); };
@@ -68,7 +78,7 @@ export function CoursePreview({ scope = ORG_SCOPE, mode = 'draft' }: { scope?: T
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `go` closes over exactly these three, all listed.
-  }, [items.length, mustAnswer, timeLocked]);
+  }, [items.length, blocked, nav.canGoBack]);
 
   useEffect(() => { if (trainingQuery.data?.title) document.title = mode === 'draft' ? `Aperçu — ${trainingQuery.data.title}` : trainingQuery.data.title; }, [trainingQuery.data?.title, mode]);
 
@@ -86,11 +96,21 @@ export function CoursePreview({ scope = ORG_SCOPE, mode = 'draft' }: { scope?: T
     </div>
   ) : undefined;
   const footer = (
-    <>
-      <button type="button" onClick={() => go(-1)} disabled={index <= 0} className={playerButton.back}><ChevronLeft size={16} aria-hidden />Retourner en arrière</button>
-      {items.length > 0 && <span className="whitespace-nowrap text-xs text-slate-400 dark:text-slate-500">{index + 1} / {items.length}</span>}
-      <button type="button" onClick={() => (last ? reset() : go(1))} disabled={items.length === 0 || mustAnswer || timeLocked} title={mustAnswer ? (current?.item.type === 'INBOX_INVESTIGATION' ? 'Terminez l’enquête pour continuer' : current?.item.type === 'SCENARIO' ? 'Menez le scénario à son terme pour continuer' : 'Répondez à la question pour continuer') : timeLocked ? 'Patientez encore un peu avant de continuer' : undefined} className={playerButton.next}>{timeLocked ? `Patientez ${timeRemaining}s` : last ? 'Terminer' : 'Suivant'}{last || timeLocked ? null : <ChevronRight size={16} aria-hidden />}</button>
-    </>
+    <PlayerFooter
+      index={index}
+      total={items.length}
+      canGoBack={nav.canGoBack}
+      free={nav.free}
+      onBack={() => go(-1)}
+      onNext={() => (last ? reset() : go(1))}
+      nextDisabled={items.length === 0 || blocked || finishBlocked}
+      nextTitle={finishBlocked ? `Il reste ${remaining} contenu${remaining > 1 ? 's' : ''} à terminer : ouvrez le sommaire` : blocked ? blockedReason(current?.item, timeLocked) : undefined}
+      nextLabel={timeLocked ? `Patientez ${timeRemaining}s` : last ? 'Terminer' : 'Suivant'}
+      isLast={last}
+      entries={tocEntries(items.map((f) => f.item), isDone).map((e) => ({ ...e, title: (items[e.index].item as { title?: string }).title || (items[e.index].item as { prompt?: string }).prompt || '' }))}
+      remaining={remaining}
+      onGo={(i) => setPosition((p) => ({ ...p, index: i }))}
+    />
   );
 
   if (!error && contentQuery.data && trainingQuery.data && showIntro) {
@@ -115,6 +135,7 @@ export function CoursePreview({ scope = ORG_SCOPE, mode = 'draft' }: { scope?: T
   }
 
   return (
+    <CourseFilesProvider value={fileUrlHook}>
     <PlayerShell
       title={trainingQuery.data?.title ?? ''}
       eyebrow={current && sectionIds.length > 1 ? `Partie ${currentSectionIndex + 1} sur ${sectionIds.length} · ${current.sectionTitle}` : undefined}
@@ -134,5 +155,6 @@ export function CoursePreview({ scope = ORG_SCOPE, mode = 'draft' }: { scope?: T
         <CourseItemView item={current.item} player onItemCompleted={() => setCompletedIds((s) => new Set(s).add(current.item.id))} />
       )}
     </PlayerShell>
+    </CourseFilesProvider>
   );
 }

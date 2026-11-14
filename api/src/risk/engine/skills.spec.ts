@@ -1,33 +1,27 @@
-import { bandOf, masteryOf, skillsFromDimensions } from './skills';
+import { skillsFromDimensions } from './skills';
 import type { DimensionScores } from './types';
 
-const none: DimensionScores = { phishing: null, credential: null, reporting: null, attachment: null, socialEngineering: null, trainingEngagement: null, improvement: null };
+const none: DimensionScores = { phishing: null, credential: null, reporting: null, trainingEngagement: null, improvement: null };
 
-describe('skill mastery', () => {
-  it('inverts failure rates so a low failure rate means a strong skill', () => {
-    expect(masteryOf('phishing', 10)).toBe(90);
-    expect(masteryOf('phishing', 80)).toBe(20);
+describe('skills of the person\'s own page', () => {
+  it('shows exactly the four behaviours', () => {
+    expect(skillsFromDimensions(none).map((s) => s.key).sort()).toEqual(['credentials', 'learn', 'recognize', 'report']);
   });
 
-  it('keeps reporting as it is: a high value is a good habit', () => {
-    expect(masteryOf('reporting', 90)).toBe(90);
+  it('is all « not measured » when nothing was measured — never a weak skill', () => {
+    expect(skillsFromDimensions(none).every((s) => s.band === 'NOT_MEASURED')).toBe(true);
   });
 
-  it('is unknown when nothing was measured', () => {
-    expect(masteryOf('phishing', null)).toBeNull();
-    expect(bandOf(null)).toBe('NOT_MEASURED');
-  });
-
-  it('bands mastery into three honest levels', () => {
-    expect(bandOf(80)).toBe('SOLID');
-    expect(bandOf(60)).toBe('PRACTICE');
-    expect(bandOf(30)).toBe('REINFORCE');
-  });
-
-  it('lists the weakest measured skill first and unmeasured ones last', () => {
+  it('lists the weakest measured behaviour first and the unmeasured ones last', () => {
     const skills = skillsFromDimensions({ ...none, phishing: 10, credential: 80, reporting: 20 });
-    expect(skills[0]).toEqual({ key: 'credential', band: 'REINFORCE' });
-    expect(skills.find((s) => s.key === 'reporting')).toEqual({ key: 'reporting', band: 'REINFORCE' });
-    expect(skills[skills.length - 1].band).toBe('NOT_MEASURED');
+    expect(skills[0]).toEqual({ key: 'credentials', band: 'REINFORCE' });
+    expect(skills[skills.length - 1]).toEqual({ key: 'learn', band: 'NOT_MEASURED' });
+  });
+
+  it('reads « reporting » as the model does: a high value means the person rarely reports', () => {
+    // Verified by running the engine: 4 reports out of 4 simulations → reporting = 30 (the model's prior is cautious with a few simulations); 0 out of 4 → 85.
+    expect(skillsFromDimensions({ ...none, reporting: 30 }).find((s) => s.key === 'report')?.band).toBe('PRACTICE');
+    expect(skillsFromDimensions({ ...none, reporting: 20 }).find((s) => s.key === 'report')?.band).toBe('SOLID');
+    expect(skillsFromDimensions({ ...none, reporting: 85 }).find((s) => s.key === 'report')?.band).toBe('REINFORCE');
   });
 });

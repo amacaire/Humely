@@ -43,12 +43,12 @@ type PedagogicalItem = KeyPointItem | SecurityTipItem | ChecklistItem | SummaryI
 export function PedagogicalEditor({ item, onChange }: { item: PedagogicalItem; onChange: (item: PedagogicalItem) => void }) {
   switch (item.type) {
     case 'KEY_POINT':
-      return <TitleBodyForm title={item.title} body={item.body} onTitle={(title) => onChange({ ...item, title })} onBody={(body) => onChange({ ...item, body })} titlePlaceholder="Ex. À retenir" />;
+      return <TitleBodyForm title={item.title} body={item.body} onTitle={(title) => onChange({ ...item, title })} onBody={(body) => onChange({ ...item, body })} titlePlaceholder={item.tone === 'warning' ? 'Ex. Ne cliquez jamais sur un lien inattendu' : 'Ex. Vérifiez toujours l’expéditeur'} />;
     case 'SECURITY_TIP':
-      return <TitleBodyForm title={item.title} body={item.body} onTitle={(title) => onChange({ ...item, title })} onBody={(body) => onChange({ ...item, body })} titlePlaceholder="Ex. Conseil sécurité" />;
+      return <TitleBodyForm title={item.title} body={item.body} onTitle={(title) => onChange({ ...item, title })} onBody={(body) => onChange({ ...item, body })} titlePlaceholder="Ex. Activez la double authentification" />;
     case 'CHECKLIST':
       return <StringListForm title={item.title} items={item.items} onTitle={(title) => onChange({ ...item, title })} onItems={(items) => onChange({ ...item, items })} titlePlaceholder="Ex. Avant de cliquer, vérifiez :" itemPlaceholder="Ex. L’adresse de l’expéditeur" addLabel="Ajouter une vérification" />;
     case 'SUMMARY':
-      return <StringListForm title={item.title} items={item.points} onTitle={(title) => onChange({ ...item, title })} onItems={(points) => onChange({ ...item, points })} titlePlaceholder="Ex. À retenir" itemPlaceholder="Ex. Vérifiez toujours l’expéditeur" addLabel="Ajouter un point" />;
+      return <StringListForm title={item.title} items={item.points} onTitle={(title) => onChange({ ...item, title })} onItems={(points) => onChange({ ...item, points })} titlePlaceholder="Ex. Les réflexes à retenir" itemPlaceholder="Ex. Vérifiez toujours l’expéditeur" addLabel="Ajouter un point" />;
   }
 }

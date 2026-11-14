@@ -7,7 +7,7 @@ import { scoreRecipient, badgeForRecipient } from './awareness-score';
 import { DEFAULT_MIN_GROUP_SIZE } from '../common/privacy-settings';
 import { observationDaysOf } from '../reports/campaign-report-timing';
 import { trendBySendDay } from '../dashboard/trend';
-import { buildFunnel, buildInsights, buildKpis, buildNarrative, computeBehaviorBreakdown, toFlags, type RecipientFlagsRow, type FunnelStep } from './campaign-funnel';
+import { buildFunnel, buildInsights, buildKpis, buildNarrative, computeBehaviorBreakdown, computePeopleStats, computeReactionDetail, computeTimingStats, submissionMeasurableSends, toFlags, type RecipientFlagsRow, type FunnelStep } from './campaign-funnel';
 
 export type { RecipientFlagsRow, FunnelStep };
 
@@ -51,6 +51,8 @@ export class CampaignAnalyticsService {
         lastInteractionAt: sql<string | null>`max(${campaignEvents.occurredAt})`,
         // Stored as UTC wall-clock (timestamp without time zone): read back as an explicit UTC ISO string.
         sentAt: sql<string | null>`to_char(min(${campaignEvents.occurredAt}) filter (where ${campaignEvents.eventType} = 'SENT'), 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`,
+        firstClickAt: sql<string | null>`to_char(min(${campaignEvents.occurredAt}) filter (where ${campaignEvents.eventType} = 'CLICKED'), 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`,
+        firstReportAt: sql<string | null>`to_char(min(${campaignEvents.occurredAt}) filter (where ${campaignEvents.eventType} = 'REPORTED'), 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`,
       })
       .from(campaignRecipients)
       .innerJoin(campaigns, eq(campaigns.id, campaignRecipients.campaignId))
@@ -110,25 +112,30 @@ export class CampaignAnalyticsService {
     // Reads the frozen version (name/category as they were when this campaign was created), not
     // the live scenario — a report about a past campaign shouldn't silently relabel itself
     // because someone renamed or recategorized the scenario afterwards.
-    let scenario: { name: string; category: string } | null = null;
+    let scenario: ScenarioFacts | null = null;
     if (campaign.scenarioVersionId) {
-      const [row] = await this.database.client.select({ name: scenarioVersions.name, category: scenarioVersions.category }).from(scenarioVersions).where(eq(scenarioVersions.id, campaign.scenarioVersionId));
-      scenario = row ?? null;
+      const [row] = await this.database.client
+        .select({ name: scenarioVersions.name, category: scenarioVersions.category, difficulty: scenarioVersions.difficulty, subject: scenarioVersions.subject, senderName: scenarioVersions.senderName, redFlags: scenarioVersions.redFlags })
+        .from(scenarioVersions)
+        .where(eq(scenarioVersions.id, campaign.scenarioVersionId));
+      scenario = row ? scenarioFactsOf(row) : null;
     }
 
     // "Previous campaign" = the last one completed before this one, for the score-trend insight.
     const previousConditions = [eq(campaigns.organizationId, organizationId), eq(campaigns.status, 'COMPLETED')];
     if (campaign.completedAt) previousConditions.push(lt(campaigns.completedAt, campaign.completedAt));
     const [previous] = await this.database.client
-      .select({ id: campaigns.id })
+      .select({ id: campaigns.id, name: campaigns.name, scenarioVersionId: campaigns.scenarioVersionId })
       .from(campaigns)
       .where(and(...previousConditions))
       .orderBy(desc(campaigns.completedAt))
       .limit(1);
     let previousScore: number | null = null;
+    let previousSent = 0;
     if (previous && !suppressed) {
       const previousRows = await this.recipientFlags(organizationId, [previous.id], options.employeeIds);
-      previousScore = previousRows.filter((r) => r.sent).length > 0 ? buildKpis(previousRows).awarenessScore : null;
+      previousSent = previousRows.filter((r) => r.sent).length;
+      previousScore = previousSent > 0 ? buildKpis(previousRows).awarenessScore : null;
     }
 
     return {
@@ -145,8 +152,13 @@ export class CampaignAnalyticsService {
       funnel: funnel.steps,
       kpis,
       behaviorBreakdown: computeBehaviorBreakdown(rows),
+      reactionDetail: computeReactionDetail(rows),
+      people: computePeopleStats(rows, options.hideBelow ?? DEFAULT_MIN_GROUP_SIZE),
+      timing: computeTimingStats(rows),
+      submissionMeasurable: submissionMeasurableSends(rows),
+      previousCampaign: previous && !suppressed && previousScore !== null ? { name: previous.name, sent: previousSent, score: previousScore } : null,
       narrative: suppressed ? [] : buildNarrative(kpis),
-      insights: suppressed ? [] : buildInsights(kpis, previousScore),
+      insights: suppressed ? [] : buildInsights(kpis, previousScore, previousSent),
       privacy: { suppressed, minGroupSize: options.hideBelow ?? null },
       // What was set aside from every figure above, and why — so the report never hides that it filtered something.
       excludedInteractions: suppressed ? { automated: 0, late: 0, afterReveal: 0 } : await this.excludedInteractions(organizationId, campaignId, options.employeeIds),
@@ -155,11 +167,16 @@ export class CampaignAnalyticsService {
 
   /** People whose interactions were set aside (interaction-filter.ts): a link scanner's, after the observation window, or a report made after the learning page. */
   private async excludedInteractions(organizationId: string, campaignId: string, employeeIds?: string[]) {
-    if (employeeIds && employeeIds.length === 0) return { automated: 0, late: 0, afterReveal: 0 };
+    return this.excludedInteractionsOf(organizationId, [campaignId], employeeIds);
+  }
+
+  /** Same, over several campaigns: DISTINCT recipients (one person × one campaign) per reason. */
+  async excludedInteractionsOf(organizationId: string, campaignIds: string[], employeeIds?: string[]) {
+    if (campaignIds.length === 0 || (employeeIds && employeeIds.length === 0)) return { automated: 0, late: 0, afterReveal: 0 };
     const rows = await this.database.client
       .select({ reason: sql<string>`${campaignEvents.metadata}->>'reason'`, people: sql<number>`count(distinct ${campaignEvents.campaignRecipientId})`.mapWith(Number) })
       .from(campaignEvents)
-      .where(and(eq(campaignEvents.organizationId, organizationId), eq(campaignEvents.campaignId, campaignId), eq(campaignEvents.eventType, 'EXCLUDED_INTERACTION'), employeeIds ? inArray(campaignEvents.employeeId, employeeIds) : undefined))
+      .where(and(eq(campaignEvents.organizationId, organizationId), inArray(campaignEvents.campaignId, campaignIds), eq(campaignEvents.eventType, 'EXCLUDED_INTERACTION'), employeeIds ? inArray(campaignEvents.employeeId, employeeIds) : undefined))
       .groupBy(sql`${campaignEvents.metadata}->>'reason'`);
     const of = (reason: string) => rows.find((r) => r.reason === reason)?.people ?? 0;
     return { automated: of('automated'), late: of('late'), afterReveal: of('after-reveal') };
@@ -187,6 +204,11 @@ export class CampaignAnalyticsService {
     return {
       aggregate: aggregateOf(rows),
       behaviorBreakdown: computeBehaviorBreakdown(rows),
+      reactionDetail: computeReactionDetail(rows),
+      people: computePeopleStats(rows, minGroupSize),
+      timing: computeTimingStats(rows),
+      submissionMeasurable: submissionMeasurableSends(rows),
+      excluded: await this.excludedInteractionsOf(organizationId, campaignIds, employeeIds),
       population: await this.populationOf(organizationId, rows, minGroupSize),
       campaigns: comparisonOf(meta, rows, scoped, await this.scenariosOf(meta)),
       scoreTrend: scoreTrendOf(meta, rows, scoped),
@@ -397,6 +419,7 @@ export class CampaignAnalyticsService {
         startedAt: campaigns.startedAt,
         completedAt: campaigns.completedAt,
         scenarioVersionId: campaigns.scenarioVersionId,
+        landingPageTemplateId: campaigns.landingPageTemplateId,
       })
       .from(campaigns)
       .where(and(inArray(campaigns.id, campaignIds), eq(campaigns.organizationId, organizationId)));
@@ -404,12 +427,15 @@ export class CampaignAnalyticsService {
     return rows.sort((x, y) => (position.get(x.id) ?? 0) - (position.get(y.id) ?? 0));
   }
 
-  private async scenariosOf(meta: CampaignMeta[]) {
+  private async scenariosOf(meta: CampaignMeta[]): Promise<Map<string, ScenarioFacts>> {
     const scenarioIds = [...new Set(meta.map((c) => c.scenarioVersionId).filter((id): id is string => Boolean(id)))];
     const scenarioRows = scenarioIds.length > 0
-      ? await this.database.client.select({ id: scenarioVersions.id, name: scenarioVersions.name, category: scenarioVersions.category }).from(scenarioVersions).where(inArray(scenarioVersions.id, scenarioIds))
+      ? await this.database.client
+          .select({ id: scenarioVersions.id, name: scenarioVersions.name, category: scenarioVersions.category, difficulty: scenarioVersions.difficulty, subject: scenarioVersions.subject, senderName: scenarioVersions.senderName, redFlags: scenarioVersions.redFlags })
+          .from(scenarioVersions)
+          .where(inArray(scenarioVersions.id, scenarioIds))
       : [];
-    return new Map(scenarioRows.map((row) => [row.id, { name: row.name, category: row.category }]));
+    return new Map(scenarioRows.map((row) => [row.id, scenarioFactsOf(row)]));
   }
 
   async behaviorBreakdown(organizationId: string, campaignIds: string[], employeeIds?: string[]) {
@@ -440,9 +466,27 @@ export class CampaignAnalyticsService {
   }
 }
 
+/** What a report may say about the lure of a campaign — the FROZEN scenario version (a renamed scenario never relabels a past
+ * campaign). `subject` has its merge fields neutralised: a report never carries a recipient's name. */
+export type ScenarioFacts = { name: string; category: string; difficulty: string; subject: string; senderName: string; redFlags: string[] };
+
+const MERGE_FIELD = /\{\{[^}]*\}\}|\[\[[^\]]*\]\]|%[A-Za-z_]+%/g;
+
+export function scenarioFactsOf(row: { name: string; category: string; difficulty: string; subject: string; senderName: string; redFlags: unknown }): ScenarioFacts {
+  const flags = Array.isArray(row.redFlags) ? row.redFlags : [];
+  return {
+    name: row.name,
+    category: row.category,
+    difficulty: row.difficulty,
+    subject: String(row.subject ?? '').replace(MERGE_FIELD, '[…]').trim(),
+    senderName: String(row.senderName ?? '').replace(MERGE_FIELD, '[…]').trim(),
+    redFlags: flags.map((f) => (typeof f === 'string' ? f : typeof (f as { text?: unknown })?.text === 'string' ? (f as { text: string }).text : typeof (f as { label?: unknown })?.label === 'string' ? (f as { label: string }).label : '')).map((t) => t.trim()).filter(Boolean),
+  };
+}
+
 type CampaignMeta = {
   id: string; name: string; status: (typeof campaigns.$inferSelect)['status']; objective?: (typeof campaigns.$inferSelect)['objective'];
-  startedAt?: Date | null; completedAt: Date | null; scenarioVersionId?: string | null;
+  startedAt?: Date | null; completedAt: Date | null; scenarioVersionId?: string | null; landingPageTemplateId?: string | null;
 };
 
 function byCampaignId(rows: RecipientFlagsRow[]) {
@@ -464,7 +508,7 @@ function aggregateOf(rows: RecipientFlagsRow[]) {
 }
 
 /** One row per campaign (in `meta` order); with a people scope, only campaigns that reached them. */
-function comparisonOf(meta: CampaignMeta[], rows: RecipientFlagsRow[], scoped: boolean, scenarioById: Map<string, { name: string; category: string }>) {
+function comparisonOf(meta: CampaignMeta[], rows: RecipientFlagsRow[], scoped: boolean, scenarioById: Map<string, ScenarioFacts>) {
   const byCampaign = byCampaignId(rows);
   return meta.filter((campaign) => !scoped || byCampaign.has(campaign.id)).map((campaign) => {
     const campaignRows = byCampaign.get(campaign.id) ?? [];
@@ -478,6 +522,8 @@ function comparisonOf(meta: CampaignMeta[], rows: RecipientFlagsRow[], scoped: b
       startedAt: campaign.startedAt,
       completedAt: campaign.completedAt,
       scenario: campaign.scenarioVersionId ? scenarioById.get(campaign.scenarioVersionId) ?? null : null,
+      /** Whether the campaign had a page to type on: without one, no submission can exist and its rate says nothing. */
+      hasLandingPage: Boolean(campaign.landingPageTemplateId),
       funnel: funnel.steps,
       behaviorBreakdown: computeBehaviorBreakdown(campaignRows),
       kpis,

@@ -1,6 +1,6 @@
 "use client";
 
-import { Copy, Eye, Globe2, Languages, MoreHorizontal, Pencil, Power, Trash2 } from 'lucide-react';
+import { Copy, Eye, Globe2, Languages, MoreHorizontal, Pencil, Power, Star, TextCursorInput, Trash2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { TemplateThumbnail, type ThumbnailSource } from './TemplateThumbnail';
 import { languageFlag, languageLabel } from '../lib/template-languages';
@@ -13,6 +13,7 @@ export type GalleryTemplate = ThumbnailSource & {
   isActive: boolean;
   organizationId: string | null;
   createdAt: string;
+  updatedAt?: string;
   usageCount?: number;
 };
 
@@ -33,6 +34,10 @@ export function TemplateGalleryCard({
   onToggleActive,
   onDelete,
   deleteDisabledReason,
+  favorite,
+  onToggleFavorite,
+  onRename,
+  onDetails,
   /** GET path rendering the template exactly as stored (no re-sanitization) — see
    * PageTemplatesService/EmailTemplatesService.renderPreview. Omit only for content that has no
    * stored id yet. */
@@ -53,6 +58,12 @@ export function TemplateGalleryCard({
   /** Shown as the delete button's tooltip and disables it, instead of letting the person open a
    * confirmation that the server will reject anyway (e.g. a template still used by a campaign). */
   deleteDisabledReason?: string;
+  /** Personal bookmark (library of one's own templates). */
+  favorite?: boolean;
+  onToggleFavorite?: () => void;
+  onRename?: () => void;
+  /** Description, category, language, status: the details page, for a template whose content opens in the Studio. */
+  onDetails?: () => void;
   remotePath?: string;
   extra?: ReactNode;
 }) {
@@ -60,7 +71,7 @@ export function TemplateGalleryCard({
     statusBadge?.tone === 'draft' ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300' : statusBadge?.tone === 'inactive' ? 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300';
 
   return (
-    <article aria-label={template.name} className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 transition hover:shadow-md hover:shadow-slate-900/5">
+    <article aria-label={template.name} className="group relative flex flex-col overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 transition hover:shadow-md hover:shadow-slate-900/5">
       <button type="button" onClick={onPreview} aria-label={`Prévisualiser ${template.name}`} className="relative block w-full border-b border-slate-100 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-400 dark:border-slate-800">
         <TemplateThumbnail template={template} remotePath={remotePath} />
         <div className="absolute inset-0 flex items-center justify-center bg-slate-950/0 opacity-0 transition group-hover:bg-slate-950/30 group-hover:opacity-100 group-focus-within:opacity-100 motion-reduce:transition-none">
@@ -71,6 +82,9 @@ export function TemplateGalleryCard({
         )}
       </button>
 
+      {onToggleFavorite && (
+        <button type="button" onClick={onToggleFavorite} aria-pressed={favorite} aria-label={favorite ? `Retirer « ${template.name} » des favoris` : `Ajouter « ${template.name} » aux favoris`} className={`absolute right-2 top-2 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white/95 shadow-sm outline-none ring-1 ring-slate-200 backdrop-blur focus-visible:ring-2 focus-visible:ring-violet-400 dark:bg-slate-900/95 dark:ring-slate-700 ${favorite ? 'text-amber-500' : 'text-slate-400 opacity-0 hover:text-amber-500 group-hover:opacity-100 focus-visible:opacity-100'}`}><Star size={15} aria-hidden fill={favorite ? 'currentColor' : 'none'} /></button>
+      )}
       <div className="flex flex-1 flex-col p-4">
         <div className="flex items-start justify-between gap-2">
           <p className="truncate text-sm font-bold text-slate-900 dark:text-slate-100" title={template.name}>{template.name}</p>
@@ -86,7 +100,7 @@ export function TemplateGalleryCard({
         </div>
 
         <div className="mt-3 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-          <span>{formatDate(template.createdAt)}</span>
+          <span title={`Créé le ${formatDate(template.createdAt)}`}>{template.updatedAt ? `Modifié le ${formatDate(template.updatedAt)}` : formatDate(template.createdAt)}</span>
           {typeof template.usageCount === 'number' && (
             <span className={template.usageCount > 0 ? 'font-semibold text-slate-700 dark:text-slate-300' : ''}>
               {template.usageCount === 0 ? 'Jamais utilisé' : `${template.usageCount} campagne${template.usageCount > 1 ? 's' : ''}`}
@@ -99,6 +113,8 @@ export function TemplateGalleryCard({
         {(() => {
           const primary = onEdit ? { label: 'Modifier', icon: <Pencil size={13} aria-hidden />, run: onEdit } : onDuplicate ? { label: 'Dupliquer', icon: <Copy size={13} aria-hidden />, run: onDuplicate } : null;
           const items = [
+            ...(onDetails ? [{ label: 'Informations', icon: <Pencil size={14} />, onClick: onDetails }] : []),
+            ...(onRename ? [{ label: 'Renommer', icon: <TextCursorInput size={14} />, onClick: onRename }] : []),
             ...(onEdit && onDuplicate ? [{ label: 'Dupliquer', icon: <Copy size={14} />, onClick: onDuplicate }] : []),
             ...(onTranslate ? [{ label: 'Traduire', icon: <Languages size={14} />, onClick: onTranslate }] : []),
             ...(onToggleActive ? [{ label: template.isActive ? 'Désactiver' : 'Activer', icon: <Power size={14} />, onClick: onToggleActive }] : []),

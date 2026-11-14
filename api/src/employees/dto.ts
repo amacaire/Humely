@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { IsArray, IsEmail, IsIn, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import { IsArray, IsEmail, IsIn, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min, MinLength } from 'class-validator';
 
 // Limits match the columns (employees.first_name/last_name varchar(120), email varchar(255)): anything longer is a clear 400,
 // never a database error. Names are trimmed first, so a name made only of spaces is refused as empty.
@@ -82,6 +82,12 @@ export class ImportEmployeesDto {
   @IsString()
   @MinLength(1)
   csv!: string;
+
+  /** The number of course assignments (invitations) the preview announced. When given, an import whose real effect differs is refused (409) before anything is written. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  expectedInvitations?: number;
 }
 
 export class BulkEmployeeIdsDto {

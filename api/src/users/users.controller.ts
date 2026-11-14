@@ -4,7 +4,7 @@ import { Request } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PermissionsGuard, loadEffectivePermissions } from '../auth/permissions.guard';
 import { PlatformAdminGuard } from '../auth/platform-admin.guard';
-import { RequirePermissions } from '../auth/require-permissions.decorator';
+import { RequirePermissions, AnyMember } from '../auth/require-permissions.decorator';
 import { TenantService, AuthenticatedUser } from '../tenant/tenant.service';
 import { AuditService } from '../audit/audit.service';
 import { DatabaseService } from '../db/database.service';
@@ -30,6 +30,7 @@ export class UsersController {
 
   /** No permission gate: every authenticated user needs this to render a create/edit form. */
   @Get('permission-catalog')
+  @AnyMember('the static list of permission names the roles editor displays; it holds no data of the organisation')
   getCatalog() {
     return this.usersService.getPermissionCatalog();
   }

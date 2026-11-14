@@ -1,7 +1,7 @@
 // Pure domain types of the Human Risk Management engine. No framework / DB imports on purpose:
 // everything under engine/ must stay unit-testable under Jest (which cannot load @nestjs ESM).
 
-export type SignalCategory = 'PHISHING' | 'CREDENTIAL' | 'REPORTING' | 'ATTACHMENT' | 'QR' | 'SMISHING' | 'VISHING' | 'TRAINING' | 'RETEST';
+export type SignalCategory = 'PHISHING' | 'CREDENTIAL' | 'REPORTING' | 'TRAINING' | 'RETEST';
 
 export type SignalType =
   | 'EXPOSED'
@@ -9,10 +9,6 @@ export type SignalType =
   | 'CLICKED'
   | 'LANDING_VISITED'
   | 'CREDENTIAL_INTERACTION'
-  | 'ATTACHMENT_INTERACTION'
-  | 'QR_INTERACTION'
-  | 'SMISHING_INTERACTION'
-  | 'VISHING_INTERACTION'
   | 'REPORTED'
   | 'TRAINING_ASSIGNED'
   | 'TRAINING_COMPLETED'
@@ -20,7 +16,8 @@ export type SignalType =
   | 'RETEST_SUCCESS'
   | 'RETEST_FAILURE';
 
-export type SimulationChannel = 'EMAIL' | 'ATTACHMENT' | 'QR' | 'SMISHING' | 'VISHING';
+/** Only e-mail simulations exist as a data source today. A channel is added here the day a campaign type can actually produce its events. */
+export type SimulationChannel = 'EMAIL';
 
 export type RiskSeverity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
 export type RiskLevel = 'VERY_LOW' | 'LOW' | 'MODERATE' | 'HIGH' | 'VERY_HIGH';
@@ -29,7 +26,9 @@ export type DataQuality = 'LOW' | 'MEDIUM' | 'HIGH';
 export type RiskTrend = 'IMPROVING' | 'STABLE' | 'DETERIORATING' | 'INSUFFICIENT_DATA';
 export type Momentum = 'IMPROVING_CONSISTENTLY' | 'DETERIORATING_RAPIDLY' | 'STABLE' | 'VOLATILE' | 'UNKNOWN';
 
-export const DIMENSION_KEYS = ['phishing', 'credential', 'reporting', 'attachment', 'socialEngineering', 'trainingEngagement', 'improvement'] as const;
+/** The measured dimensions of the model. `trainingEngagement` and `improvement` are shown together as one behaviour (see behaviors.ts). Attachments and
+ * social engineering (QR, SMS, calls) were removed from HRM_V1: no campaign type could ever produce their events, so they were never measured. */
+export const DIMENSION_KEYS = ['phishing', 'credential', 'reporting', 'trainingEngagement', 'improvement'] as const;
 export type DimensionKey = (typeof DIMENSION_KEYS)[number];
 export type DimensionScores = Record<DimensionKey, number | null>;
 

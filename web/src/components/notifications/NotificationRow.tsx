@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertTriangle, Archive, CheckCircle2, Clock, FileBarChart, Mail, MailOpen, Radar, RefreshCw, ShieldAlert, Undo2, XOctagon, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, Archive, CreditCard, Users, CheckCircle2, Clock, FileBarChart, Mail, MailOpen, Radar, RefreshCw, ShieldAlert, Undo2, XOctagon, type LucideIcon } from 'lucide-react';
 import { countLabel, formatAbsolute, formatRelativeTime, isUnread, stateLabel, TYPE_LABEL, type Notification, type NotificationType, type Severity } from '../../lib/notifications';
 
 const ICON: Record<NotificationType, LucideIcon> = {
@@ -14,6 +14,9 @@ const ICON: Record<NotificationType, LucideIcon> = {
   SENTINEL_ATTENTION: Radar,
   ORGANIZATION_DELETION: AlertTriangle,
   SECURITY_POLICY_CHANGED: ShieldAlert,
+  BILLING_ATTENTION: CreditCard,
+  TRIAL_ENDING: Clock,
+  SEAT_LIMIT_REACHED: Users,
 };
 
 /** Colour carries the severity, and so does the icon and the wording read by a screen reader: never the colour alone. */

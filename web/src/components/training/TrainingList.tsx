@@ -56,7 +56,7 @@ export function TrainingList({ courses, canEdit, sort, onSort, onAssign, onDupli
             const editable = canEdit && !t.isPlatform && t.status !== 'ARCHIVED';
             const assignable = Boolean(onAssign) && canEdit && (!t.isPlatform || t.studio) && t.status === 'PUBLISHED';
             // Same rule as TrainingCard: copying a Humely course is never gated by `editable` (the SOURCE's own
-            // editability) — it always creates a new, independent, organization-owned draft under "Mes cours".
+            // editability) — it always creates a new, independent, organization-owned draft under "Mes formations".
             // `onDuplicate`'s own presence already reflects training.create (gated upstream), a distinct
             // permission from training.edit (docs/audits/permissions-audit.md §J action #15) — not `canEdit`.
             const duplicable = t.status !== 'ARCHIVED';

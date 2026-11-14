@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, Post, Put, Req, UseGuards } from '@nestjs/common';
-import { IsArray, IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsArray, IsBoolean, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import type { Request } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PlatformAdminGuard } from '../auth/platform-admin.guard';
@@ -12,6 +12,10 @@ class SaveOfferDto {
   @IsArray() tiers!: unknown[];
   @IsString() @MaxLength(20_000) terms!: string;
   @IsBoolean() selfServiceEnabled!: boolean;
+  /** What the tiers count: billable clients (default) or billable collaborators across the reseller's clients. */
+  @IsOptional() @IsIn(['CLIENTS', 'COLLABORATORS']) tierBasis?: 'CLIENTS' | 'COLLABORATORS';
+  /** Whether a reseller may be billed wholesale for the clients it assigns to partner billing. Off until the platform decides. */
+  @IsOptional() @IsBoolean() wholesaleEnabled?: boolean;
 }
 
 /** The partner offer, set by the platform: the volume grid (nothing is invented — it stays empty until the platform defines it) and the terms. */

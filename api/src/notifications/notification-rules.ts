@@ -5,7 +5,7 @@
 
 export const NOTIFICATION_TYPES = [
   'CAMPAIGN_COMPLETED', 'REAL_PHISHING_REPORT', 'PROGRAM_APPROVAL_NEEDED', 'DIRECTORY_SYNC_ATTENTION', 'ORGANIZATION_DELETION', 'SECURITY_POLICY_CHANGED',
-  'CAMPAIGN_REPORT_READY', 'CAMPAIGN_FAILED', 'PROGRAM_RUN_FAILED', 'SENTINEL_ATTENTION',
+  'CAMPAIGN_REPORT_READY', 'CAMPAIGN_FAILED', 'PROGRAM_RUN_FAILED', 'SENTINEL_ATTENTION', 'BILLING_ATTENTION', 'TRIAL_ENDING', 'SEAT_LIMIT_REACHED',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -19,6 +19,9 @@ export const SEVERITY_BY_TYPE: Record<NotificationType, Severity> = {
   PROGRAM_RUN_FAILED: 'CRITICAL',
   DIRECTORY_SYNC_ATTENTION: 'CRITICAL',
   SENTINEL_ATTENTION: 'CRITICAL',
+  BILLING_ATTENTION: 'CRITICAL',
+  TRIAL_ENDING: 'ACTION',
+  SEAT_LIMIT_REACHED: 'ACTION',
   ORGANIZATION_DELETION: 'CRITICAL',
   PROGRAM_APPROVAL_NEEDED: 'ACTION',
   REAL_PHISHING_REPORT: 'ACTION',
@@ -63,8 +66,14 @@ export const groupKeys = {
   directoryHeld: (connectionId: string) => `directory-held:${connectionId}`,
   programApproval: (programId: string) => `program-approval:${programId}`,
   programFailed: (programId: string) => `program-failed:${programId}`,
+  programInvites: (programId: string) => `program-invites:${programId}`,
+  programOverdue: (programId: string) => `program-overdue:${programId}`,
+  programProposalStale: (programId: string) => `program-proposal-stale:${programId}`,
   campaignFailed: (campaignId: string) => `campaign-failed:${campaignId}`,
   sentinelRun: (connectionId: string) => `sentinel-run:${connectionId}`,
+  billingAttention: (organizationId: string) => `billing-attention:${organizationId}`,
+  trialEnding: (organizationId: string, daysLeft: number) => `trial-ending:${organizationId}:${daysLeft}`,
+  seatLimit: (organizationId: string) => `seat-limit:${organizationId}`,
 };
 
 export function truncate(text: string, max: number): string {

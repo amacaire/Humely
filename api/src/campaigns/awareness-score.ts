@@ -5,7 +5,22 @@
  * real-world compromise. The exact wording below (`SCORE_EXPLANATION`) is returned by the API
  * and rendered verbatim by the frontend, so the formula can never drift out of sync with its
  * own documentation.
+ *
+ * CONVENTIONS — one definition per level, the same in the dashboard, the campaign report, the organisation report and the PDF:
+ *   - Individual score: one SEND (one person × one campaign) → `scoreRecipient`, the scale below.
+ *   - Campaign score: the rounded mean of the individual scores of the campaign's sends.
+ *   - Organisation / period / group score: the rounded mean of the individual scores of ALL the sends in the scope. It is the mean of
+ *     the campaign scores WEIGHTED BY THEIR NUMBER OF SENDS — never their simple mean (a 3-send test would weigh as much as a
+ *     36-send campaign). A chart that draws a reference line for a period draws THIS value.
+ *   - Evolution: the difference, in points, between two scores computed with the same model version, and stated only when both
+ *     sides rest on enough sends (reports/reliability.ts).
+ *
+ * VERSIONING — `SCORE_MODEL_VERSION` names the scale below. A change to any point value is a NEW version (AWS_V2…), never an edit
+ * of this one: archived reports keep their frozen figures and their frozen `scoreExplanation`, and say which version produced
+ * them. The open-pixel question (below) is documented, measured (`scoreIgnoringOpens`) and reported as a sensitivity, not
+ * silently "fixed" — doing so would make every historical score incomparable.
  */
+export const SCORE_MODEL_VERSION = 'AWS_V1';
 
 export type RecipientBehaviorFlags = {
   opened: boolean;
@@ -48,6 +63,17 @@ export function scoreRecipient(flags: RecipientBehaviorFlags): number {
   if (flags.clicked || flags.visited) return POINTS.CLICKED + bonus;
   if (flags.opened) return POINTS.OPENED_ONLY;
   return POINTS.IGNORED;
+}
+
+/**
+ * Sensitivity of the model to the tracking pixel. "Opened, nothing else" (75) ranks below "no interaction measured" (90), but an
+ * open is only DETECTED when the mail client loads the pixel — some block it, some preload it for everyone (reports show this as
+ * "indicatif"). This variant scores a detected open like no measured interaction, i.e. as if the pixel did not exist. The
+ * difference with `scoreRecipient` over a scope is how much the headline score depends on the pixel. It is reported next to the
+ * score; it is NOT a second score and changes no stored figure.
+ */
+export function scoreIgnoringOpens(flags: RecipientBehaviorFlags): number {
+  return scoreRecipient({ ...flags, opened: false });
 }
 
 export function badgeForRecipient(flags: RecipientBehaviorFlags): BehaviorBadge {

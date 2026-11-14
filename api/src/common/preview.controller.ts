@@ -52,7 +52,9 @@ export class PreviewController {
       let html: string;
       try {
         const doc = validateBlockDocument(body.blocks);
-        const raw = body.templateKind === 'EMAIL' ? compileEmailHtml(renderBlocksToEmailHtml(doc)) : renderBlocksToLandingHtml(doc);
+        // The preview is shown in a sandboxed frame with no origin of its own, so an uploaded asset needs an absolute URL on this API.
+        const ctx = { assetBase: process.env.API_URL ?? 'http://localhost:3001' };
+        const raw = body.templateKind === 'EMAIL' ? compileEmailHtml(renderBlocksToEmailHtml(doc, ctx)) : renderBlocksToLandingHtml(doc, ctx);
         html = sanitizeTemplateHtmlAllowingStyle(raw);
       } catch (error) {
         throw new BadRequestException((error as Error).message);

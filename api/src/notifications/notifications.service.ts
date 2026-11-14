@@ -106,6 +106,13 @@ export class NotificationsService {
    * PermissionsGuard enforces, so the recipients can never drift from who can act. `alsoUserIds`: people to add whatever their permissions
    * (a campaign's creator), still only if they are active members. */
   async notifyUsersWithPermission(organizationId: string, permissionKey: string, input: NotifyInput, options: { alsoUserIds?: string[] } = {}) {
+    const { eligibleIds, activeIds } = await this.membersWithPermission(organizationId, permissionKey);
+    const extra = (options.alsoUserIds ?? []).filter((id) => activeIds.has(id));
+    await this.deliver(organizationId, [...eligibleIds, ...extra], input);
+  }
+
+  /** The active members who hold `permissionKey`, by the very rule PermissionsGuard applies (so recipients never drift from who can act). */
+  private async membersWithPermission(organizationId: string, permissionKey: string) {
     const members = await this.db
       .select({
         userId: organizationMembers.userId,
@@ -119,13 +126,18 @@ export class NotificationsService {
       .innerJoin(users, eq(users.id, organizationMembers.userId))
       .leftJoin(customRoles, eq(customRoles.id, organizationMembers.customRoleId))
       .where(and(eq(organizationMembers.organizationId, organizationId), eq(organizationMembers.status, 'ACTIVE'), eq(users.isActive, true)));
-
     const eligibleIds = members
       .filter((m) => effectivePermissions(m.role as Role, m.grants as string[], m.revokes as string[], m.customRoleId ? (m.customRolePermissions as string[]) : undefined).includes(permissionKey))
       .map((m) => m.userId);
-    const alsoActive = new Set(members.map((m) => m.userId));
-    const extra = (options.alsoUserIds ?? []).filter((id) => alsoActive.has(id));
-    await this.deliver(organizationId, [...eligibleIds, ...extra], input);
+    return { eligibleIds, activeIds: new Set(members.map((m) => m.userId)) };
+  }
+
+  /** The e-mail addresses of the people who hold `permissionKey` in the organisation (for the e-mails the platform sends about the subscription). */
+  async emailsForPermission(organizationId: string, permissionKey: string): Promise<string[]> {
+    const { eligibleIds } = await this.membersWithPermission(organizationId, permissionKey);
+    if (eligibleIds.length === 0) return [];
+    const rows = await this.db.select({ email: users.email }).from(users).where(inArray(users.id, eligibleIds));
+    return [...new Set(rows.map((r) => r.email).filter((e): e is string => Boolean(e)))];
   }
 
   /* ─── Reading ─────────────────────────────────────────────────────────────────────────────────────────────────────── */

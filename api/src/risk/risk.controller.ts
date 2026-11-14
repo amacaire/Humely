@@ -20,7 +20,9 @@ import { RiskRecommendationService } from './risk-recommendation.service';
 import { RiskInsightsService } from './risk-insights.service';
 import { RiskExportPdfService } from './risk-export-pdf.service';
 import { buildRiskExportCsv, type RiskExportOverview } from './risk-export';
-import { SimulateDto } from './risk.dto';
+import { EntitlementsService } from '../commercial/entitlements.service';
+import { toLiteOverview, toLiteTrend } from './overview-lite';
+import { FeatureGuard, RequireFeature } from '../commercial/feature.guard';
 
 type Req = Request & { user?: AuthenticatedUser };
 
@@ -33,7 +35,7 @@ const SORTS = ['priority', 'score', 'name', 'lastAssessment'] as const;
  * no endpoint accepts an organizationId, and none accepts a score: scores are only ever computed by the backend.
  */
 @Controller('api/v1/risk')
-@UseGuards(JwtAuthGuard, PermissionsGuard, ModuleGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard, ModuleGuard, FeatureGuard)
 @RequireModule('RISK')
 export class RiskController {
   constructor(
@@ -47,6 +49,7 @@ export class RiskController {
     private readonly insights: RiskInsightsService,
     private readonly organizations: OrganizationsService,
     private readonly exportPdf: RiskExportPdfService,
+    private readonly entitlements: EntitlementsService,
   ) {}
 
   private async canSeeIndividuals(req: Req, organizationId: string) {
@@ -67,7 +70,11 @@ export class RiskController {
   @RequirePermissions('risk.view')
   async overview(@Req() req: Req, @Query('period') period?: string, @Query('groupId', new LooseUuidPipe(true)) groupId?: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
-    const overview = await this.query.getOverview(organizationId, { period: parsePeriod(period), groupId, canSeeIndividuals: await this.canSeeIndividuals(req, organizationId) });
+    // Without `risk.detail` (Essentiel) the organisation gets the global score and its trend only; looking at one group is part of the detail.
+    const detail = await this.entitlements.can(organizationId, 'risk.detail', { write: false });
+    if (!detail && groupId) await this.entitlements.assertFeature(organizationId, 'risk.detail', { write: false });
+    const overview = await this.query.getOverview(organizationId, { period: parsePeriod(period), groupId, canSeeIndividuals: detail && (await this.canSeeIndividuals(req, organizationId)) });
+    if (!detail) return toLiteOverview(overview);
     // Post-phishing learning KPIs (counts only). Kept beside — never inside — the risk score.
     return { ...overview, learning: await this.learning.summarize(organizationId) };
   }
@@ -76,11 +83,15 @@ export class RiskController {
   @RequirePermissions('risk.view')
   async trend(@Req() req: Req, @Query('period') period?: string, @Query('groupId', new LooseUuidPipe(true)) groupId?: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
+    const detail = await this.entitlements.can(organizationId, 'risk.detail', { write: false });
+    if (!detail && groupId) await this.entitlements.assertFeature(organizationId, 'risk.detail', { write: false });
     const o = await this.query.getOverview(organizationId, { period: parsePeriod(period), groupId, canSeeIndividuals: false });
+    if (!detail) return toLiteTrend({ period: o.period, series: o.series, markers: o.markers, hero: o.hero });
     return { period: o.period, series: o.series, markers: o.markers, hero: o.hero };
   }
 
   @Get('distribution')
+  @RequireFeature('risk.detail')
   @RequirePermissions('risk.view')
   async distribution(@Req() req: Req, @Query('groupId', new LooseUuidPipe(true)) groupId?: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
@@ -89,6 +100,7 @@ export class RiskController {
   }
 
   @Get('factors')
+  @RequireFeature('risk.detail')
   @RequirePermissions('risk.view')
   async factors(@Req() req: Req, @Query('groupId', new LooseUuidPipe(true)) groupId?: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
@@ -97,6 +109,7 @@ export class RiskController {
   }
 
   @Get('dimensions')
+  @RequireFeature('risk.detail')
   @RequirePermissions('risk.view')
   async dimensions(@Req() req: Req, @Query('groupId', new LooseUuidPipe(true)) groupId?: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
@@ -105,6 +118,7 @@ export class RiskController {
   }
 
   @Get('recommendations')
+  @RequireFeature('risk.detail')
   @RequirePermissions('risk.view')
   async listRecommendations(@Req() req: Req) {
     const organizationId = this.tenantService.requireTenantId(req.user);
@@ -114,27 +128,15 @@ export class RiskController {
 
   /** Priority actions grouped by finding: how many people, how urgent, what to do. Aggregates only unless the viewer may see individuals. */
   @Get('action-center')
+  @RequireFeature('risk.detail')
   @RequirePermissions('risk.view')
   async actionCenter(@Req() req: Req) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     return this.insights.actionCenter(organizationId, await this.canSeeIndividuals(req, organizationId));
   }
 
-  @Get('simulator')
-  @RequirePermissions('risk.view')
-  simulatorOptions(@Req() req: Req) {
-    return this.insights.simulatorOptions(this.tenantService.requireTenantId(req.user));
-  }
-
-  /** "What if": an estimate of the model on modified data, computed here from the organisation's own data — nothing comes from the client. */
-  @Post('simulate')
-  @RequirePermissions('risk.view')
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  simulate(@Req() req: Req, @Body() body: SimulateDto) {
-    return this.insights.simulate(this.tenantService.requireTenantId(req.user), body);
-  }
-
   @Post('recommendations/:id/dismiss')
+  @RequireFeature('risk.detail')
   @RequirePermissions('risk.manage')
   async dismiss(@Req() req: Req, @Param('id', LooseUuidPipe) id: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
@@ -144,6 +146,7 @@ export class RiskController {
   }
 
   @Get('employees')
+  @RequireFeature('risk.detail')
   @RequirePermissions('risk.individual.view')
   async employees(
     @Req() req: Req,
@@ -154,6 +157,8 @@ export class RiskController {
     @Query('trend') trend?: string,
     @Query('groupId', new LooseUuidPipe(true)) groupId?: string,
     @Query('dimension') dimension?: string,
+    @Query('behavior') behavior?: string,
+    @Query('support') support?: string,
     @Query('sort') sort?: string,
     @Query('rule') rule?: string,
   ) {
@@ -166,12 +171,24 @@ export class RiskController {
       trend: ['IMPROVING', 'STABLE', 'DETERIORATING', 'INSUFFICIENT_DATA'].includes(trend ?? '') ? trend : undefined,
       groupId,
       dimension,
+      behavior,
+      support,
       sort: (SORTS as readonly string[]).includes(sort ?? '') ? (sort as EmployeeListFilters['sort']) : undefined,
     };
     // An Action Center item resolved to its people on the server; an unknown code simply matches nobody.
     if (rule !== undefined) filters.ids = /^[A-Z_]{3,60}$/.test(rule) ? await this.insights.employeeIdsFor(organizationId, rule) : [];
     filters.scopedIds = await loadScopedEmployeeIds(this.database, req.user!.sub, organizationId);
-    return this.query.listEmployees(organizationId, filters);
+    const result = await this.query.listEmployees(organizationId, filters);
+    // Opening the people list is a consultation of named scores: it is recorded, whatever the filters. The record holds who, when, what scope and how many results —
+    // never a name, a score or the text of a search (only that one was typed).
+    await this.audit.record({
+      organizationId,
+      actorEmail: req.user!.email,
+      action: 'RISK_INDIVIDUAL_LIST_VIEWED',
+      resourceType: 'risk_individual_list',
+      metadata: { resultCount: result.items.length, total: result.total, page: result.page, filters: { level, trend, support, behavior, groupId, rule, search: Boolean(search) }, scoped: filters.scopedIds !== null },
+    });
+    return result;
   }
 
   /** Consulting a named risk profile is auditable on its own, independently of any later export or
@@ -179,6 +196,7 @@ export class RiskController {
    * §15.5. Logged only on a successful read: a lookup that 404s (wrong id, wrong organization) never
    * reaches this line, so it is never recorded as having been "viewed". */
   @Get('employees/:employeeId')
+  @RequireFeature('risk.detail')
   @RequirePermissions('risk.individual.view')
   async employee(@Req() req: Req, @Param('employeeId', LooseUuidPipe) employeeId: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
@@ -189,12 +207,14 @@ export class RiskController {
   }
 
   @Get('groups')
+  @RequireFeature('risk.detail')
   @RequirePermissions('risk.view')
   groups(@Req() req: Req) {
     return this.query.listGroups(this.tenantService.requireTenantId(req.user));
   }
 
   @Get('groups/:groupId')
+  @RequireFeature('risk.detail')
   @RequirePermissions('risk.view')
   async group(@Req() req: Req, @Param('groupId', LooseUuidPipe) groupId: string, @Query('period') period?: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
@@ -202,10 +222,15 @@ export class RiskController {
   }
 
   @Get('interventions')
+  @RequireFeature('risk.detail')
   @RequirePermissions('risk.view')
   async interventions(@Req() req: Req) {
     const organizationId = this.tenantService.requireTenantId(req.user);
-    return this.query.listInterventions(organizationId, await this.canSeeIndividuals(req, organizationId));
+    const individuals = await this.canSeeIndividuals(req, organizationId);
+    const result = await this.query.listInterventions(organizationId, individuals);
+    // With individual access the list names people: consulted like any other nominative data.
+    if (individuals && result.items) await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'RISK_INDIVIDUAL_INTERVENTIONS_VIEWED', resourceType: 'risk_interventions', metadata: { resultCount: result.items.length } });
+    return result;
   }
 
   @Get('model')
@@ -214,32 +239,50 @@ export class RiskController {
     return this.query.model(this.tenantService.requireTenantId(req.user));
   }
 
-  /** Exactly the aggregate dashboard — same `getOverview` call, same `canSeeIndividuals: false` the
-   * dashboard itself uses for its own trend/distribution/factors/dimensions routes — so a suppressed
-   * group or a confidentiality-gated field can never appear here just because the export took a
-   * different code path than the screen it mirrors. Gated by `risk.view` only: this never includes a
-   * named employee, so `risk.individual.view` is never required or checked. */
+  /**
+   * « Rapport direction »: the aggregate view, nothing else. Built from the very same payloads the screens use — `canSeeIndividuals` is false for EVERYBODY here, so
+   * a suppressed organisation or group, a count that would single people out, a person's name or score can never reach a report, whatever the reader may see on screen.
+   * Gated by `risk.view` (never `risk.individual.view`: there is no individual data to protect behind it). Every export is recorded.
+   */
+  private async reportPayload(organizationId: string, period: RiskPeriodKey, groupId?: string): Promise<RiskExportOverview> {
+    const overview = (groupId ? await this.query.getGroup(organizationId, groupId, period, false) : await this.query.getOverview(organizationId, { period, canSeeIndividuals: false })) as Record<string, unknown> & { group?: { name: string } };
+    const center = groupId ? null : await this.insights.actionCenter(organizationId, false);
+    return {
+      ...(overview as unknown as RiskExportOverview),
+      groupName: overview.group?.name ?? null,
+      actions: (center?.items ?? []).slice(0, 3).map((item) => ({
+        title: item.title,
+        reason: item.reason,
+        expectedOutcome: item.expectedOutcome,
+        howToKnow: item.howToKnow,
+        affectedText: item.affected === null ? null : `${item.affected} personne${item.affected > 1 ? 's' : ''}`,
+      })),
+      effects: center?.effects ?? null,
+    };
+  }
+
   @Get('export.csv')
+  @RequireFeature('risk.detail')
   @RequirePermissions('risk.view')
   async exportCsv(@Req() req: Req, @Res() res: Response, @Query('period') period?: string, @Query('groupId', new LooseUuidPipe(true)) groupId?: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
-    const overview = (await this.query.getOverview(organizationId, { period: parsePeriod(period), groupId, canSeeIndividuals: false })) as RiskExportOverview;
+    const report = await this.reportPayload(organizationId, parsePeriod(period), groupId);
+    await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'RISK_REPORT_EXPORTED', resourceType: 'risk_report', metadata: { format: 'csv', period: parsePeriod(period), groupId: groupId ?? null } });
     res.set('Content-Type', 'text/csv; charset=utf-8');
-    res.set('Content-Disposition', `attachment; filename="risque-humain${groupId ? '-groupe' : ''}.csv"`);
-    res.send(buildRiskExportCsv(overview));
+    res.set('Content-Disposition', `attachment; filename="rapport-direction${groupId ? '-groupe' : ''}.csv"`);
+    res.send(buildRiskExportCsv(report));
   }
 
   @Get('export.pdf')
+  @RequireFeature('risk.detail')
   @RequirePermissions('risk.view')
   async exportPdfReport(@Req() req: Req, @Res() res: Response, @Query('period') period?: string, @Query('groupId', new LooseUuidPipe(true)) groupId?: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
-    const [overview, organization] = await Promise.all([
-      this.query.getOverview(organizationId, { period: parsePeriod(period), groupId, canSeeIndividuals: false }),
-      this.organizations.getCurrent(organizationId),
-    ]);
-    const pdf = await this.exportPdf.generate(overview as RiskExportOverview, organization.name);
+    const [report, organization] = await Promise.all([this.reportPayload(organizationId, parsePeriod(period), groupId), this.organizations.getCurrent(organizationId)]);
+    const pdf = await this.exportPdf.generate(report, organization.name);
+    await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'RISK_REPORT_EXPORTED', resourceType: 'risk_report', metadata: { format: 'pdf', period: parsePeriod(period), groupId: groupId ?? null } });
     res.set('Content-Type', 'application/pdf');
-    res.set('Content-Disposition', `attachment; filename="risque-humain${groupId ? '-groupe' : ''}.pdf"`);
+    res.set('Content-Disposition', `attachment; filename="${this.exportPdf.fileName(report, organization.name)}"`);
     res.send(pdf);
   }
 

@@ -6,6 +6,7 @@ import { ArrowLeft, Download } from 'lucide-react';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch, getAccessToken, HttpError, bearerHeaders } from '../../../../../lib/api';
+import { pdfDownloadName } from '../../../../../lib/report-pdf';
 import { useAuth } from '../../../../../lib/auth-context';
 import { useToast } from '../../../../../lib/toast-context';
 import { ReportOverviewView } from '../../../../../components/analytics/ReportOverviewView';
@@ -52,7 +53,7 @@ export default function ReportArchiveDetailPage() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${data.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf`;
+      a.download = pdfDownloadName(res, 'rapport-archive.pdf');
       document.body.appendChild(a);
       a.click();
       a.remove();

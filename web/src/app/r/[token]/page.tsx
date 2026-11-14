@@ -9,7 +9,6 @@ import { publicApiFetch, PublicApiError } from '../../../lib/api';
 import { FunnelChart, type FunnelStep } from '../../../components/analytics/FunnelChart';
 import { DonutChart } from '../../../components/analytics/DonutChart';
 import { BEHAVIOR_LABELS } from '../../../lib/report-overview';
-import { OBJECTIVE_LABEL } from '../../../components/campaigns/campaign-utils';
 
 type SharedReport = {
   organization: { name: string; logoDataUrl: string | null };
@@ -105,7 +104,7 @@ export default function SharedCampaignReportPage() {
       <div className="rounded-3xl border border-slate-200 bg-white p-6">
         <h1 className="text-2xl font-bold tracking-tight text-slate-950">{data.campaign.name}</h1>
         <p className="mt-1.5 text-sm text-slate-500">
-          {OBJECTIVE_LABEL[data.campaign.objective] ?? data.campaign.objective} · {data.kpis.targeted} destinataires
+          {data.kpis.targeted} destinataires
           {data.campaign.scenario && <> · Scénario : {data.campaign.scenario.name}</>}
           {data.campaign.completedAt && <> · Terminée le {dateFmt.format(new Date(data.campaign.completedAt))}</>}
         </p>

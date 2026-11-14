@@ -66,18 +66,19 @@ Conséquence : 1 clic sur 1 simulation ≈ 40/100 sur la dimension phishing, jam
 
 **Répétition** : bonus additif plafonné `min(15, 6 × (échecs sur 90 j − 1))`, à partir de 2 échecs.
 
-**Dimensions** (0–100, `null` si non mesurée ; les poids sont renormalisés sur les dimensions mesurées) :
+**Dimensions** (0–100, `null` si non mesurée ; les poids sont renormalisés sur les dimensions mesurées). Les dimensions `attachment` et `socialEngineering` (aucun producteur de signal) ont été **retirées** : les notes sont identiques avant/après (comparaison sur 400 profils et 5 agrégats), la version du moteur reste `HRM_V1`.
 
 | Dimension | Définition | Poids |
 |---|---|---|
 | Phishing | taux lissé de clics sur les simulations e‑mail (+ répétition) | 25 |
 | Credential | taux lissé de saisies sur les simulations **avec page de connexion** (+ répétition) | 45 |
 | Reporting | `100 × (1 − taux de signalement lissé)` | 20 |
-| Attachment / Social engineering | même logique, canaux non produits en V1 → **non mesurées** | 35 / 30 |
 | Training engagement | complétion pondérée récence (une formation < 7 j n'est pas comptée en retard) | 10 |
 | Improvement | `50 + 60 × (échecs récents − échecs précédents) + retests`, affichée seulement si quelque chose a bougé | 20 |
 
 **Score global** = moyenne pondérée des dimensions mesurées, + **point le plus faible** `0,4 × max(0, max(dim. cœur) − moyenne)` (un comportement très exposé n'est pas dilué), − **crédit formation** `min(10, 5 × Σ décroissance des formations terminées)` (« complétée » ≠ « faible risque »).
+
+**Quatre comportements affichés** (couche de présentation `api/src/risk/engine/behaviors.ts`, ne modifie aucune note) : *Reconnaître les leurres* ← phishing · *Protéger ses identifiants* ← credential · *Signaler les menaces* ← reporting · *Se former et progresser* ← trainingEngagement + improvement (moyenne pondérée sur les dimensions mesurées). Maîtrise = 100 − risque. **Maturité** = 100 − indice de risque ; bandes **Solide** ≥ 75, **À pratiquer** 50–74, **À renforcer** < 50, les mêmes pour l'organisation, un comportement et une personne. Un comportement non mesuré est « Pas encore mesuré », jamais « mauvais ». Parts affichées des comportements : 21 / 37 / 17 / 25 % (arrondi au plus grand reste, somme 100).
 
 **Niveaux** (configurables) : 0–19 Très faible · 20–39 Faible · 40–59 Modéré · 60–79 Élevé · 80–100 Très élevé.
 
@@ -118,6 +119,7 @@ répétition, le « point le plus faible » et le crédit formation sont des fac
 
 - Score = moyenne des employés **mesurés** pondérée par leur confiance + terme de queue `min(10, 0,25 × % d'employés ≥ 60)` (une minorité à risque reste visible).
 - Confiance = confiance moyenne × √couverture ; plafonnée sous le seuil « fiable » si moins de 5 personnes sont mesurées.
+- **Confidentialité des chiffres collectifs** (`api/src/risk/privacy-guard.ts`) : sous le seuil de personnes mesurées (3–50, 5 par défaut) **ni l'organisation ni un groupe** n'est affiché (« Données insuffisantes pour établir une mesure fiable »). Suppression complémentaire : un groupe est aussi masqué si, par différence avec un autre chiffre affiché (groupe emboîté, deux groupes qui reconstituent un troisième), il permettrait de retrouver moins de personnes que le seuil. Appliqué à la lecture, pour toutes les sorties (écrans, exports, assistant, tableau de bord, portefeuille partenaire). Limite : plusieurs chiffres sans lien entre eux, combinés à une connaissance externe de l'appartenance aux groupes, ne sont pas couverts.
 - Distribution sur 5 niveaux (+ « non mesurés » séparés, jamais notés 0), dimensions agrégées, principaux moteurs de risque (impact moyen par personne mesurée).
 - **Confidentialité** : un **groupe de moins de 5 employés mesurés n'est pas détaillé** (`suppressed`) — aucun score, distribution ni moteur.
 - Pas de « département » en base : les **groupes** en tiennent lieu.

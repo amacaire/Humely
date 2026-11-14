@@ -1,6 +1,6 @@
 import type { MetadataRoute } from 'next';
 
-const SITE = 'https://humely.fr';
+import { SITE_URL as SITE } from '../lib/site';
 
 /**
  * Allow-list, not a block-list: the product itself (dashboard, campaigns, settings, admin, and every
@@ -14,7 +14,7 @@ export default function robots(): MetadataRoute.Robots {
   return {
     rules: {
       userAgent: '*',
-      allow: ['/$', '/fonctionnalites$', '/produits/', '/tarification$', '/faq$', '/partenaire$', '/contact$', '/mentions-legales$', '/rgpd$', '/cgu$', '/icon.png$', '/apple-icon.png$', '/opengraph-image.png$'],
+      allow: ['/$', '/fonctionnalites$', '/produits/', '/conformite$', '/conformite/', '/tarification$', '/faq$', '/partenaire$', '/contact$', '/mentions-legales$', '/rgpd$', '/cgu$', '/icon.png$', '/apple-icon.png$', '/opengraph-image.png$'],
       // Everything not allowed above is closed — including /partage/ (the read-only space shared with a client's executive).
       disallow: '/',
     },

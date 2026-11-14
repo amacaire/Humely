@@ -9,6 +9,7 @@ import { renderReportReadyEmail } from './report-ready-email';
 import type { ReportFrequency } from './report-settings';
 import { ReportOverview } from './reports.service';
 import { ReportSnapshotsService } from './report-snapshots.service';
+import { EntitlementsService } from '../commercial/entitlements.service';
 
 const QUARTER_START_MONTHS = new Set([1, 4, 7, 10]); // Jan/Apr/Jul/Oct, month 1–12 of the organisation's calendar
 /** Local hour from which the 1st's reports are generated — the previous month is over everywhere by then. */
@@ -29,6 +30,7 @@ export class ReportSchedulerService {
     private readonly database: DatabaseService,
     private readonly snapshots: ReportSnapshotsService,
     private readonly email: EmailService,
+    private readonly entitlements: EntitlementsService,
   ) {}
 
   @Cron('0 * * * *')
@@ -49,6 +51,8 @@ export class ReportSchedulerService {
 
     for (const { id: organizationId, timeZone } of organizations) {
       try {
+        // The archive is a Pro feature: an organisation whose offer no longer includes it (or whose access lapsed) is skipped, never billed in work.
+        if (!(await this.entitlements.can(organizationId, 'reports.archive'))) continue;
         const range = periodType === 'MONTH'
           ? monthRange(previousMonthOf(now, timeZone).year, previousMonthOf(now, timeZone).month, timeZone)
           : quarterRange(previousQuarterOf(now, timeZone).year, previousQuarterOf(now, timeZone).quarter, timeZone);

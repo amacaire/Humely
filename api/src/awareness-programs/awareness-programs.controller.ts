@@ -1,5 +1,7 @@
 import { Body, Controller, Delete, ForbiddenException, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { Request } from 'express';
+import { LooseUuidPipe } from '../risk/loose-uuid.pipe';
+import { AppException } from '../common/app-exception';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PermissionsGuard, loadEffectivePermissions } from '../auth/permissions.guard';
 import { RequirePermissions } from '../auth/require-permissions.decorator';
@@ -8,10 +10,12 @@ import { AuditService } from '../audit/audit.service';
 import { DatabaseService } from '../db/database.service';
 import { AwarenessProgramsService } from './awareness-programs.service';
 import { ProgramExecutionService } from './program-execution.service';
+import { FeatureGuard, RequireFeature } from '../commercial/feature.guard';
 import { CreateAwarenessProgramDto, SetAwarenessProgramModeDto, UpdateAwarenessProgramDto } from './dto';
 
 @Controller('api/v1/awareness-programs')
-@UseGuards(JwtAuthGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard)
+@RequireFeature('programs.automation')
 export class AwarenessProgramsController {
   constructor(
     private readonly programsService: AwarenessProgramsService,
@@ -80,13 +84,13 @@ export class AwarenessProgramsController {
 
   @Get(':id')
   @RequirePermissions('programs.view')
-  get(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+  get(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string) {
     return this.programsService.get(this.tenantService.requireTenantId(req.user), id);
   }
 
   @Patch(':id')
   @RequirePermissions('programs.edit')
-  async update(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string, @Body() body: UpdateAwarenessProgramDto) {
+  async update(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string, @Body() body: UpdateAwarenessProgramDto) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const program = await this.programsService.update(organizationId, id, body);
     await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'PROGRAM_UPDATED', resourceType: 'awareness_program', resourceId: id });
@@ -95,16 +99,25 @@ export class AwarenessProgramsController {
 
   @Delete(':id')
   @RequirePermissions('programs.delete')
-  async archive(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+  async archive(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const result = await this.programsService.archive(organizationId, id);
     await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'PROGRAM_ARCHIVED', resourceType: 'awareness_program', resourceId: id });
     return result;
   }
 
+  @Post(':id/restore')
+  @RequirePermissions('programs.delete')
+  async restore(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string) {
+    const organizationId = this.tenantService.requireTenantId(req.user);
+    const program = await this.programsService.restore(organizationId, id);
+    await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'PROGRAM_RESTORED', resourceType: 'awareness_program', resourceId: id });
+    return program;
+  }
+
   @Post(':id/activate')
   @RequirePermissions('programs.activate')
-  async activate(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+  async activate(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const program = await this.programsService.activate(organizationId, id);
     await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'PROGRAM_ACTIVATED', resourceType: 'awareness_program', resourceId: id });
@@ -113,7 +126,7 @@ export class AwarenessProgramsController {
 
   @Post(':id/duplicate')
   @RequirePermissions('programs.create')
-  async duplicate(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+  async duplicate(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const program = await this.programsService.duplicate(organizationId, req.user!.sub, id);
     await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'PROGRAM_DUPLICATED', resourceType: 'awareness_program', resourceId: program.id, metadata: { duplicatedFrom: id } });
@@ -122,7 +135,7 @@ export class AwarenessProgramsController {
 
   @Post(':id/pause')
   @RequirePermissions('programs.activate')
-  async pause(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+  async pause(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const program = await this.programsService.pause(organizationId, id);
     await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'PROGRAM_PAUSED', resourceType: 'awareness_program', resourceId: id });
@@ -131,7 +144,7 @@ export class AwarenessProgramsController {
 
   @Post(':id/resume')
   @RequirePermissions('programs.activate')
-  async resume(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+  async resume(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const program = await this.programsService.resume(organizationId, id);
     await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'PROGRAM_RESUMED', resourceType: 'awareness_program', resourceId: id });
@@ -140,17 +153,23 @@ export class AwarenessProgramsController {
 
   @Post(':id/run-now')
   @RequirePermissions('programs.activate')
-  async runNow(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+  async runNow(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
-    return this.execution.runNow(organizationId, id);
+    const run = await this.execution.runNow(organizationId, id);
+    // The engine's own events are signed by the system; a manual launch also says who asked for it.
+    await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'PROGRAM_RUN_NOW', resourceType: 'awareness_program', resourceId: id, metadata: { runId: run.id } });
+    return run;
   }
 
   /** Separate from PATCH — deliberately its own permission (`programs.automate`) and its own
    * explicit acknowledgement flag, since this is the one lever that turns unattended sending on. */
   @Post(':id/mode')
   @RequirePermissions('programs.automate')
-  async setMode(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string, @Body() body: SetAwarenessProgramModeDto) {
+  async setMode(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string, @Body() body: SetAwarenessProgramModeDto) {
     const organizationId = this.tenantService.requireTenantId(req.user);
+    if (body.mode === 'AUTOMATIC' && body.acknowledgedAutomation !== true) {
+      throw new AppException('AUTOMATION_NOT_ACKNOWLEDGED', "Confirmez avoir compris que ce programme enverra des campagnes automatiquement avant d'activer ce mode.");
+    }
     const program = await this.programsService.setMode(organizationId, id, body.mode);
     await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'PROGRAM_MODE_CHANGED', resourceType: 'awareness_program', resourceId: id, metadata: { mode: body.mode } });
     return program;
@@ -158,7 +177,7 @@ export class AwarenessProgramsController {
 
   @Get(':id/next-run')
   @RequirePermissions('programs.view')
-  async nextRun(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+  async nextRun(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const program = await this.programsService.findOrThrow(organizationId, id);
     return this.execution.previewNextRun(organizationId, program);
@@ -166,38 +185,38 @@ export class AwarenessProgramsController {
 
   @Get(':id/analytics')
   @RequirePermissions('programs.view')
-  analytics(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+  analytics(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string) {
     return this.programsService.getAnalytics(this.tenantService.requireTenantId(req.user), id);
   }
 
   @Get(':id/runs')
   @RequirePermissions('programs.view')
-  runs(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string, @Query('page') page?: string, @Query('limit') limit?: string) {
+  runs(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string, @Query('page') page?: string, @Query('limit') limit?: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     return this.programsService.getRuns(organizationId, id, page ? Number(page) : undefined, limit ? Number(limit) : undefined);
   }
 
   @Get(':id/runs/:runId')
   @RequirePermissions('programs.view')
-  run(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string, @Param('runId') runId: string) {
+  run(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string, @Param('runId', new LooseUuidPipe()) runId: string) {
     return this.programsService.getRun(this.tenantService.requireTenantId(req.user), id, runId);
   }
 
   @Get(':id/runs/:runId/recipients')
   @RequirePermissions('programs.view')
-  runRecipients(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string, @Param('runId') runId: string) {
+  runRecipients(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string, @Param('runId', new LooseUuidPipe()) runId: string) {
     return this.programsService.getRunRecipients(this.tenantService.requireTenantId(req.user), id, runId);
   }
 
   @Get(':id/training-stats')
   @RequirePermissions('programs.view')
-  trainingStats(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+  trainingStats(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string) {
     return this.programsService.getTrainingStats(this.tenantService.requireTenantId(req.user), id);
   }
 
   @Post(':id/runs/:runId/approve')
   @RequirePermissions('programs.activate')
-  async approve(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string, @Param('runId') runId: string) {
+  async approve(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string, @Param('runId', new LooseUuidPipe()) runId: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const run = await this.execution.approveRun(organizationId, id, runId);
     await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'PROGRAM_RUN_APPROVED', resourceType: 'awareness_program_run', resourceId: runId, metadata: { programId: id } });
@@ -206,7 +225,7 @@ export class AwarenessProgramsController {
 
   @Post(':id/runs/:runId/dismiss')
   @RequirePermissions('programs.activate')
-  async dismiss(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string, @Param('runId') runId: string) {
+  async dismiss(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string, @Param('runId', new LooseUuidPipe()) runId: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const result = await this.execution.dismissRun(organizationId, id, runId);
     await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'PROGRAM_RUN_DISMISSED', resourceType: 'awareness_program_run', resourceId: runId, metadata: { programId: id } });

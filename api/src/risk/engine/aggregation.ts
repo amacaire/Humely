@@ -45,7 +45,7 @@ function collectDrivers(measured: EmployeeRiskResult[]): { risk: RiskDriverAggre
 /**
  * Group / organisation score. NOT a plain average: employees are weighted by how trustworthy
  * their own score is, a tail term keeps a minority of high-risk people visible, confidence is
- * scaled by measurement coverage, and small groups are suppressed so nobody can be singled out.
+ * scaled by measurement coverage, and any aggregate (organisation or group) built on too few measured people is suppressed so nobody can be singled out.
  */
 export function aggregateRisk(
   results: EmployeeRiskResult[],
@@ -71,7 +71,8 @@ export function aggregateRisk(
     trainingCompletionRate: ratio(sum((r) => r.features.trainingCompleted), sum((r) => r.features.trainingAssigned)),
   };
 
-  const suppressed = scope === 'GROUP' && total > 0 && measured.length < config.aggregation.minGroupSizeForDisplay;
+  // Below the threshold NOTHING collective is shown — the organisation included: with one measured person the « organisation score » is that person's score.
+  const suppressed = total > 0 && measured.length < config.aggregation.minGroupSizeForDisplay;
   const empty: AggregateRiskResult = {
     totalEmployees: total,
     measuredEmployees: measured.length,

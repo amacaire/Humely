@@ -1,20 +1,28 @@
 import { ConflictException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service';
 import { isTimeZone } from '../common/geo';
 import { awarenessProgramAudience, awarenessProgramExclusions, awarenessProgramRuns, awarenessPrograms, awarenessProgramTrainings, campaigns, employeeGroups, employees, groups, organizations, trainingAssignments, trainingModules, users } from '../db/schema';
 import { TrainingService } from '../training/training.service';
 import { ModulesService } from '../modules/modules.service';
+import { EntitlementsService } from '../commercial/entitlements.service';
 import { GroupsService } from '../groups/groups.service';
 import { EmployeesService } from '../employees/employees.service';
 import { CampaignAnalyticsService } from '../campaigns/campaign-analytics.service';
 import { AppException } from '../common/app-exception';
-import { computeNextRunAt, extractHourInTimezone } from './scheduling';
+import { computeNextRunAt, extractDayInTimezone, extractHourInTimezone, nextOccurrenceOfHour } from './scheduling';
 import { CreateAwarenessProgramDto, UpdateAwarenessProgramDto } from './dto';
 import { sanitizeEmailList } from '../common/email-list';
 
 const NON_TERMINAL_CAMPAIGN_STATUSES = ['DRAFT', 'SCHEDULED', 'QUEUED', 'RUNNING', 'PAUSED'] as const;
 const RUN_PAGE_SIZE = 25;
+
+/** A reminder is meant to come before the due date: set after it, it would never chase anyone in time. */
+function assertReminderBeforeDeadline(reminderAfterDays: number | null | undefined, deadlineDays: number | null | undefined) {
+  if (reminderAfterDays && deadlineDays && reminderAfterDays >= deadlineDays) {
+    throw new AppException('REMINDER_AFTER_DEADLINE', `Le rappel (${reminderAfterDays} jours) doit partir avant l’échéance (${deadlineDays} jours).`);
+  }
+}
 
 @Injectable()
 export class AwarenessProgramsService {
@@ -25,9 +33,31 @@ export class AwarenessProgramsService {
     private readonly analytics: CampaignAnalyticsService,
     private readonly trainingService: TrainingService,
     private readonly modules: ModulesService,
+    private readonly entitlements: EntitlementsService,
   ) {}
 
+  /** Two live programmes of one organisation never share a name (case and surrounding spaces ignored): the list, the notifications and the
+   * history all name them, so a duplicate would be indistinguishable. Archived programmes do not count — their name is free again. The check
+   * runs here, whoever calls (the form, the API), and the duplicate is refused with a message that names the conflict. */
+  async assertNameAvailable(organizationId: string, name: string, exceptProgramId?: string) {
+    const normalized = name.trim().replace(/\s+/g, ' ').toLocaleLowerCase('fr');
+    const rows = await this.database.client
+      .select({ id: awarenessPrograms.id })
+      .from(awarenessPrograms)
+      .where(and(
+        eq(awarenessPrograms.organizationId, organizationId),
+        ne(awarenessPrograms.status, 'ARCHIVED'),
+        sql`lower(regexp_replace(btrim(${awarenessPrograms.name}), '\\s+', ' ', 'g')) = ${normalized}`,
+        exceptProgramId ? ne(awarenessPrograms.id, exceptProgramId) : sql`true`,
+      ))
+      .limit(1);
+    if (rows.length > 0) {
+      throw new AppException('PROGRAM_NAME_TAKEN', `Un programme porte déjà ce nom : « ${name.trim()} ». Choisissez un nom différent, ou archivez l’ancien.`, HttpStatus.CONFLICT);
+    }
+  }
+
   async create(organizationId: string, createdBy: string, input: CreateAwarenessProgramDto) {
+    await this.assertNameAvailable(organizationId, input.name);
     if (input.mode === 'AUTOMATIC' && !input.acknowledgedAutomation) {
       throw new AppException('AUTOMATION_NOT_ACKNOWLEDGED', "Confirmez avoir compris que ce programme enverra des campagnes automatiquement avant d'activer ce mode.");
     }
@@ -51,7 +81,9 @@ export class AwarenessProgramsService {
     const runHour = input.runHour ?? extractHourInTimezone(startAt, timezone);
 
     const kind = input.kind ?? 'SIMULATION';
+    if (kind === 'TRAINING') assertReminderBeforeDeadline(input.reminderAfterDays, input.deadlineDays);
     await this.modules.assertEnabled(organizationId, kind === 'TRAINING' ? 'TRAINING' : 'SIMULATOR');
+    await this.entitlements.assertFeature(organizationId, 'programs.automation');
     const poolMode = input.poolMode ?? 'MANUAL';
     const trainingIds = poolMode === 'AUTO' ? [] : [...new Set(input.trainingIds ?? [])];
     if (kind === 'TRAINING' && poolMode === 'MANUAL') {
@@ -96,6 +128,8 @@ export class AwarenessProgramsService {
           poolMode: kind === 'TRAINING' ? poolMode : 'MANUAL',
           reminderAfterDays: kind === 'TRAINING' ? (input.reminderAfterDays ?? null) : null,
           deadlineDays: kind === 'TRAINING' ? (input.deadlineDays ?? null) : null,
+          welcomeNewHires: kind === 'TRAINING' ? (input.welcomeNewHires ?? false) : false,
+          riskFocus: kind === 'TRAINING' ? (input.riskFocus ?? false) : false,
           cooldownDays: input.cooldownDays ?? 60,
           weeklyCap: input.weeklyCap ?? 1,
           mode: input.mode ?? 'MANUAL_APPROVAL',
@@ -187,18 +221,22 @@ export class AwarenessProgramsService {
 
   async update(organizationId: string, id: string, input: UpdateAwarenessProgramDto) {
     const program = await this.findOrThrow(organizationId, id);
+    if (input.name !== undefined) await this.assertNameAvailable(organizationId, input.name, id);
 
     // Anything that changes WHO is targeted, WHEN, or WHAT is sent is locked while the program is actively
     // sending — exactly the same rule create()'s sibling endpoints already enforce elsewhere (pause() before
     // resume()), just widened here to cover every field this method now accepts, not only the original four.
     const schedulingFieldsTouched = [
       input.frequency, input.timezone, input.runHour, input.audienceType, input.groupId, input.groupIds, input.employeeIds, input.excludedGroupIds,
-      input.poolMode, input.trainingIds, input.selectionStrategy, input.cooldownDays, input.weeklyCap, input.deadlineDays, input.reminderAfterDays,
+      input.poolMode, input.trainingIds, input.selectionStrategy, input.cooldownDays, input.weeklyCap, input.deadlineDays, input.reminderAfterDays, input.riskFocus,
     ].some((v) => v !== undefined);
     if (schedulingFieldsTouched && program.status === 'ACTIVE') {
       throw new ConflictException('Mettez le programme en pause avant de modifier son audience ou sa cadence.');
     }
 
+    if (program.kind === 'TRAINING') {
+      assertReminderBeforeDeadline(input.reminderAfterDays !== undefined ? input.reminderAfterDays : program.reminderAfterDays, input.deadlineDays !== undefined ? input.deadlineDays : program.deadlineDays);
+    }
     const nextAudienceType = input.audienceType ?? program.audienceType;
     if (nextAudienceType === 'GROUP') {
       const groupId = input.groupId ?? program.groupId;
@@ -251,6 +289,8 @@ export class AwarenessProgramsService {
     if (input.weeklyCap !== undefined) updates.weeklyCap = input.weeklyCap;
     if (input.deadlineDays !== undefined) updates.deadlineDays = input.deadlineDays;
     if (input.reminderAfterDays !== undefined) updates.reminderAfterDays = input.reminderAfterDays;
+    if (program.kind === 'TRAINING' && input.welcomeNewHires !== undefined) updates.welcomeNewHires = input.welcomeNewHires;
+    if (program.kind === 'TRAINING' && input.riskFocus !== undefined) updates.riskFocus = input.riskFocus;
     if (input.sendReportEmail !== undefined) updates.sendReportEmail = input.sendReportEmail;
     if (input.reportRecipients !== undefined || input.sendReportEmail !== undefined) {
       const sendReportEmail = input.sendReportEmail ?? program.sendReportEmail;
@@ -292,11 +332,18 @@ export class AwarenessProgramsService {
     if (!['DRAFT', 'PAUSED'].includes(program.status)) {
       throw new ConflictException(`Impossible d'activer un programme au statut ${program.status}.`);
     }
+    // An automation that would reach nobody is incomplete, not "active": refused here, whoever asks (the detail page's button, or
+    // the creation dialog's "create and activate"), so no entry point can switch on a program with an empty audience.
+    if ((await this.countAudience(organizationId, program)) === 0) {
+      throw new AppException('AUDIENCE_EMPTY', 'Cette automatisation ne touche personne pour l’instant : ajoutez des personnes à son audience avant de l’activer.', HttpStatus.CONFLICT);
+    }
     const now = new Date();
     // A DRAFT program's chosen start date might already be in the future (normal case — keep it
     // exactly) or, if it sat unactivated past that date, in the past — in which case the first
     // real run is the next regular slot from now, not an instant catch-up run for a missed date.
-    const nextRunAt = program.status === 'DRAFT' && program.startAt > now ? program.startAt : computeNextRunAt(now, program.frequency, program.timezone, program.runHour);
+    // A start date already past (the program sat as a draft): the first run is the next occurrence of its usual hour — tomorrow morning at the
+    // latest — rather than a whole cadence later (up to three months for a quarterly program), and not an instant catch-up either.
+    const nextRunAt = program.status === 'DRAFT' && program.startAt > now ? program.startAt : program.status === 'DRAFT' ? nextOccurrenceOfHour(now, program.timezone, program.runHour) : computeNextRunAt(now, program.frequency, program.timezone, program.runHour, this.anchorDayOf(program));
 
     await this.database.client
       .update(awarenessPrograms)
@@ -323,7 +370,7 @@ export class AwarenessProgramsService {
       throw new ConflictException('Seul un programme en pause peut être repris.');
     }
     const now = new Date();
-    const nextRunAt = computeNextRunAt(now, program.frequency, program.timezone, program.runHour);
+    const nextRunAt = computeNextRunAt(now, program.frequency, program.timezone, program.runHour, this.anchorDayOf(program));
     await this.database.client
       .update(awarenessPrograms)
       .set({ status: 'ACTIVE', nextRunAt, pausedAt: null, updatedAt: now })
@@ -380,7 +427,23 @@ export class AwarenessProgramsService {
       .update(awarenessPrograms)
       .set({ status: 'ARCHIVED', nextRunAt: null, completedAt: new Date(), updatedAt: new Date() })
       .where(eq(awarenessPrograms.id, id));
+    // A proposal still waiting would otherwise stay approvable on a program that no longer exists for its owner.
+    await this.database.client
+      .update(awarenessProgramRuns)
+      .set({ status: 'CANCELLED', completedAt: new Date(), updatedAt: new Date(), decisionContext: sql`${awarenessProgramRuns.decisionContext} || '{"reasonCode":"PROGRAM_ARCHIVED","reason":"Le programme a été archivé : la proposition a été retirée."}'::jsonb` })
+      .where(and(eq(awarenessProgramRuns.programId, id), eq(awarenessProgramRuns.status, 'PLANNED')));
     return { id, archived: true };
+  }
+
+  /** Brings an archived program back — paused, never active: coming back is a conscious decision, like resuming after the kill switch. */
+  async restore(organizationId: string, id: string) {
+    const program = await this.findOrThrow(organizationId, id);
+    if (program.status !== 'ARCHIVED') throw new ConflictException('Seul un programme archivé peut être restauré.');
+    await this.database.client
+      .update(awarenessPrograms)
+      .set({ status: 'PAUSED', nextRunAt: null, pausedAt: new Date(), completedAt: null, updatedAt: new Date() })
+      .where(eq(awarenessPrograms.id, id));
+    return this.get(organizationId, id);
   }
 
   async setMode(organizationId: string, id: string, mode: 'MANUAL_APPROVAL' | 'AUTOMATIC') {
@@ -509,7 +572,9 @@ export class AwarenessProgramsService {
     const rows = await this.database.client
       .select({ cycleKey: trainingAssignments.cycleKey, status: trainingAssignments.status, score: trainingAssignments.score })
       .from(trainingAssignments)
-      .where(and(eq(trainingAssignments.organizationId, organizationId), eq(trainingAssignments.programId, id)));
+      // The people still in the company: someone who left keeps an open assignment that nobody can finish, which would pull the rate down.
+      .innerJoin(employees, eq(employees.id, trainingAssignments.employeeId))
+      .where(and(eq(trainingAssignments.organizationId, organizationId), eq(trainingAssignments.programId, id), eq(employees.status, 'ACTIVE'), isNull(employees.deletedAt)));
 
     type Bucket = { assigned: number; completed: number; scoreSum: number; scoreCount: number };
     const addRow = (bucket: Bucket, row: (typeof rows)[number]) => {
@@ -531,6 +596,11 @@ export class AwarenessProgramsService {
     const cycles = [...byCycle.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([cycleKey, bucket]) => ({ cycleKey, ...summarize(bucket) }));
 
     return { overall: summarize(overall), cycles };
+  }
+
+  /** The day of the month the program was meant to run on (see computeNextRunAt's `anchorDay`). */
+  private anchorDayOf(program: typeof awarenessPrograms.$inferSelect): number | undefined {
+    try { return extractDayInTimezone(program.startAt, program.timezone); } catch { return undefined; }
   }
 
   async findOrThrow(organizationId: string, id: string) {
@@ -571,7 +641,8 @@ export class AwarenessProgramsService {
     // Small numbers of programs per org at this stage — a per-program count query each is
     // simpler and clearer than a single grouped query across two different audience shapes.
     for (const program of programs) {
-      counts.set(program.id, await this.countAudience(organizationId, program));
+      // An archived program sends nothing and its list entry is hidden by default: its audience is not recomputed on every page view.
+      counts.set(program.id, program.status === 'ARCHIVED' ? 0 : await this.countAudience(organizationId, program));
     }
     return counts;
   }
@@ -628,12 +699,17 @@ export class AwarenessProgramsService {
     const exclusions = await this.database.client.select().from(awarenessProgramExclusions).where(eq(awarenessProgramExclusions.programId, programId));
     const audience = await this.database.client.select().from(awarenessProgramAudience).where(eq(awarenessProgramAudience.programId, programId));
 
+    // "(copie)", then "(copie 2)", … : a copy never collides with a programme that already has the name.
+    let copyName = `${source.name} (copie)`;
+    for (let n = 2; ; n += 1) {
+      try { await this.assertNameAvailable(organizationId, copyName); break; } catch { copyName = `${source.name} (copie ${n})`; }
+    }
     const copy = await this.database.client.transaction(async (tx) => {
       const [row] = await tx
         .insert(awarenessPrograms)
         .values({
           organizationId,
-          name: `${source.name} (copie)`,
+          name: copyName,
           description: source.description,
           kind: source.kind,
           objective: source.objective,
@@ -652,6 +728,10 @@ export class AwarenessProgramsService {
           weeklyCap: source.weeklyCap,
           currentDifficulty: 'EASY',
           mode: 'MANUAL_APPROVAL',
+          sendReportEmail: source.sendReportEmail,
+          reportRecipients: source.reportRecipients,
+          welcomeNewHires: source.welcomeNewHires,
+          riskFocus: source.riskFocus,
           createdBy,
         })
         .returning();

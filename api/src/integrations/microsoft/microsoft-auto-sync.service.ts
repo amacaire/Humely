@@ -7,6 +7,7 @@ import { MicrosoftIntegrationError } from './microsoft-errors';
 import { MicrosoftIntegrationService } from './microsoft-integration.service';
 import { MicrosoftSyncQueueService } from './microsoft-sync.queue';
 import { microsoftConfig } from './microsoft.config';
+import { EntitlementsService } from '../../commercial/entitlements.service';
 
 /** Connections started per tick — the queue runs them one at a time anyway (Microsoft rate limits are global). */
 const BATCH = 25;
@@ -26,6 +27,7 @@ export class MicrosoftAutoSyncService {
     private readonly database: DatabaseService,
     private readonly integration: MicrosoftIntegrationService,
     private readonly queue: MicrosoftSyncQueueService,
+    private readonly entitlements: EntitlementsService,
   ) {}
 
   @Cron(CronExpression.EVERY_10_MINUTES)
@@ -65,6 +67,8 @@ export class MicrosoftAutoSyncService {
     let started = 0;
     for (const connection of due) {
       try {
+        // Directory sync is a Pro feature: the offer is re-checked on every run, not only when the connection was made.
+        if (!(await this.entitlements.can(connection.organizationId, 'directory.sync'))) continue;
         const { jobId } = await this.integration.startAutomaticSync(connection.organizationId, connection.id);
         this.queue.enqueue(jobId);
         started += 1;

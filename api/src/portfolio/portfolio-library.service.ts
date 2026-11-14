@@ -274,7 +274,7 @@ export class PortfolioLibraryService {
     const rewritten = rewriteCourseImages({ content: d.content, thumbnailUrl: d.thumbnailUrl }, mapping);
     const draft = await this.training.createDraft(target, userId, { title: d.title, description: d.description ?? '', category: d.category, difficulty: d.difficulty ?? undefined, durationMinutes: d.durationMinutes ?? undefined, thumbnailUrl: rewritten.thumbnailUrl || undefined } as never);
     const current = await this.training.getContent(target, draft.id);
-    await this.training.updateContent(target, draft.id, current.revision, rewritten.content);
+    await this.training.updateContent(target, draft.id, current.revision, rewritten.content, { trusted: true });
     return draft.id;
   }
 }

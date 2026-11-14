@@ -46,6 +46,8 @@ type Program = {
   trainingIds: string[];
   deadlineDays: number | null;
   reminderAfterDays: number | null;
+  welcomeNewHires: boolean;
+  riskFocus: boolean;
   status: 'DRAFT' | 'ACTIVE' | 'PAUSED' | 'COMPLETED' | 'ARCHIVED';
   mode: 'MANUAL_APPROVAL' | 'AUTOMATIC';
   objective: string;
@@ -77,6 +79,8 @@ type Run = {
   targetCount: number;
   decisionContext: { difficulty?: string; reasonCode?: string; reason?: string; scenarioName?: string; trainingTitle?: string | null; audienceCount?: number; reasonCounts?: Record<string, number>; poolSize?: number };
   errorMessage: string | null;
+  /** How many times a skipped slot repeated (a proposal left waiting): one line with a count, not one line each time. */
+  resultSummary?: { repeats?: number } | null;
   /** TRAINING runs only — whether the invitation e-mails for the courses this run assigned actually went out
    * (delivery happens asynchronously, after the run itself finishes — see CourseInviteService). Null for a
    * SIMULATION run, or a TRAINING run that assigned nothing. */
@@ -103,8 +107,9 @@ const TRAINING_REASON_LABELS: Record<string, string> = {
   RETRY_AFTER_FAILURE: 'Reprise après un score inférieur à 50 %',
   ROTATION_NEXT: 'Formation suivante de la rotation',
   RANDOM_PICK: 'Tirage aléatoire',
-  WEEKLY_CAP_REACHED: 'Plafond hebdomadaire atteint',
+  WEEKLY_CAP_REACHED: 'Plafond hebdomadaire atteint (tous programmes confondus)',
   NO_ELIGIBLE_COURSE: 'Aucune formation éligible (déjà réussie ou en cours)',
+  NOT_PRIORITY: 'Hors priorité (risque faible, « Cibler les personnes à risque » actif)',
 };
 
 type CampaignComparison = {
@@ -259,7 +264,9 @@ export function ProgramDetailView() {
   });
 
   const { data: program, isLoading } = useQuery<Program>({ queryKey: ['awareness-program', params.programId], queryFn: () => apiFetch(`/awareness-programs/${params.programId}`) });
-  const { data: runsResponse } = useQuery<{ items: Run[] }>({ queryKey: ['awareness-program-runs', params.programId], queryFn: () => apiFetch(`/awareness-programs/${params.programId}/runs?limit=10`) });
+  // The history shows the latest ten lines, then more on request: a long-lived program has hundreds of cycles.
+  const [runPages, setRunPages] = useState(1);
+  const { data: runsResponse } = useQuery<{ items: Run[]; page: number; pageSize: number }>({ queryKey: ['awareness-program-runs', params.programId, runPages], queryFn: () => apiFetch(`/awareness-programs/${params.programId}/runs?limit=${runPages * 10}`) });
   // Enabled for DRAFT and PAUSED too, not only ACTIVE: previewNextRun() computes live from the
   // current audience/scenario catalogue regardless of status (only nextRunAt itself is null until
   // the program has actually run once) — restricting this to ACTIVE meant the whole point of a
@@ -275,6 +282,7 @@ export function ProgramDetailView() {
   const { data: trainingStats } = useQuery<TrainingStats>({ queryKey: ['awareness-program-training-stats', params.programId], queryFn: () => apiFetch(`/awareness-programs/${params.programId}/training-stats`), enabled: program?.kind === 'TRAINING' });
 
   const runs = runsResponse?.items ?? [];
+  const mayHaveMoreRuns = runs.length >= runPages * 10 && runPages * 10 < 100;
   const completedCampaigns = (analytics?.campaigns ?? [])
     .filter((c) => c.status === 'COMPLETED')
     .sort((a, b) => new Date(a.completedAt ?? 0).getTime() - new Date(b.completedAt ?? 0).getTime());
@@ -295,6 +303,11 @@ export function ProgramDetailView() {
   const activateMutation = useMutation({
     mutationFn: () => apiFetch(`/awareness-programs/${params.programId}/activate`, { method: 'POST' }),
     onSuccess: () => { invalidate(); toast.success('Programme activé.'); },
+    onError: (cause) => toast.error(cause instanceof Error ? cause.message : 'Action impossible'),
+  });
+  const restoreMutation = useMutation({
+    mutationFn: () => apiFetch(`/awareness-programs/${params.programId}/restore`, { method: 'POST' }),
+    onSuccess: () => { invalidate(); toast.success('Programme restauré : il est en pause, reprenez-le quand vous voulez.'); },
     onError: (cause) => toast.error(cause instanceof Error ? cause.message : 'Action impossible'),
   });
   const duplicateMutation = useMutation({
@@ -373,6 +386,7 @@ export function ProgramDetailView() {
               </button>
             )}
             {canEdit && <button onClick={() => setShowEdit(true)} className="flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"><Pencil size={13} />Paramètres</button>}
+            {canDelete && program.status === 'ARCHIVED' && <button onClick={() => restoreMutation.mutate()} disabled={restoreMutation.isPending} className="flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"><Repeat size={13} />Restaurer</button>}
             {canDelete && program.status !== 'ARCHIVED' && <button onClick={() => setConfirmArchive(true)} className="flex items-center gap-1.5 rounded-xl border border-rose-200 px-3.5 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50"><Trash2 size={13} />Archiver</button>}
           </div>
         )}
@@ -380,9 +394,9 @@ export function ProgramDetailView() {
 
       {program.kind === 'TRAINING' ? (
         <div className="grid gap-3 sm:grid-cols-4">
-          <KpiCard label="Taux de complétion (cumulé)" value={trainingStats?.overall ? pct(trainingStats.overall.completionRate) : '—'} icon={CheckCircle2} color="emerald" higherIsBetter />
+          <KpiCard label="Complétion (effectif actuel)" value={trainingStats?.overall ? pct(trainingStats.overall.completionRate) : '—'} icon={CheckCircle2} color="emerald" higherIsBetter />
           <KpiCard label="Score moyen" value={trainingStats?.overall?.avgScore !== null && trainingStats?.overall?.avgScore !== undefined ? `${trainingStats.overall.avgScore}%` : '—'} icon={Award} color="violet" higherIsBetter />
-          <KpiCard label="Formations envoyées (cumulé)" value={String(trainingStats?.overall?.assigned ?? 0)} icon={GraduationCap} color="blue" />
+          <KpiCard label="Formations envoyées (effectif actuel)" value={String(trainingStats?.overall?.assigned ?? 0)} icon={GraduationCap} color="blue" />
           <KpiCard label="Cycles réalisés" value={String(runs.filter((r) => r.status === 'COMPLETED').length)} icon={Target} color="amber" />
         </div>
       ) : (
@@ -598,7 +612,7 @@ export function ProgramDetailView() {
               // actual breakdown (reused from the "Prochain cycle" preview's own TRAINING_REASON_LABELS) instead.
               const nothingSent = program.kind === 'TRAINING' && run.status === 'COMPLETED' && run.targetCount === 0 && (run.decisionContext.audienceCount ?? 0) > 0;
               const notAssignedReasons = nothingSent
-                ? Object.entries(run.decisionContext.reasonCounts ?? {}).filter(([code]) => code === 'NO_ELIGIBLE_COURSE' || code === 'WEEKLY_CAP_REACHED')
+                ? Object.entries(run.decisionContext.reasonCounts ?? {}).filter(([code]) => code === 'NO_ELIGIBLE_COURSE' || code === 'WEEKLY_CAP_REACHED' || code === 'NOT_PRIORITY')
                 : [];
               const dotColor = nothingSent ? 'bg-amber-400' : run.status === 'COMPLETED' ? 'bg-emerald-500' : run.status === 'FAILED' ? 'bg-rose-500' : run.status === 'PLANNED' ? 'bg-violet-500' : run.status === 'SKIPPED' || run.status === 'CANCELLED' ? 'bg-slate-300' : 'bg-slate-400';
               const badgeClass = nothingSent ? 'bg-amber-50 text-amber-700' : run.status === 'COMPLETED' ? 'bg-emerald-50 text-emerald-700' : run.status === 'FAILED' ? 'bg-rose-50 text-rose-600' : run.status === 'PLANNED' ? 'bg-violet-50 text-violet-700' : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400';
@@ -615,7 +629,7 @@ export function ProgramDetailView() {
                         {program.kind === 'TRAINING' && run.status === 'COMPLETED' && (
                           <p className="text-xs text-slate-400 dark:text-slate-500">{run.targetCount} formation{run.targetCount > 1 ? 's' : ''} envoyée{run.targetCount > 1 ? 's' : ''}{run.decisionContext.audienceCount ? ` sur ${run.decisionContext.audienceCount} personne${run.decisionContext.audienceCount > 1 ? 's' : ''} ciblée${run.decisionContext.audienceCount > 1 ? 's' : ''}` : ''}</p>
                         )}
-                        {(run.status === 'SKIPPED' || run.status === 'CANCELLED') && run.decisionContext.reason && <p className="text-xs text-amber-600">{run.decisionContext.reason}</p>}
+                        {(run.status === 'SKIPPED' || run.status === 'CANCELLED') && run.decisionContext.reason && <p className="text-xs text-amber-600">{run.decisionContext.reason}{run.status === 'SKIPPED' && (run.resultSummary?.repeats ?? 1) > 1 && ` (constaté ${run.resultSummary?.repeats} fois)`}</p>}
                         {notAssignedReasons.length > 0 && (
                           <ul className="mt-1 space-y-0.5">
                             {notAssignedReasons.map(([code, count]) => (
@@ -655,6 +669,12 @@ export function ProgramDetailView() {
             })}
           </ol>
         )}
+        {runs.length > 0 && mayHaveMoreRuns && (
+          <div className="mt-4 text-center">
+            <button type="button" onClick={() => setRunPages((n) => n + 1)} className="inline-flex min-h-9 items-center rounded-lg border border-slate-200 px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">Afficher les exécutions plus anciennes</button>
+          </div>
+
+        )}
       </section>
 
       {showEdit && (program.kind === 'TRAINING' ? (
@@ -676,6 +696,8 @@ export function ProgramDetailView() {
             cooldownDays: program.cooldownDays,
             weeklyCap: program.weeklyCap,
             deadlineDays: program.deadlineDays,
+            welcomeNewHires: program.welcomeNewHires,
+            riskFocus: program.riskFocus,
             reminderAfterDays: program.reminderAfterDays,
             mode: program.mode,
             status: program.status,
@@ -689,7 +711,6 @@ export function ProgramDetailView() {
             id: program.id,
             name: program.name,
             description: program.description,
-            objective: program.objective,
             frequency: program.frequency,
             audienceType: program.audienceType,
             groupId: program.groupId,

@@ -6,7 +6,9 @@
 // session when they open "Prévisualiser" — a narrow, same-session risk, but a real one, so it is closed here too.
 
 const ALLOWED_TAGS = new Set(['P', 'BR', 'B', 'STRONG', 'I', 'EM', 'U', 'H2', 'H3', 'BLOCKQUOTE', 'OL', 'UL', 'LI', 'A', 'IMG']);
-const ALLOWED_ATTRIBUTES: Record<string, string[]> = { A: ['href'], IMG: ['src', 'alt'] };
+const ALLOWED_ATTRIBUTES: Record<string, string[]> = { A: ['href'], IMG: ['src', 'alt'], BLOCKQUOTE: ['data-callout'] };
+export const CALLOUT_KINDS = ['info', 'warning', 'tip'] as const;
+export type CalloutKind = (typeof CALLOUT_KINDS)[number];
 
 function cleanNode(parent: Node) {
   for (const child of [...parent.childNodes]) {
@@ -26,6 +28,7 @@ function cleanNode(parent: Node) {
     for (const attr of [...el.attributes]) {
       if (!(ALLOWED_ATTRIBUTES[el.tagName] ?? []).includes(attr.name)) el.removeAttribute(attr.name);
     }
+    if (el.tagName === 'BLOCKQUOTE' && el.hasAttribute('data-callout') && !(CALLOUT_KINDS as readonly string[]).includes(el.getAttribute('data-callout') ?? '')) el.removeAttribute('data-callout');
     if (el.tagName === 'A' && !/^https:\/\/|^mailto:/.test(el.getAttribute('href') ?? '')) el.removeAttribute('href');
     // http allowed alongside https, mirroring rich-text.ts server-side: the studio's own upload endpoint can return a
     // same-origin http URL in local dev, and this preview must render exactly what the server will actually store.

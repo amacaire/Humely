@@ -19,7 +19,7 @@ export function DriverList({ drivers, empty, mode }: { drivers: Driver[]; empty:
             </span>
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-medium text-slate-800 dark:text-slate-200">{d.label}</span>
-              {(d.employeesAffected !== undefined || d.evidenceCount) && (
+              {(d.employeesAffected !== undefined || (d.evidenceCount ?? 0) > 0) && (
                 <span className="block text-[11px] text-slate-500 dark:text-slate-400">
                   {d.employeesAffected !== undefined ? `${d.employeesAffected} employé${d.employeesAffected > 1 ? 's' : ''}` : ''}
                   {d.employeesAffected !== undefined && d.evidenceCount ? ' · ' : ''}

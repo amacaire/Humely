@@ -138,12 +138,16 @@ export type EmailStatus = { canSend: boolean; mode: 'org-smtp' | 'smtp' | 'none'
 
 // --- the public course player (learner side): a course arrives WITHOUT any correct answer or explanation ---------------------
 
-import type { CourseItem, QuestionItem } from './course-content';
+import type { CourseItem, CourseSettings, QuestionItem } from './course-content';
 
-export type PlayerQuestion = Omit<QuestionItem, 'correctOptionIds' | 'explanationCorrect' | 'explanationIncorrect'>;
+export type PlayerQuestion = Omit<QuestionItem, 'correctOptionIds' | 'explanationCorrect' | 'explanationIncorrect' | 'optionFeedback'>;
 export type PlayerItem = Exclude<CourseItem, QuestionItem> | PlayerQuestion;
-export type PlayerDocument = { version: 1; objectives: string[]; sections: Array<{ id: string; title: string; items: PlayerItem[] }> };
-export type Correction = { correct: boolean; correctOptionIds: string[]; explanation: string };
+export type PlayerDocument = { version: 1; objectives: string[]; sections: Array<{ id: string; title: string; items: PlayerItem[] }>; settings?: CourseSettings };
+/** What the server answers to a submission. `final: true` = the question is settled (right, or its last try used): the right answers and
+ * the explanation come with it. `final: false` = wrong with tries left: nothing about the right answer, only the comment on what was picked. */
+export type Correction =
+  | { correct: boolean; final: true; correctOptionIds: string[]; explanation: string; optionFeedback?: Record<string, string>; tries?: number }
+  | { correct: false; final: false; attemptsLeft: number; optionFeedback?: Record<string, string>; hint?: string };
 export type AnsweredQuestion = Correction & { optionIds: string[] };
 export type PublicCourse = {
   /** The organisation's name and logo, shown in the player's header. */
@@ -159,6 +163,8 @@ export type PublicCourse = {
   attemptCount: number;
   questionCount: number;
   course: PlayerDocument;
+  /** Ids of the written commitments (ENGAGEMENT contents) this person has already confirmed. */
+  acknowledged: string[];
   attempt: { attemptNumber: number; answered: Record<string, AnsweredQuestion> } | null;
   lastResult: { score: number | null; correctCount: number | null; questionCount: number } | null;
   /** The organization's minimum passing score, or null when that setting is off — null means every score passes. */

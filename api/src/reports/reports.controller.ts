@@ -11,11 +11,12 @@ import { CreateReportSnapshotDto } from './dto';
 import { ReportPeriod, ReportsService } from './reports.service';
 import { ReportPdfService } from './report-pdf.service';
 import { ReportSnapshotsService } from './report-snapshots.service';
+import { FeatureGuard, RequireFeature } from '../commercial/feature.guard';
 
 const VALID_PERIODS = new Set<ReportPeriod>(['7d', '30d', '90d']);
 
 @Controller('api/v1/reports')
-@UseGuards(JwtAuthGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard)
 export class ReportsController {
   constructor(
     private readonly reportsService: ReportsService,
@@ -75,13 +76,14 @@ export class ReportsController {
     const overview = await this.reportsService.getOverview(organizationId, this.parseFilters(period, campaignIds, groupId, status), await this.audience(req, organizationId));
     const pdf = await this.pdfService.generate(overview, organizationId);
     res.set('Content-Type', 'application/pdf');
-    res.set('Content-Disposition', `attachment; filename="rapport-sensibilisation-${new Date().toISOString().slice(0, 10)}.pdf"`);
+    res.set('Content-Disposition', `attachment; filename="${this.pdfService.fileName(overview)}"`);
     res.send(pdf);
   }
 
   // --- archive: named, frozen monthly/quarterly reports ("Rapports" → "Archives des rapports") ------------------------------
 
   @Get('snapshots')
+  @RequireFeature('reports.archive')
   @RequirePermissions('reports.view')
   async listSnapshots(@Req() req: Request & { user?: AuthenticatedUser }) {
     const organizationId = this.tenantService.requireTenantId(req.user);
@@ -90,6 +92,7 @@ export class ReportsController {
   }
 
   @Post('snapshots')
+  @RequireFeature('reports.archive')
   @RequirePermissions('reports.export')
   async createSnapshot(@Req() req: Request & { user?: AuthenticatedUser }, @Body() body: CreateReportSnapshotDto) {
     const organizationId = this.tenantService.requireTenantId(req.user);
@@ -98,6 +101,7 @@ export class ReportsController {
   }
 
   @Get('snapshots/:id')
+  @RequireFeature('reports.archive')
   @RequirePermissions('reports.view')
   async getSnapshot(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', ParseUUIDPipe) id: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
@@ -107,6 +111,7 @@ export class ReportsController {
   }
 
   @Get('snapshots/:id/export.pdf')
+  @RequireFeature('reports.archive')
   @RequirePermissions('reports.export')
   async exportSnapshotPdf(@Req() req: Request & { user?: AuthenticatedUser }, @Res() res: Response, @Param('id', ParseUUIDPipe) id: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
@@ -114,11 +119,12 @@ export class ReportsController {
     const row = await this.snapshotsService.get(organizationId, id);
     const pdf = await this.pdfService.generate(row.overview as Parameters<ReportPdfService['generate']>[0], organizationId, { snapshot: { id: row.id, name: row.name, createdAt: row.createdAt } });
     res.set('Content-Type', 'application/pdf');
-    res.set('Content-Disposition', `attachment; filename="${row.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf"`);
+    res.set('Content-Disposition', `attachment; filename="${this.pdfService.fileName(row.overview as Parameters<ReportPdfService['generate']>[0], { snapshot: { id: row.id, name: row.name, createdAt: row.createdAt } })}"`);
     res.send(pdf);
   }
 
   @Delete('snapshots/:id')
+  @RequireFeature('reports.archive')
   @RequirePermissions('reports.export')
   async removeSnapshot(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', ParseUUIDPipe) id: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);

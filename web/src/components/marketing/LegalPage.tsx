@@ -7,7 +7,7 @@ export function LegalPage({ title, intro, draft, children }: { title: string; in
   return (
     <main className="min-h-screen bg-white text-slate-900">
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-4">
+        <div className="mx-auto flex max-w-[76rem] items-center justify-between gap-4 px-6 py-4">
           <Link href="/" aria-label="Humely, accueil"><HumelyLogo height={34} priority /></Link>
           <Link href="/" className="text-sm font-medium text-slate-600 hover:text-indigo-600">Retour au site</Link>
         </div>

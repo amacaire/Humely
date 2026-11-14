@@ -1,4 +1,4 @@
-import { apiFetch, apiStream, apiUpload } from './api';
+import { apiFetch, apiStream, apiUpload, HttpError } from './api';
 import type { TemplateBlockDocument } from './template-blocks';
 
 export type AssistantRole = 'user' | 'assistant';
@@ -37,4 +37,69 @@ export function generateTemplate(kind: 'EMAIL' | 'LANDING_PAGE', brief: string, 
 export async function optimizeTemplateBrief(kind: 'EMAIL' | 'LANDING_PAGE', brief: string): Promise<string> {
   const { brief: optimized } = await apiFetch<{ brief: string }>('/ai/templates/optimize-brief', { method: 'POST', body: JSON.stringify({ kind, brief }) });
   return optimized;
+}
+
+export type GenerationLevel = 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED';
+export const GENERATION_MINUTES = [5, 10, 15, 20] as const;
+export const GENERATION_LEVEL_LABEL: Record<GenerationLevel, string> = { BEGINNER: 'Débutant', INTERMEDIATE: 'Intermédiaire', ADVANCED: 'Avancé' };
+
+/** What the automatic quality gate did to the proposal: what it removed, what deserves a second look, whether it asked the assistant for a second try. */
+export type GenerationQuality = {
+  checked: number;
+  dropped: Array<{ label: string; message: string }>;
+  notes: Array<{ label?: string; message: string }>;
+  regenerated: boolean;
+};
+
+/** Mirrors api/src/ai/course-generation.ts's ReviewedCourse: a PROPOSAL for the Course Studio, never saved by the server. */
+export type GeneratedCourse = {
+  title: string;
+  description: string;
+  objectives: string[];
+  sections: import('./course-content').CourseSection[];
+  /** By content id: the quote the assistant gave, and whether it really is in the source document. Only for contents that quote the document. */
+  sources: Record<string, { quote: string; verified: boolean }>;
+  /** What the author must check: the assistant's own doubts and every quote that is not in the document. */
+  ambiguities: string[];
+  itemCount: number;
+  sourceTruncated?: boolean;
+  /** Deduced for the course card (a creation never asks for them). Absent when only questions were generated. */
+  category?: string;
+  difficulty?: GenerationLevel | null;
+  durationMinutes?: number | null;
+  quality?: GenerationQuality;
+};
+
+/** The stages the generator really goes through, in the order they are reported (api/src/ai/course-generation.service.ts). */
+export type GenerationStep = 'reading' | 'writing' | 'checking' | 'fixing';
+export type GenerationInput = { topic: string; audience: string; level: GenerationLevel; minutes: number };
+type GenerationEvent = { type: 'step'; step: GenerationStep } | { type: 'result'; result: GeneratedCourse } | { type: 'error'; status: number; message: string };
+
+export const GENERATION_STEP_LABEL: Record<GenerationStep, string> = {
+  reading: 'Lecture du document',
+  writing: 'Rédaction de la formation',
+  checking: 'Contrôle de la qualité',
+  fixing: 'Correction des points signalés',
+};
+
+/** "Générer avec l'IA": from a subject, a public, a level, a duration and, optionally, a document (PDF or text). The server answers as a stream: a
+ * `step` event as each real stage starts, then the proposal. Rejects with the server's own message (quota, offer, a generation already running…). */
+export async function generateCourse(input: GenerationInput, document: File | undefined, handlers: { onStep?: (step: GenerationStep) => void; signal?: AbortSignal } = {}): Promise<GeneratedCourse> {
+  const body = new FormData();
+  if (document) body.append('document', document);
+  body.append('topic', input.topic);
+  body.append('audience', input.audience);
+  body.append('level', input.level);
+  body.append('minutes', String(input.minutes));
+  for await (const event of apiStream<GenerationEvent>('/ai/courses/generate', { method: 'POST', body, signal: handlers.signal })) {
+    if (event.type === 'step') handlers.onStep?.(event.step);
+    else if (event.type === 'result') return event.result;
+    else throw new HttpError(event.message, event.status);
+  }
+  throw new Error('La génération a été interrompue avant la fin.');
+}
+
+/** Questions proposed from the course's own text. */
+export function generateCourseQuiz(trainingId: string, count: number) {
+  return apiFetch<GeneratedCourse>('/ai/courses/quiz', { method: 'POST', body: JSON.stringify({ trainingId, count }) });
 }

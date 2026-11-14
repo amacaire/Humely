@@ -21,8 +21,6 @@ export interface Exposure {
   clicked: boolean;
   credential: boolean;
   reported: boolean;
-  attachment: boolean;
-  social: boolean;
   /** Any failure, whatever its kind. */
   failed: boolean;
 }
@@ -58,8 +56,6 @@ export function buildExposures(signals: BehavioralSignal[], asOf: Date, config: 
     const has = (type: string) => group.some((s) => s.eventType === type);
     const clicked = has('CLICKED') || has('LANDING_VISITED');
     const credential = has('CREDENTIAL_INTERACTION');
-    const attachment = has('ATTACHMENT_INTERACTION');
-    const social = has('QR_INTERACTION') || has('SMISHING_INTERACTION') || has('VISHING_INTERACTION');
     const ref = exposedSignal ?? first;
     exposures.push({
       id,
@@ -73,9 +69,7 @@ export function buildExposures(signals: BehavioralSignal[], asOf: Date, config: 
       clicked: clicked || credential,
       credential,
       reported: has('REPORTED'),
-      attachment,
-      social,
-      failed: clicked || credential || attachment || social,
+      failed: clicked || credential,
     });
   }
   return exposures.sort((a, b) => a.at.getTime() - b.at.getTime());

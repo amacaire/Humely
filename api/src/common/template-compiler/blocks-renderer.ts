@@ -1,5 +1,6 @@
 import { escapeHtml } from '../text-escape';
-import { AlertVariant, ContainerStyle, DesignTokens, DocumentFileType, LeafBlock, SocialLink, SocialPlatform, SsoProvider, TemplateBlock, TemplateBlockDocument } from './block-schema';
+import { renderInlineHtml } from './inline-markup';
+import { ASSET_REF, Align, AlertVariant, ContainerStyle, DesignTokens, DocumentFileType, LeafBlock, Shadow, SocialLink, SocialPlatform, SsoProvider, TemplateBlock, TemplateBlockDocument, TextLink } from './block-schema';
 
 // Turns a VISUAL-mode block tree into HTML — the block-tree equivalent of the HTML/CSS mode's
 // sanitizeTemplateHtmlAllowingStyle: this is the ONE place a block document becomes markup, called
@@ -13,6 +14,37 @@ import { AlertVariant, ContainerStyle, DesignTokens, DocumentFileType, LeafBlock
 
 function escapeMultiline(text: string): string {
   return escapeHtml(text).replace(/\n/g, '<br/>');
+}
+
+/**
+ * What the renderers need from outside the document. `assetBase` is prefixed to a Studio asset reference (`asset:<id>`):
+ * empty for a landing page (served by the API itself, so a root-relative `/studio-assets/<id>` resolves on its own),
+ * the API's public origin for an e-mail (a mail client has no base URL) and for the editor's sandboxed preview.
+ */
+export type RenderContext = { assetBase?: string };
+type RenderTokens = DesignTokens & { assetBase: string };
+
+function withContext(doc: TemplateBlockDocument, ctx: RenderContext): RenderTokens {
+  return { ...doc.designTokens, assetBase: (ctx.assetBase ?? '').replace(/\/$/, '') };
+}
+
+/** `asset:<id>` → the asset's public URL; anything else (https URL, data URL, `{{variable}}`) is left exactly as written. */
+function resolveSrc(src: string, assetBase: string): string {
+  const m = ASSET_REF.exec(src);
+  return m ? `${assetBase}/studio-assets/${m[1]}` : src;
+}
+
+// Fixed strings (never built from user input), so the sanitizer's strict box-shadow pattern can match them.
+const SHADOW_CSS: Record<Shadow, string> = {
+  none: '',
+  sm: '0 1px 3px 0 rgba(15,23,42,0.12)',
+  md: '0 4px 16px 0 rgba(15,23,42,0.12)',
+  lg: '0 12px 40px 0 rgba(15,23,42,0.18)',
+};
+
+/** Block ids come from the client: only a conservative subset ever reaches an HTML attribute. */
+function domId(id: string): string {
+  return `b-${id.replace(/[^A-Za-z0-9_-]/g, '')}`;
 }
 
 // Shared by both renderers — a plain <div> pair works identically inside a landing page's own flow and inside
@@ -85,6 +117,37 @@ const SOCIAL_META: Record<SocialPlatform, { label: string; color: string }> = {
   website: { label: 'Site web', color: '#374151' },
 };
 
+// --- Shared by both renderers: lists, quotations, tables, captions (tables and plain elements render the same in a mail client and a browser) ---
+
+function listHtml(block: Extract<TemplateBlock, { type: 'LIST' }>, font: string, linkColor: string): string {
+  const { ordered, items, color, fontSize, align } = block.props;
+  const tag = ordered ? 'ol' : 'ul';
+  const lis = items.map((item) => `<li style="margin:0 0 6px;text-align:${align}">${renderInlineHtml(item, { linkColor })}</li>`).join('');
+  return `<${tag} style="margin:0;padding-left:22px;font-family:${font};font-size:${fontSize}px;line-height:1.5;color:${color};text-align:${align}">${lis}</${tag}>`;
+}
+
+// The accent bar is its own narrow cell with a background (a left border on the text cell is not in the allowed style list, and cell
+// backgrounds are what every mail client agrees on).
+function quoteHtml(block: Extract<TemplateBlock, { type: 'QUOTE' }>, font: string, linkColor: string): string {
+  const { text, author, accentColor, color, fontSize } = block.props;
+  const by = author.trim() ? `<p style="margin:8px 0 0;font-family:${font};font-size:${Math.max(11, fontSize - 2)}px;color:#6b7280">— ${escapeHtml(author)}</p>` : '';
+  return `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%"><tr><td style="width:4px;background-color:${accentColor};font-size:1px;line-height:1px">&nbsp;</td><td style="padding:4px 0 4px 16px"><p style="margin:0;font-family:${font};font-size:${fontSize}px;line-height:1.5;font-style:italic;color:${color}">${renderInlineHtml(text, { linkColor })}</p>${by}</td></tr></table>`;
+}
+
+function tableHtml(block: Extract<TemplateBlock, { type: 'TABLE' }>, font: string, linkColor: string): string {
+  const { rows, header, borderColor, headerBackground, color, fontSize } = block.props;
+  const body = rows.map((row, r) => {
+    const isHead = header && r === 0;
+    const cells = row.map((cell) => `<td style="padding:8px 10px;border:1px solid ${borderColor};font-family:${font};font-size:${fontSize}px;line-height:1.4;color:${color};text-align:left;vertical-align:top${isHead ? `;font-weight:bold;background-color:${headerBackground}` : ''}">${renderInlineHtml(cell, { linkColor })}</td>`).join('');
+    return `<tr>${cells}</tr>`;
+  }).join('');
+  return `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%">${body}</table>`;
+}
+
+function captionHtml(caption: string | undefined, align: string, font: string): string {
+  return caption?.trim() ? `<p style="margin:6px 0 0;font-family:${font};font-size:13px;line-height:1.4;color:#6b7280;text-align:${align}">${escapeHtml(caption)}</p>` : '';
+}
+
 // --- EMAIL (table-based) ---
 
 // Shared responsive class for every COLUMNS cell (see renderBlocksToEmailHtml's <style> block):
@@ -97,7 +160,19 @@ const MOBILE_COL_CLASS = 'hml-col';
 
 function emailContainerStyle(container: ContainerStyle): string {
   const bg = container.backgroundColor ? `background-color:${container.backgroundColor};` : '';
-  return `${bg}padding:${container.paddingTop}px ${container.paddingX}px ${container.paddingBottom}px`;
+  // Rounded corners and a border are table-safe on a <td>; a shadow and a max width are not reliably supported by mail clients, so they are not written.
+  const radius = container.radius ? `border-radius:${container.radius}px;` : '';
+  const border = container.borderWidth && container.borderColor ? `border:${container.borderWidth}px solid ${container.borderColor};` : '';
+  return `${bg}${radius}${border}padding:${container.paddingTop}px ${container.paddingX}px ${container.paddingBottom}px`;
+}
+
+function spacingStyle(props: { lineHeight?: number; letterSpacing?: number }): string {
+  return `${props.letterSpacing ? `;letter-spacing:${props.letterSpacing}px` : ''}`;
+}
+
+function emailLinksHtml(links: TextLink[], color: string, fontSize: number, fontFamily: string, align: string): string {
+  const items = links.map((l) => `<a href="${escapeHtml(l.href)}" target="_blank" style="font-family:${fontFamily};font-size:${fontSize}px;color:${color};text-decoration:underline">${escapeHtml(l.label)}</a>`).join(`<span style="font-family:${fontFamily};font-size:${fontSize}px;color:${color}">&nbsp;&nbsp;·&nbsp;&nbsp;</span>`);
+  return `<p align="${align}" style="margin:0;text-align:${align}">${items}</p>`;
 }
 
 function emailButtonHtml(block: Extract<TemplateBlock, { type: 'BUTTON' }>, fontFamily: string): string {
@@ -107,13 +182,17 @@ function emailButtonHtml(block: Extract<TemplateBlock, { type: 'BUTTON' }>, font
   return `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse${fullWidth ? ';width:100%' : ''}"><tr><td style="${cellStyle}"><a href="${escapeHtml(href)}" target="_blank" style="${linkStyle}">${escapeHtml(text)}</a></td></tr></table>`;
 }
 
-function emailSocialHtml(links: SocialLink[]): string {
-  const cells = links
-    .map((l) => {
-      const meta = SOCIAL_META[l.platform];
-      return `<td style="padding:0 6px"><a href="${escapeHtml(l.url)}" target="_blank" style="display:inline-block;padding:7px 12px;border-radius:14px;background-color:${meta.color};color:#ffffff;font-size:12px;font-weight:bold;text-decoration:none">${escapeHtml(meta.label)}</a></td>`;
-    })
-    .join('');
+// The real brand logos, as PNG (Simple Icons, CC0 — see api/public/social-assets). An image is what survives every mail client:
+// Gmail and Outlook strip inline <svg>. The URL is absolute in an e-mail (no base URL there) and root-relative on a page.
+const SOCIAL_ICON = 32;
+function socialIconHtml(platform: SocialPlatform, url: string, base: string): string {
+  const meta = SOCIAL_META[platform];
+  return `<a href="${escapeHtml(url)}" target="_blank" style="text-decoration:none"><img src="${base}/social-assets/${platform}.png" width="${SOCIAL_ICON}" height="${SOCIAL_ICON}" alt="${escapeHtml(meta.label)}" style="display:block;width:${SOCIAL_ICON}px;height:${SOCIAL_ICON}px;border:0"/></a>`;
+}
+
+function emailSocialHtml(links: SocialLink[], base: string): string {
+  if (links.length === 0) return '';
+  const cells = links.map((l) => `<td style="padding:0 5px">${socialIconHtml(l.platform, l.url, base)}</td>`).join('');
   return `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tr>${cells}</tr></table>`;
 }
 
@@ -162,23 +241,33 @@ function ssoEmailHtml(block: Extract<TemplateBlock, { type: 'SSO' }>, fontFamily
   return `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%">${rows}</table>`;
 }
 
-function leafEmailRow(block: LeafBlock, tokens: DesignTokens): string {
+/** Gives a block's row an id the Studio can address (the e-mail twin of landingWrap): `<tr>` → `<tr id="b-…">`. Purely structural. */
+function withRowId(block: TemplateBlock, row: string): string {
+  return row.replace(/^<tr>/, `<tr id="${domId(block.id)}">`);
+}
+
+function leafEmailRow(block: LeafBlock, tokens: RenderTokens): string {
+  return withRowId(block, leafEmailRowInner(block, tokens));
+}
+
+function leafEmailRowInner(block: LeafBlock, tokens: RenderTokens): string {
   const font = tokens.fontFamily;
   const cStyle = emailContainerStyle(block.container);
 
   switch (block.type) {
     case 'HEADING': {
       const { text, level, align, color, fontSize } = block.props;
-      return `<tr><td align="${align}" style="${cStyle}"><h${level} style="margin:0;font-family:${font};font-size:${fontSize}px;color:${color};text-align:${align};${textStyle(block.props)}">${escapeHtml(text)}</h${level}></td></tr>`;
+      return `<tr><td align="${align}" style="${cStyle}"><h${level} style="margin:0;font-family:${font};font-size:${fontSize}px;color:${color};text-align:${align};${textStyle(block.props)}${spacingStyle(block.props)}">${escapeHtml(text)}</h${level}></td></tr>`;
     }
     case 'TEXT': {
       const { text, align, color, fontSize } = block.props;
-      return `<tr><td align="${align}" style="${cStyle}"><p style="margin:0;font-family:${font};font-size:${fontSize}px;line-height:1.5;color:${color};text-align:${align};${textStyle(block.props)}">${escapeMultiline(text)}</p></td></tr>`;
+      return `<tr><td align="${align}" style="${cStyle}"><p style="margin:0;font-family:${font};font-size:${fontSize}px;line-height:${block.props.lineHeight ?? 1.5};color:${color};text-align:${align};${textStyle(block.props)}${spacingStyle(block.props)}">${renderInlineHtml(text, { linkColor: tokens.primaryColor })}</p></td></tr>`;
     }
     case 'IMAGE': {
-      const { src, alt, width, align, href, borderRadius } = block.props;
-      const img = `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" width="${width}" style="width:${width}px;max-width:100%;height:auto;border-radius:${borderRadius}px"/>`;
-      return `<tr><td align="${align}" style="${cStyle}">${href ? `<a href="${escapeHtml(href)}" target="_blank">${img}</a>` : img}</td></tr>`;
+      const { src, alt, width, align, href, borderRadius, caption } = block.props;
+      if (!src) return `<tr><td style="${cStyle}"></td></tr>`;
+      const img = `<img src="${escapeHtml(resolveSrc(src, tokens.assetBase))}" alt="${escapeHtml(alt)}" width="${width}" style="width:${width}px;max-width:100%;height:auto;border-radius:${borderRadius}px"/>`;
+      return `<tr><td align="${align}" style="${cStyle}">${href ? `<a href="${escapeHtml(href)}" target="_blank">${img}</a>` : img}${captionHtml(caption, align, font)}</td></tr>`;
     }
     case 'BUTTON':
       return `<tr><td align="${block.props.align}" style="${cStyle}">${emailButtonHtml(block, font)}</td></tr>`;
@@ -187,7 +276,7 @@ function leafEmailRow(block: LeafBlock, tokens: DesignTokens): string {
     case 'SPACER':
       return `<tr><td style="height:${block.props.height}px;line-height:${block.props.height}px;font-size:1px;${cStyle}">&nbsp;</td></tr>`;
     case 'SOCIAL':
-      return `<tr><td align="${block.props.align}" style="${cStyle}">${emailSocialHtml(block.props.links)}</td></tr>`;
+      return `<tr><td align="${block.props.align}" style="${cStyle}">${emailSocialHtml(block.props.links, tokens.assetBase)}</td></tr>`;
     case 'CREDENTIALS':
       return `<tr><td style="${cStyle}">${credentialsFieldsHtml(block, font)}</td></tr>`;
     case 'OTP':
@@ -198,10 +287,18 @@ function leafEmailRow(block: LeafBlock, tokens: DesignTokens): string {
       return `<tr><td style="${cStyle}">${documentEmailHtml(block, font)}</td></tr>`;
     case 'SSO':
       return `<tr><td style="${cStyle}">${ssoEmailHtml(block, font)}</td></tr>`;
+    case 'LIST':
+      return `<tr><td style="${cStyle}">${listHtml(block, font, tokens.primaryColor)}</td></tr>`;
+    case 'QUOTE':
+      return `<tr><td style="${cStyle}">${quoteHtml(block, font, tokens.primaryColor)}</td></tr>`;
+    case 'TABLE':
+      return `<tr><td style="${cStyle}">${tableHtml(block, font, tokens.primaryColor)}</td></tr>`;
+    case 'LINKS':
+      return `<tr><td align="${block.props.align}" style="${cStyle}">${emailLinksHtml(block.props.links, block.props.color, block.props.fontSize, font, block.props.align)}</td></tr>`;
   }
 }
 
-function topEmailRow(block: TemplateBlock, tokens: DesignTokens): string {
+function topEmailRow(block: TemplateBlock, tokens: RenderTokens): string {
   if (block.type !== 'COLUMNS') return leafEmailRow(block, tokens);
   const { columns, widths, gap } = block.props;
   const cStyle = emailContainerStyle(block.container);
@@ -209,14 +306,18 @@ function topEmailRow(block: TemplateBlock, tokens: DesignTokens): string {
     .map((col, i) => {
       const rows = col.map((b) => leafEmailRow(b, tokens)).join('');
       const paddingRight = i < columns.length - 1 ? `padding-right:${gap}px` : '';
-      return `<td class="${MOBILE_COL_CLASS}" style="width:${widths[i]}%;vertical-align:top;${paddingRight}"><table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%">${rows}</table></td>`;
+      const cs = block.props.columnStyles?.[i];
+      // A styled column puts its look on an inner cell: the outer cell keeps the gap, so the colour never bleeds into it.
+      const inner = `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%"><tr><td style="${cs ? emailContainerStyle(cs) : ''}"><table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%">${rows}</table></td></tr></table>`;
+      return `<td id="bc-${domId(block.id).slice(2)}-${i}" class="${MOBILE_COL_CLASS}" style="width:${widths[i]}%;vertical-align:${block.props.valign === 'center' ? 'middle' : 'top'};${paddingRight}">${inner}</td>`;
     })
     .join('');
-  return `<tr><td style="${cStyle}"><table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%"><tr>${cells}</tr></table></td></tr>`;
+  return withRowId(block, `<tr><td style="${cStyle}"><table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%"><tr>${cells}</tr></table></td></tr>`);
 }
 
-export function renderBlocksToEmailHtml(doc: TemplateBlockDocument): string {
-  const rows = doc.blocks.map((b) => topEmailRow(b, doc.designTokens)).join('');
+export function renderBlocksToEmailHtml(doc: TemplateBlockDocument, ctx: RenderContext = {}): string {
+  const tokens = withContext(doc, ctx);
+  const rows = doc.blocks.map((b) => topEmailRow(b, tokens)).join('');
   const hasColumns = doc.blocks.some((b) => b.type === 'COLUMNS');
   // A single shared, class-based media query — juice (css-inliner.ts) cannot inline @media-scoped
   // rules onto a specific element, so this stays in a retained <style> block by design; every
@@ -227,25 +328,48 @@ export function renderBlocksToEmailHtml(doc: TemplateBlockDocument): string {
   // One extra valid <tr><td> layer, present either way, so the "card" look (solid color + padding) is just a cell
   // style away rather than a structural branch — a <tr> sequence like `rows` can only ever sit inside a <table>,
   // never bare inside a <td>, so this nesting is required regardless of whether cardBackgroundColor is set.
-  const content = `<tr><td style="${cardBackgroundColor ? `background-color:${cardBackgroundColor};border-radius:12px;padding:32px` : ''}">${innerTable}</td></tr>`;
-  return `${responsiveStyle}<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;background-color:${backgroundColor}"><tr><td align="center" style="padding:24px 12px"><table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;max-width:${contentWidth}px">${content}</table></td></tr></table>`;
+  const content = `<tr><td style="${cardBackgroundColor ? `background-color:${cardBackgroundColor};border-radius:${doc.designTokens.cardRadius ?? 12}px;padding:${doc.designTokens.cardPadding ?? 32}px` : ''}">${innerTable}</td></tr>`;
+  // The preheader is the inbox-list teaser: hidden in the message itself, shown by the mail client next to the subject.
+  const preheader = doc.preheader ? `<div style="display:none;font-size:1px;line-height:1px;color:${backgroundColor};overflow:hidden">${escapeHtml(doc.preheader)}</div>` : '';
+  return `${responsiveStyle}${preheader}<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;background-color:${backgroundColor}"><tr><td align="center" style="padding:24px 12px"><table cellpadding="0" cellspacing="0" width="${contentWidth}" style="border-collapse:collapse;width:100%;max-width:${contentWidth}px">${content}</table></td></tr></table>`;
 }
 
 // --- LANDING (div/flex-based) ---
 
 function landingContainerStyle(container: ContainerStyle): string {
   const bg = container.backgroundColor ? `background-color:${container.backgroundColor};` : '';
-  return `${bg}padding:${container.paddingTop}px ${container.paddingX}px ${container.paddingBottom}px`;
+  const radius = container.radius ? `border-radius:${container.radius}px;` : '';
+  const border = container.borderWidth && container.borderColor ? `border:${container.borderWidth}px solid ${container.borderColor};` : '';
+  const shadow = container.shadow && SHADOW_CSS[container.shadow] ? `box-shadow:${SHADOW_CSS[container.shadow]};` : '';
+  return `${bg}${radius}${border}${shadow}padding:${container.paddingTop}px ${container.paddingX}px ${container.paddingBottom}px`;
 }
 
-function landingSocialHtml(links: SocialLink[]): string {
-  const items = links
-    .map((l) => {
-      const meta = SOCIAL_META[l.platform];
-      return `<a href="${escapeHtml(l.url)}" target="_blank" style="display:inline-block;padding:7px 12px;border-radius:14px;background-color:${meta.color};color:#ffffff;font-size:12px;font-weight:bold;text-decoration:none">${escapeHtml(meta.label)}</a>`;
-    })
-    .join('');
-  return `<div style="display:flex;flex-wrap:wrap;gap:8px">${items}</div>`;
+// One class per device that hides a block, one per stacking breakpoint for columns. Breakpoints are the ones the Studio's
+// device preview uses (mobile ≤ 640, tablet 641–1023, desktop ≥ 1024), so what the editor shows at a given width is what a
+// recipient gets. A stacked row turns into a column (not a wrapping row): with no wrapping, the columns' percentages can
+// never add up to more than the row and push a column onto a line of its own on a wide screen.
+const LANDING_RESPONSIVE_CSS =
+  '.hx-b{box-sizing:border-box}' +
+  '@media (min-width:1024px){.hx-hide-d{display:none !important}}' +
+  '@media (min-width:641px) and (max-width:1023px){.hx-hide-t{display:none !important}}' +
+  '@media (max-width:640px){.hx-hide-m{display:none !important}.hx-cols.hx-stack-m{flex-direction:column !important;align-items:stretch !important}.hx-stack-m>.hx-col{flex:none !important;width:100% !important}}' +
+  '@media (max-width:1023px){.hx-cols.hx-stack-t{flex-direction:column !important;align-items:stretch !important}.hx-stack-t>.hx-col{flex:none !important;width:100% !important}}';
+
+/** Wraps a block's markup in an addressable element: the id lets the Studio map a click in its preview back to the block,
+ * the classes carry per-device visibility, and a maximum width centres the block. Purely structural — no visual change when unset. */
+function landingWrap(block: TemplateBlock, html: string): string {
+  const c = block.container;
+  const classes = ['hx-b', ...(c.hideOn ?? []).map((d) => `hx-hide-${d[0]}`)].join(' ');
+  const style = c.maxWidth ? ` style="max-width:${c.maxWidth}px;margin-left:auto;margin-right:auto"` : '';
+  return `<div id="${domId(block.id)}" class="${classes}"${style}>${html}</div>`;
+}
+
+function landingSocialHtml(links: SocialLink[], align: Align, base: string): string {
+  if (links.length === 0) return '';
+  const items = links.map((l) => `<span style="display:inline-block">${socialIconHtml(l.platform, l.url, base)}</span>`).join('');
+  // A flex row aligns with justify-content (text-align does nothing to it).
+  const justify = align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center';
+  return `<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:${justify}">${items}</div>`;
 }
 
 function otpLandingHtml(block: Extract<TemplateBlock, { type: 'OTP' }>, fontFamily: string): string {
@@ -287,22 +411,27 @@ function ssoLandingHtml(block: Extract<TemplateBlock, { type: 'SSO' }>, fontFami
     .join('');
 }
 
-function leafLandingHtml(block: LeafBlock, tokens: DesignTokens): string {
+function leafLandingHtml(block: LeafBlock, tokens: RenderTokens): string {
+  return landingWrap(block, leafLandingInner(block, tokens));
+}
+
+function leafLandingInner(block: LeafBlock, tokens: RenderTokens): string {
   const font = tokens.fontFamily;
   const cStyle = landingContainerStyle(block.container);
   switch (block.type) {
     case 'HEADING': {
       const { text, level, align, color, fontSize } = block.props;
-      return `<div style="${cStyle}"><h${level} style="margin:0;font-family:${font};font-size:${fontSize}px;color:${color};text-align:${align};${textStyle(block.props)}">${escapeHtml(text)}</h${level}></div>`;
+      return `<div style="${cStyle}"><h${level} style="margin:0;font-family:${font};font-size:${fontSize}px;color:${color};text-align:${align};${textStyle(block.props)}${spacingStyle(block.props)}">${escapeHtml(text)}</h${level}></div>`;
     }
     case 'TEXT': {
       const { text, align, color, fontSize } = block.props;
-      return `<div style="${cStyle}"><p style="margin:0;font-family:${font};font-size:${fontSize}px;line-height:1.5;color:${color};text-align:${align};${textStyle(block.props)}">${escapeMultiline(text)}</p></div>`;
+      return `<div style="${cStyle}"><p style="margin:0;font-family:${font};font-size:${fontSize}px;line-height:${block.props.lineHeight ?? 1.5};color:${color};text-align:${align};${textStyle(block.props)}${spacingStyle(block.props)}">${renderInlineHtml(text, { linkColor: tokens.primaryColor })}</p></div>`;
     }
     case 'IMAGE': {
-      const { src, alt, width, align, href, borderRadius } = block.props;
-      const img = `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" style="width:${width}px;max-width:100%;height:auto;border-radius:${borderRadius}px"/>`;
-      return `<div style="${cStyle};text-align:${align}">${href ? `<a href="${escapeHtml(href)}" target="_blank">${img}</a>` : img}</div>`;
+      const { src, alt, width, align, href, borderRadius, caption } = block.props;
+      if (!src) return `<div style="${cStyle}"></div>`;
+      const img = `<img src="${escapeHtml(resolveSrc(src, tokens.assetBase))}" alt="${escapeHtml(alt)}" style="width:${width}px;max-width:100%;height:auto;border-radius:${borderRadius}px"/>`;
+      return `<div style="${cStyle};text-align:${align}">${href ? `<a href="${escapeHtml(href)}" target="_blank">${img}</a>` : img}${captionHtml(caption, align, font)}</div>`;
     }
     case 'BUTTON': {
       const { text, href, align, backgroundColor, textColor, borderRadius, fullWidth, bold, paddingY, paddingX } = block.props;
@@ -313,7 +442,7 @@ function leafLandingHtml(block: LeafBlock, tokens: DesignTokens): string {
     case 'SPACER':
       return `<div style="height:${block.props.height}px"></div>`;
     case 'SOCIAL':
-      return `<div style="${cStyle};text-align:${block.props.align}">${landingSocialHtml(block.props.links)}</div>`;
+      return `<div style="${cStyle}">${landingSocialHtml(block.props.links, block.props.align, tokens.assetBase)}</div>`;
     case 'CREDENTIALS':
       return `<div style="${cStyle}">${credentialsFieldsHtml(block, font)}</div>`;
     case 'OTP':
@@ -324,28 +453,48 @@ function leafLandingHtml(block: LeafBlock, tokens: DesignTokens): string {
       return `<div style="${cStyle}">${documentLandingHtml(block, font)}</div>`;
     case 'SSO':
       return `<div style="${cStyle}">${ssoLandingHtml(block, font)}</div>`;
+    case 'LIST':
+      return `<div style="${cStyle}">${listHtml(block, font, tokens.primaryColor)}</div>`;
+    case 'QUOTE':
+      return `<div style="${cStyle}">${quoteHtml(block, font, tokens.primaryColor)}</div>`;
+    case 'TABLE':
+      return `<div style="${cStyle}">${tableHtml(block, font, tokens.primaryColor)}</div>`;
+    case 'LINKS': {
+      const { links, align, color, fontSize } = block.props;
+      const justify = align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center';
+      const items = links.map((l) => `<a href="${escapeHtml(l.href)}" target="_blank" style="font-family:${font};font-size:${fontSize}px;color:${color};text-decoration:underline">${escapeHtml(l.label)}</a>`).join('');
+      return `<div style="${cStyle}"><div style="display:flex;flex-wrap:wrap;justify-content:${justify};gap:6px 18px">${items}</div></div>`;
+    }
   }
 }
 
-function topLandingHtml(block: TemplateBlock, tokens: DesignTokens): string {
+function topLandingHtml(block: TemplateBlock, tokens: RenderTokens): string {
   if (block.type !== 'COLUMNS') return leafLandingHtml(block, tokens);
-  const { columns, widths, gap } = block.props;
+  const { columns, widths, gap, columnStyles, stackOn, valign } = block.props;
   const cStyle = landingContainerStyle(block.container);
-  // flex-basis as a percentage (respecting the configured ratio) with a sane min-width lets the row
-  // wrap onto its own lines once the viewport can no longer fit every column at that ratio — real
-  // responsive behavior from flexbox itself, no media query needed (unlike the e-mail renderer,
-  // which has no such luxury — see the <style> block in renderBlocksToEmailHtml).
-  const cols = columns.map((col, i) => `<div style="flex:1 1 ${widths[i]}%;min-width:200px">${col.map((b) => leafLandingHtml(b, tokens)).join('')}</div>`).join('');
-  return `<div style="${cStyle};display:flex;flex-wrap:wrap;gap:${gap}px">${cols}</div>`;
+  // flex-grow carries the configured ratio over a zero basis, so the gap is taken off the row first and the percentages can
+  // never overflow it. Stacking is done by the media queries above (see LANDING_RESPONSIVE_CSS), keyed off `stackOn`.
+  const align = valign === 'center' ? 'center' : valign === 'stretch' ? 'stretch' : 'flex-start';
+  const cols = columns.map((col, i) => `<div id="bc-${domId(block.id).slice(2)}-${i}" class="hx-col" style="flex:${widths[i]} 1 0%;min-width:0;${columnStyles?.[i] ? `${landingContainerStyle(columnStyles[i])}` : ''}">${col.map((b) => leafLandingHtml(b, tokens)).join('')}</div>`).join('');
+  return landingWrap(block, `<div class="hx-cols hx-stack-${stackOn === 'tablet' ? 't' : stackOn === 'never' ? 'x' : 'm'}" style="${cStyle};display:flex;align-items:${align};gap:${gap}px">${cols}</div>`);
 }
 
-export function renderBlocksToLandingHtml(doc: TemplateBlockDocument): string {
-  const body = doc.blocks.map((b) => topLandingHtml(b, doc.designTokens)).join('');
-  const { backgroundColor, backgroundImage, cardBackgroundColor, verticalAlign, contentWidth, fontFamily } = doc.designTokens;
-  const pageStyle = backgroundImage
-    ? `background-color:${backgroundColor};background-image:url(${backgroundImage});background-size:cover;background-position:center`
-    : `background-color:${backgroundColor}`;
-  const cardStyle = cardBackgroundColor ? `background-color:${cardBackgroundColor};border-radius:12px;padding:32px;` : '';
+export function renderBlocksToLandingHtml(doc: TemplateBlockDocument, ctx: RenderContext = {}): string {
+  const tokens = withContext(doc, ctx);
+  const body = doc.blocks.map((b) => topLandingHtml(b, tokens)).join('');
+  const { backgroundColor, backgroundImage, backgroundGradient, backgroundAssetId, cardBackgroundColor, verticalAlign, contentWidth, fontFamily } = doc.designTokens;
+  // Background, in order of precedence: an uploaded asset, an embedded small image, a gradient, the plain colour (always set underneath).
+  const pageStyle = backgroundAssetId
+    ? `background-color:${backgroundColor};background-image:url(${tokens.assetBase}/studio-assets/${backgroundAssetId});background-size:cover;background-position:center`
+    : backgroundImage
+      ? `background-color:${backgroundColor};background-image:url(${backgroundImage});background-size:cover;background-position:center`
+      : backgroundGradient
+        ? `background-color:${backgroundColor};background-image:linear-gradient(${backgroundGradient.angle}deg,${backgroundGradient.from},${backgroundGradient.to})`
+        : `background-color:${backgroundColor}`;
+  const cardShadow = doc.designTokens.cardShadow && SHADOW_CSS[doc.designTokens.cardShadow] ? `box-shadow:${SHADOW_CSS[doc.designTokens.cardShadow]};` : '';
+  // A card with no padding is a split layout whose columns reach its edges: its rounded corners must clip them.
+  const clip = (doc.designTokens.cardPadding ?? 32) === 0 && (doc.designTokens.cardRadius ?? 12) > 0 ? 'overflow:hidden;' : '';
+  const cardStyle = cardBackgroundColor ? `background-color:${cardBackgroundColor};border-radius:${doc.designTokens.cardRadius ?? 12}px;padding:${doc.designTokens.cardPadding ?? 32}px;${cardShadow}${clip}` : '';
   // min-height:100vh (not height) so the chosen color/image always reaches the bottom of the viewport even when
   // the page is served at the user's real viewport height — never clipped, and still free to grow taller than
   // 100vh for a long page. box-sizing:border-box keeps the vertical padding from pushing it past that height.
@@ -355,5 +504,5 @@ export function renderBlocksToLandingHtml(doc: TemplateBlockDocument): string {
   // this field existed.
   const outerStyle = `${pageStyle};padding:24px 12px;min-height:100vh;box-sizing:border-box${verticalAlign === 'center' ? ';display:flex;align-items:center;justify-content:center' : ''}`;
   const cardWrapperStyle = `${cardStyle}width:100%;max-width:${contentWidth}px;font-family:${fontFamily}${verticalAlign === 'top' ? ';margin:0 auto' : ''}`;
-  return `<div style="${outerStyle}"><div style="${cardWrapperStyle}">${body}</div></div>`;
+  return `<style>${LANDING_RESPONSIVE_CSS}</style><div style="${outerStyle}"><div style="${cardWrapperStyle}">${body}</div></div>`;
 }

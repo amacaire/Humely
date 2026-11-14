@@ -4,17 +4,11 @@ describe('billing/pricing — server-side authoritative price', () => {
   it('applies the per-employee rate above the minimum, monthly', () => {
     expect(chargeAmountCents('essentiel', 50, 'monthly')).toBe(50 * 2 * 100); // 100€ -> 10 000 cents
     expect(chargeAmountCents('pro', 50, 'monthly')).toBe(50 * 4 * 100);
-    expect(chargeAmountCents('academie', 50, 'monthly')).toBe(50 * 1 * 100);
   });
 
   it('applies the monthly minimum below the break-even headcount', () => {
     expect(chargeAmountCents('essentiel', 1, 'monthly')).toBe(39 * 100); // 1 * 2€ = 2€ < 39€ minimum
     expect(chargeAmountCents('pro', 1, 'monthly')).toBe(79 * 100);
-    expect(chargeAmountCents('academie', 1, 'monthly')).toBe(19 * 100);
-  });
-
-  it('prices the standalone Académie plan below Essentiel — a single module, never the full bundle', () => {
-    expect(chargeAmountCents('academie', 50, 'monthly')).toBeLessThan(chargeAmountCents('essentiel', 50, 'monthly'));
   });
 
   it('charges BILLED_MONTHS_ANNUAL (10) times the monthly base in one annual charge', () => {

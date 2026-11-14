@@ -9,6 +9,8 @@
 // `sanitizeCourseDocument` there. Every OTHER text field (titles, question prompts, explanations, checklist/summary lines)
 // stays PLAIN TEXT ONLY: no HTML is ever accepted there, so the renderer never needs dangerouslySetInnerHTML for them.
 
+import { parseEmbedUrl, MAX_VIDEO_BYTES } from './course-file';
+
 export const MAX_SLIDE_CONTENT_LENGTH = 20_000;
 // A minimum dwell time before "Suivant" unlocks for this one slide — authored per slide (not every slide needs
 // pacing), enforced client-side in the player (see course-player/use-min-read-gate.ts); 0 or omitted = no gate.
@@ -16,7 +18,11 @@ export const MAX_MIN_READ_SECONDS = 600; // 10 minutes — generous ceiling agai
 
 export type SlideItem = { id: string; type: 'SLIDE'; title: string; content: string; minReadSeconds?: number };
 
-export type KeyPointItem = { id: string; type: 'KEY_POINT'; title: string; body: string };
+// `tone: 'warning'` is the "Point d'attention" style of the studio's Text content: the same title + body, shown as a warning. Omitted = the plain key point, so every
+// key point written before it existed reads and renders exactly as it did.
+export const KEY_POINT_TONES = ['warning'] as const;
+export type KeyPointTone = (typeof KEY_POINT_TONES)[number];
+export type KeyPointItem = { id: string; type: 'KEY_POINT'; title: string; body: string; tone?: KeyPointTone };
 export type SecurityTipItem = { id: string; type: 'SECURITY_TIP'; title: string; body: string };
 export type ChecklistItem = { id: string; type: 'CHECKLIST'; title: string; items: string[] };
 export type SummaryItem = { id: string; type: 'SUMMARY'; title: string; points: string[] };
@@ -38,9 +44,21 @@ export type EmailHotspotZone = { id: string; text: string; field?: EmailHotspotF
 // meant to run right after `explore`, as the debrief that explains what the learner should have caught.
 export type EmailHotspotItem = { id: string; type: 'EMAIL_HOTSPOT'; title: string; instruction: string; mode: EmailHotspotMode; zones: EmailHotspotZone[] };
 
-export const QUESTION_KINDS = ['SINGLE', 'MULTIPLE', 'TRUE_FALSE'] as const;
+// ORDERING: the learner puts the answers in the right order. The options are stored in the CORRECT order (so `correctOptionIds` is derived from them,
+// never authored apart) and the player receives them shuffled — see toPlayerDocument.
+export const QUESTION_KINDS = ['SINGLE', 'MULTIPLE', 'TRUE_FALSE', 'ORDERING'] as const;
 export type QuestionKind = (typeof QUESTION_KINDS)[number];
 export type QuestionOption = { id: string; text: string };
+
+// Quiz settings added after the first version of the studio. Every one is OPTIONAL and omitted when it has its default value, so a question
+// written before they existed (and one the author never touched them on) serialises identically and scores exactly as it always did.
+export const QUESTION_DIFFICULTIES = ['EASY', 'MEDIUM', 'HARD'] as const;
+export type QuestionDifficulty = (typeof QUESTION_DIFFICULTIES)[number];
+export const MAX_QUESTION_POINTS = 10;
+export const MAX_QUESTION_ATTEMPTS = 3;
+export const MAX_HINT_LENGTH = 500;
+export const MAX_OPTION_FEEDBACK_LENGTH = 500;
+
 export type QuestionItem = {
   id: string;
   type: 'QUESTION';
@@ -51,6 +69,19 @@ export type QuestionItem = {
   correctOptionIds: string[];
   explanationCorrect: string;
   explanationIncorrect: string;
+  /** A nudge the learner can ask for before answering. Never the answer itself. */
+  hint?: string;
+  /** Weight of the question in the score, 1 to 10 (omitted = 1). */
+  points?: number;
+  difficulty?: QuestionDifficulty;
+  /** How many times the learner may try this question, 1 to 3 (omitted = 1: the first answer counts). */
+  maxAttempts?: number;
+  /** Show the options in a different order to each learner (never for true/false). */
+  shuffle?: boolean;
+  /** false = the learner may go on without answering (the question then scores 0). Omitted = true, as it has always been. */
+  required?: boolean;
+  /** A short comment shown after answering, per option (by option id), on top of the question's own explanation. */
+  optionFeedback?: Record<string, string>;
 };
 
 export const MAX_INBOX_EMAILS = 8;
@@ -130,9 +161,51 @@ export type MatchingGameItem = { id: string; type: 'MATCHING_GAME'; title: strin
 // feedback, like INBOX_INVESTIGATION — not a graded question.
 export type PasswordSimulatorItem = { id: string; type: 'PASSWORD_SIMULATOR'; title: string; intro: string; debrief: string };
 
-export type CourseItem = SlideItem | KeyPointItem | SecurityTipItem | ChecklistItem | SummaryItem | QuestionItem | EmailHotspotItem | InboxInvestigationItem | ScenarioItem | MatchingGameItem | PasswordSimulatorItem;
+// A written commitment the learner confirms by ticking a box ("I have read and understood the charter"). The SERVER records who confirmed what
+// and when (`training_acknowledgements`), which makes it a trace of having taken note — never a legal signature. `statement` is the text read
+// (plain text, line breaks kept); `checkboxLabel` the sentence next to the box. The wording is hashed at the time of confirmation, so a later
+// edit of the text is detectable.
+export type EngagementItem = { id: string; type: 'ENGAGEMENT'; title: string; statement: string; checkboxLabel: string };
+
+// A PDF (charter, procedure…) the learner can open and download. The file itself is uploaded to private storage (training_assets) and only
+// referenced here by `assetId`: it is served through the learner's own link or a short-lived grant, never from a public folder.
+// `fileName`/`fileSize` are what the upload returned, kept to display the file without another request.
+export type DocumentItem = { id: string; type: 'DOCUMENT'; title: string; description: string; assetId: string; fileName: string; fileSize: number };
+
+// A video: either an uploaded file (MP4/WebM, private storage) or an external player (YouTube / Vimeo only, rebuilt from the video id). Optional
+// cover image, WebVTT subtitles and a written transcript (accessibility). `mustWatch`: the learner cannot go on before the video has played to
+// the end — which proves it played, not that it was understood: pair it with a question.
+export const VIDEO_SOURCES = ['upload', 'embed'] as const;
+export type VideoSource = (typeof VIDEO_SOURCES)[number];
+export type VideoItem = { id: string; type: 'VIDEO'; title: string; description: string; source: VideoSource; assetId: string; embedUrl: string; posterUrl: string; captionsAssetId: string; transcript: string; mustWatch: boolean };
+
+export type CourseItem = SlideItem | KeyPointItem | SecurityTipItem | ChecklistItem | SummaryItem | QuestionItem | EmailHotspotItem | InboxInvestigationItem | ScenarioItem | MatchingGameItem | PasswordSimulatorItem | EngagementItem | DocumentItem | VideoItem;
 export type CourseSection = { id: string; title: string; items: CourseItem[] };
-export type CourseDocument = { version: 1; objectives: string[]; sections: CourseSection[] };
+export type CourseDocument = { version: 1; objectives: string[]; sections: CourseSection[]; settings?: CourseSettings };
+
+// --- course settings ---------------------------------------------------------------------------------------------------------
+// What the learner's path through THIS course is. All optional and stored only when different from the default, so an existing course
+// (no `settings`) behaves exactly as before: imposed order, going back allowed, the organisation's own passing score, a certificate.
+export const NAVIGATION_MODES = ['linear', 'free'] as const;
+export type NavigationMode = (typeof NAVIGATION_MODES)[number];
+export type CourseSettings = {
+  /** 'linear' (default): one content after the other. 'free': the learner may open any content from the table of contents. */
+  navigation?: NavigationMode;
+  /** false: no "go back" button (only meaningful with linear navigation). Default true. */
+  allowBack?: boolean;
+  /** 1–100: this course's own passing score, over the organisation's. Omitted = the organisation's setting applies. */
+  passingScore?: number;
+  /** true: the course must contain at least one scored question to be published. Default false. */
+  requireFinalAssessment?: boolean;
+  /** false: no completion certificate for this course. Default true. */
+  certificate?: boolean;
+};
+export type EffectiveCourseSettings = { navigation: NavigationMode; allowBack: boolean; passingScore: number | null; requireFinalAssessment: boolean; certificate: boolean };
+
+export function effectiveSettings(doc: Pick<CourseDocument, 'settings'>): EffectiveCourseSettings {
+  const s = doc.settings ?? {};
+  return { navigation: s.navigation ?? 'linear', allowBack: s.allowBack ?? true, passingScore: s.passingScore ?? null, requireFinalAssessment: s.requireFinalAssessment ?? false, certificate: s.certificate ?? true };
+}
 
 export function emptyCourseDocument(): CourseDocument {
   return { version: 1, objectives: [], sections: [] };
@@ -141,9 +214,14 @@ export function emptyCourseDocument(): CourseDocument {
 // --- validation --------------------------------------------------------------------------------------------------------
 
 const MAX_SECTIONS = 20;
-const MAX_ITEMS_PER_SECTION = 15;
+// A course is capped as a WHOLE, never per section: the studio keeps every content in one implicit section, so a per-section cap
+// (it used to be 15) refused the 16th content a person added — autosave then failed for good and the work was only in the tab.
+export const MAX_ITEMS_PER_COURSE = 100;
+// What a whole saved course may weigh once serialised (the request body limit for the content route is set just above it, see main.ts).
+export const MAX_COURSE_CONTENT_BYTES = 1_500_000;
 const MAX_SHORT_TEXT = 200; // title, question prompt
 const MAX_LONG_TEXT = 2000; // body, description, explanations
+const MAX_TRANSCRIPT = 20_000;
 const MAX_LIST_ITEM_TEXT = 300; // one checklist/summary line, one objective
 const MAX_LIST_ITEMS = 12; // checklist items, summary points, objectives
 const MIN_OPTIONS = 2;
@@ -177,6 +255,58 @@ function checkId(v: unknown, field: string): string {
   return checkString(v, field, 100, { allowEmpty: false });
 }
 
+/** `undefined`/`null` = not set; anything else must be a whole number in [min, max]. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** An uploaded file's id: empty while nothing is uploaded yet (a draft), otherwise a UUID — never a path or a URL. */
+function checkAssetId(v: unknown, field: string): string {
+  if (v === undefined || v === null || v === '') return '';
+  if (typeof v !== 'string' || !UUID.test(v)) throw new CourseContentError(`${field}: identifiant de fichier invalide.`);
+  return v.toLowerCase();
+}
+function checkFileSize(v: unknown, field: string): number {
+  if (v === undefined || v === null) return 0;
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v > MAX_VIDEO_BYTES) throw new CourseContentError(`${field}: taille de fichier invalide.`);
+  return v;
+}
+
+function checkIntInRange(v: unknown, field: string, min: number, max: number): number | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max) throw new CourseContentError(`${field}: valeur entre ${min} et ${max} attendue.`);
+  return v;
+}
+
+/** Per-option comments: keys must be this question's own option ids; blank comments are dropped, an empty map is "none". */
+function checkOptionFeedback(v: unknown, optionIds: Set<string>, id: string): Record<string, string> | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (!isPlainObject(v)) throw new CourseContentError(`${id}: commentaires de réponses invalides.`);
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(v)) {
+    if (!optionIds.has(key)) throw new CourseContentError(`${id}: commentaire pour une réponse inconnue.`);
+    const text = checkString(value, `${id}.optionFeedback`, MAX_OPTION_FEEDBACK_LENGTH);
+    if (text.trim()) out[key] = text;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function validateSettings(v: unknown): CourseSettings | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (!isPlainObject(v)) throw new CourseContentError('Paramètres de la formation invalides.');
+  const out: CourseSettings = {};
+  if (v.navigation !== undefined) {
+    if (!(NAVIGATION_MODES as readonly string[]).includes(v.navigation as string)) throw new CourseContentError('Navigation invalide.');
+    if (v.navigation === 'free') out.navigation = 'free';
+  }
+  for (const key of ['allowBack', 'requireFinalAssessment', 'certificate'] as const) {
+    if (v[key] !== undefined && typeof v[key] !== 'boolean') throw new CourseContentError(`Paramètre « ${key} » invalide.`);
+  }
+  if (v.allowBack === false) out.allowBack = false;
+  if (v.requireFinalAssessment === true) out.requireFinalAssessment = true;
+  if (v.certificate === false) out.certificate = false;
+  const passingScore = checkIntInRange(v.passingScore, 'passingScore', 1, 100);
+  if (passingScore !== undefined) out.passingScore = passingScore;
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 function validateQuestion(raw: Record<string, unknown>, id: string): QuestionItem {
   if (!QUESTION_KINDS.includes(raw.kind as QuestionKind)) throw new CourseContentError(`${id}: type de question inconnu.`);
   const kind = raw.kind as QuestionKind;
@@ -196,11 +326,22 @@ function validateQuestion(raw: Record<string, unknown>, id: string): QuestionIte
   }
 
   const optionIds = new Set(options.map((o) => o.id));
+  if (kind === 'ORDERING') {
+    // Nothing else to choose: the right answer IS the order the author wrote the options in.
+    raw = { ...raw, correctOptionIds: options.map((o) => o.id) };
+  }
   if (!Array.isArray(raw.correctOptionIds) || !raw.correctOptionIds.every((v) => typeof v === 'string' && optionIds.has(v))) throw new CourseContentError(`${id}: bonne(s) réponse(s) invalide(s).`);
   const correctOptionIds = [...new Set(raw.correctOptionIds as string[])];
   // A DRAFT may be incomplete (a question that was just added has a blank prompt, blank answers and no correct answer yet —
   // autosave must accept that); only the SHAPE is enforced here. Completeness is what validateForPublish blocks on.
-  if (kind !== 'MULTIPLE' && correctOptionIds.length > 1) throw new CourseContentError(`${id}: une seule bonne réponse est possible.`);
+  if (kind !== 'MULTIPLE' && kind !== 'ORDERING' && correctOptionIds.length > 1) throw new CourseContentError(`${id}: une seule bonne réponse est possible.`);
+
+  const hint = checkString(raw.hint ?? '', 'hint', MAX_HINT_LENGTH);
+  const points = checkIntInRange(raw.points, `${id}.points`, 1, MAX_QUESTION_POINTS);
+  const maxAttempts = checkIntInRange(raw.maxAttempts, `${id}.maxAttempts`, 1, MAX_QUESTION_ATTEMPTS);
+  if (raw.difficulty !== undefined && raw.difficulty !== null && !(QUESTION_DIFFICULTIES as readonly string[]).includes(raw.difficulty as string)) throw new CourseContentError(`${id}: niveau de difficulté invalide.`);
+  const difficulty = raw.difficulty ? (raw.difficulty as QuestionDifficulty) : undefined;
+  const optionFeedback = checkOptionFeedback(raw.optionFeedback, optionIds, id);
 
   return {
     id,
@@ -212,6 +353,14 @@ function validateQuestion(raw: Record<string, unknown>, id: string): QuestionIte
     correctOptionIds,
     explanationCorrect: checkString(raw.explanationCorrect ?? '', 'explanationCorrect', MAX_LONG_TEXT),
     explanationIncorrect: checkString(raw.explanationIncorrect ?? '', 'explanationIncorrect', MAX_LONG_TEXT),
+    // Only what differs from the default is kept: an untouched question serialises exactly as it did before these settings existed.
+    ...(hint ? { hint } : {}),
+    ...(points !== undefined && points !== 1 ? { points } : {}),
+    ...(difficulty ? { difficulty } : {}),
+    ...(maxAttempts !== undefined && maxAttempts !== 1 ? { maxAttempts } : {}),
+    ...(raw.shuffle === true && kind !== 'TRUE_FALSE' && kind !== 'ORDERING' ? { shuffle: true } : {}),
+    ...(raw.required === false ? { required: false } : {}),
+    ...(optionFeedback ? { optionFeedback } : {}),
   };
 }
 
@@ -327,7 +476,7 @@ function validateItem(raw: unknown): CourseItem {
       return { id, type: 'SLIDE', title: checkString(raw.title, 'title', MAX_SHORT_TEXT), content: checkString(raw.content, 'content', MAX_SLIDE_CONTENT_LENGTH), ...(minReadSeconds !== undefined ? { minReadSeconds } : {}) };
     }
     case 'KEY_POINT':
-      return { id, type: 'KEY_POINT', title: checkString(raw.title, 'title', MAX_SHORT_TEXT), body: checkString(raw.body, 'body', MAX_LONG_TEXT) };
+      return { id, type: 'KEY_POINT', title: checkString(raw.title, 'title', MAX_SHORT_TEXT), body: checkString(raw.body, 'body', MAX_LONG_TEXT), ...(raw.tone === 'warning' ? { tone: 'warning' as const } : {}) };
     case 'SECURITY_TIP':
       return { id, type: 'SECURITY_TIP', title: checkString(raw.title, 'title', MAX_SHORT_TEXT), body: checkString(raw.body, 'body', MAX_LONG_TEXT) };
     case 'CHECKLIST':
@@ -396,6 +545,48 @@ function validateItem(raw: unknown): CourseItem {
         intro: checkString(raw.intro ?? '', 'intro', MAX_LONG_TEXT),
         debrief: checkString(raw.debrief ?? '', 'debrief', MAX_LONG_TEXT),
       };
+    case 'ENGAGEMENT':
+      return {
+        id,
+        type: 'ENGAGEMENT',
+        title: checkString(raw.title ?? '', 'title', MAX_SHORT_TEXT),
+        statement: checkString(raw.statement ?? '', 'statement', MAX_LONG_TEXT),
+        checkboxLabel: checkString(raw.checkboxLabel ?? '', 'checkboxLabel', MAX_SHORT_TEXT),
+      };
+    case 'DOCUMENT':
+      return {
+        id,
+        type: 'DOCUMENT',
+        title: checkString(raw.title ?? '', 'title', MAX_SHORT_TEXT),
+        description: checkString(raw.description ?? '', 'description', MAX_LONG_TEXT),
+        assetId: checkAssetId(raw.assetId, `${id}.assetId`),
+        fileName: checkString(raw.fileName ?? '', 'fileName', 120),
+        fileSize: checkFileSize(raw.fileSize, `${id}.fileSize`),
+      };
+    case 'VIDEO': {
+      const source = raw.source === 'embed' ? 'embed' : 'upload';
+      let embedUrl = '';
+      if (raw.embedUrl !== undefined && raw.embedUrl !== '') {
+        const parsed = parseEmbedUrl(raw.embedUrl);
+        if (!parsed) throw new CourseContentError(`${id}: seuls les liens YouTube et Vimeo (https) sont acceptés pour une vidéo externe.`);
+        embedUrl = parsed.embedUrl;
+      }
+      const poster = checkString(raw.posterUrl ?? '', 'posterUrl', 500);
+      if (poster && !/^https?:\/\/[^\s]+$/i.test(poster)) throw new CourseContentError(`${id}: l’image de couverture doit être une adresse http(s).`);
+      return {
+        id,
+        type: 'VIDEO',
+        title: checkString(raw.title ?? '', 'title', MAX_SHORT_TEXT),
+        description: checkString(raw.description ?? '', 'description', MAX_LONG_TEXT),
+        source,
+        assetId: checkAssetId(raw.assetId, `${id}.assetId`),
+        embedUrl,
+        posterUrl: poster,
+        captionsAssetId: checkAssetId(raw.captionsAssetId, `${id}.captionsAssetId`),
+        transcript: checkString(raw.transcript ?? '', 'transcript', MAX_TRANSCRIPT),
+        mustWatch: raw.mustWatch === true,
+      };
+    }
     default:
       throw new CourseContentError(`Type de contenu inconnu: ${String(raw.type)}.`);
   }
@@ -403,7 +594,7 @@ function validateItem(raw: unknown): CourseItem {
 
 function validateSection(raw: unknown): CourseSection {
   if (!isPlainObject(raw)) throw new CourseContentError('Section invalide.');
-  if (!Array.isArray(raw.items) || raw.items.length > MAX_ITEMS_PER_SECTION) throw new CourseContentError('Section: trop de contenus.');
+  if (!Array.isArray(raw.items) || raw.items.length > MAX_ITEMS_PER_COURSE) throw new CourseContentError(`Section: trop de contenus (${MAX_ITEMS_PER_COURSE} au plus dans une formation).`);
   return { id: checkId(raw.id, 'id'), title: checkString(raw.title, 'title', MAX_SHORT_TEXT), items: raw.items.map(validateItem) };
 }
 
@@ -414,17 +605,20 @@ export function validateCourseDocument(input: unknown): CourseDocument {
   if (input.version !== 1) throw new CourseContentError('Version de document non supportée.');
   if (!Array.isArray(input.sections) || input.sections.length > MAX_SECTIONS) throw new CourseContentError('Trop de sections.');
   const sections = input.sections.map(validateSection);
+  if (sections.reduce((n, section) => n + section.items.length, 0) > MAX_ITEMS_PER_COURSE) throw new CourseContentError(`Trop de contenus : une formation en compte ${MAX_ITEMS_PER_COURSE} au plus.`);
   const objectives = checkStringList(input.objectives ?? [], 'objectives', MAX_LIST_ITEMS, MAX_LIST_ITEM_TEXT);
-  return { version: 1, objectives, sections };
+  const settings = validateSettings(input.settings);
+  return { version: 1, objectives, sections, ...(settings ? { settings } : {}) };
 }
 
 // --- publish validation: a checklist, never an arbitrary score (see docs/training/course-studio.md) -------------------
 
-export type PublishValidation = { blocking: string[]; warnings: string[] };
+export type PublishValidation = { blocking: string[]; warnings: string[]; suggestions: string[] };
 
 export function validateForPublish(doc: CourseDocument): PublishValidation {
   const blocking: string[] = [];
   const warnings: string[] = [];
+  const suggestions: string[] = [];
   const allItems = doc.sections.flatMap((s) => s.items);
 
   if (doc.sections.length === 0 || allItems.length === 0) blocking.push('Ajoutez au moins un contenu à votre formation.');
@@ -432,6 +626,8 @@ export function validateForPublish(doc: CourseDocument): PublishValidation {
   if (!allItems.some((item) => item.type === 'QUESTION')) warnings.push('Aucune question interactive : envisagez d’ajouter un QCM.');
 
   const questions = allItems.filter((item): item is QuestionItem => item.type === 'QUESTION');
+  if (doc.settings?.requireFinalAssessment && questions.length === 0) blocking.push('L’évaluation finale est obligatoire, mais la formation ne contient aucune question.');
+  if (doc.settings?.requireFinalAssessment && questions.length > 0 && questions.every((q) => q.required === false)) blocking.push('L’évaluation finale est obligatoire : au moins une question doit être obligatoire.');
   if (questions.some((q) => !q.prompt.trim())) blocking.push('Une question n’a pas d’intitulé.');
   if (questions.some((q) => q.kind !== 'TRUE_FALSE' && q.options.some((o) => !o.text.trim()))) blocking.push('Une question a une réponse sans texte.');
   if (questions.some((q) => q.correctOptionIds.length === 0)) blocking.push('Une question n’a pas de bonne réponse définie.');
@@ -461,7 +657,37 @@ export function validateForPublish(doc: CourseDocument): PublishValidation {
   if (games.some((g) => g.cards.some((c) => !c.explanation.trim()))) warnings.push('Une carte d’un jeu d’association n’a pas d’explication pour l’apprenant.');
   if (games.some((g) => g.mechanisms.some((m) => !m.definition.trim()))) warnings.push('Un mécanisme d’un jeu d’association n’a pas de définition.');
 
-  return { blocking, warnings };
+  const documents = allItems.filter((item): item is DocumentItem => item.type === 'DOCUMENT');
+  if (documents.some((d) => !d.assetId)) blocking.push('Un document n’a pas de fichier : importez un PDF.');
+  if (documents.some((d) => !d.title.trim())) warnings.push('Un document n’a pas de titre.');
+
+  const videos = allItems.filter((item): item is VideoItem => item.type === 'VIDEO');
+  if (videos.some((v) => (v.source === 'upload' ? !v.assetId : !v.embedUrl))) blocking.push('Une vidéo n’a pas de source : importez un fichier ou collez un lien YouTube ou Vimeo.');
+  if (videos.some((v) => v.source === 'upload' && !!v.assetId && !v.captionsAssetId && !v.transcript.trim())) warnings.push('Une vidéo n’a ni sous-titres ni transcription : elle sera inaccessible aux personnes sourdes ou malentendantes.');
+  if (videos.some((v) => v.source === 'embed' && !!v.embedUrl && !v.transcript.trim())) warnings.push('Une vidéo externe n’a pas de transcription.');
+
+  const engagements = allItems.filter((item): item is EngagementItem => item.type === 'ENGAGEMENT');
+  if (engagements.some((e) => !e.statement.trim())) blocking.push('Un engagement n’a pas de texte : l’apprenant ne saurait pas à quoi il s’engage.');
+  if (engagements.some((e) => !e.title.trim())) warnings.push('Un engagement n’a pas de titre.');
+
+  // Quality control, in three levels: `blocking` stops a publication (the course cannot work), `warnings` are real defects a learner would notice,
+  // `suggestions` are advice that never gets in the way. Nothing stylistic ever blocks.
+  const slides = allItems.filter((item): item is SlideItem => item.type === 'SLIDE');
+  if (slides.some((s) => !s.title.trim() && !s.content.replace(/<[^>]*>/g, '').trim() && !/<img\b/i.test(s.content))) warnings.push('Une diapositive est vide.');
+  if (slides.some((s) => /<a\b(?![^>]*\bhref=)/i.test(s.content) || /<a\b[^>]*\bhref=["']\s*["']/i.test(s.content))) warnings.push('Un lien d’une diapositive n’a pas d’adresse : il ne mène nulle part.');
+  if (doc.settings?.passingScore !== undefined && questions.length === 0) warnings.push('Un score minimum est défini, mais la formation ne contient aucune question : il ne servira à rien.');
+  if (slides.some((s) => s.content.replace(/<[^>]*>/g, '').length > 1800)) suggestions.push('Une diapositive est très longue : une idée par diapositive se retient mieux.');
+  let readingRun = 0;
+  let longRun = false;
+  for (const item of allItems) {
+    if (item.type === 'QUESTION' || item.type === 'INBOX_INVESTIGATION' || item.type === 'SCENARIO' || item.type === 'MATCHING_GAME' || item.type === 'EMAIL_HOTSPOT' || item.type === 'PASSWORD_SIMULATOR' || item.type === 'ENGAGEMENT') readingRun = 0;
+    else if (++readingRun > 8) longRun = true;
+  }
+  if (longRun) suggestions.push('Plus de huit contenus de lecture d’affilée : intercalez une question ou un exercice pour garder l’attention.');
+  const watched = allItems.findIndex((item) => item.type === 'VIDEO' && item.mustWatch);
+  if (watched !== -1 && !allItems.slice(watched + 1).some((item) => item.type === 'QUESTION')) suggestions.push('Une vidéo à regarder en entier n’est suivie d’aucune question : avoir regardé ne prouve pas avoir compris.');
+
+  return { blocking, warnings, suggestions };
 }
 
 /** What makes an association game unplayable: too few mechanisms or no card, an empty label or extract, a card pointing at a mechanism

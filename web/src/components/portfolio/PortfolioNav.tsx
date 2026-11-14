@@ -20,6 +20,7 @@ const CABINET: Array<{ href: string; label: string }> = [
   { href: '/organizations/brand', label: 'Marque' },
   { href: '/organizations/integrations', label: 'Intégrations' },
   { href: '/organizations/offer', label: 'Offre partenaire' },
+  { href: '/organizations/billing', label: 'Facturation de gros' },
   { href: '/organizations/alerts', label: 'Alertes' },
   { href: '/organizations/activity', label: 'Mon activité' },
   { href: '/organizations/insights', label: 'Analyse' },

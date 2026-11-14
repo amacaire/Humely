@@ -1,6 +1,7 @@
 "use client";
 
 import Link from 'next/link';
+import { useCanOpen } from '../../lib/use-can-open';
 import { REACTION_GROUPS, scoreLabel, summarizeReactions, type BehaviorBreakdown } from './dashboard-utils';
 
 export type RecentCampaign = {
@@ -38,6 +39,8 @@ function ReactionBar({ behavior }: { behavior: BehaviorBreakdown }) {
 /** The last campaigns scheduled or sent (drafts are counted in « À faire »), each drawn with the same four colours as the headline
  * chart so the legend is learned once. */
 export function RecentCampaigns({ campaigns }: { campaigns: RecentCampaign[] }) {
+  const canOpen = useCanOpen();
+  const canCampaigns = canOpen('/campaigns');
   return (
     <section aria-labelledby="recent-title" className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_2px_10px_rgba(15,23,42,0.025)] dark:border-slate-800 dark:bg-slate-900 dark:shadow-none">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
@@ -47,7 +50,7 @@ export function RecentCampaigns({ campaigns }: { campaigns: RecentCampaign[] }) 
             {REACTION_GROUPS.map((g) => <li key={g.id} className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400"><span aria-hidden className="h-2.5 w-2.5 rounded-[3px]" style={{ background: g.color }} />{g.label}</li>)}
           </ul>
         </div>
-        <Link href="/campaigns" className="text-xs font-semibold text-violet-700 hover:underline dark:text-violet-400">Toutes les campagnes →</Link>
+        {canCampaigns && <Link href="/campaigns" className="text-xs font-semibold text-violet-700 hover:underline dark:text-violet-400">Toutes les campagnes →</Link>}
       </div>
 
       {campaigns.length === 0 ? (
@@ -59,7 +62,7 @@ export function RecentCampaigns({ campaigns }: { campaigns: RecentCampaign[] }) 
             const when = c.completedAt ?? c.createdAt;
             return (
               <li key={c.id}>
-                <Link href={`/campaigns/${c.id}/report`} className="grid items-center gap-x-6 gap-y-2 py-3 outline-offset-2 hover:bg-slate-50/60 focus-visible:outline-2 focus-visible:outline-violet-500 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1.6fr)_110px] dark:hover:bg-slate-800/60">
+                <RowLink href={canCampaigns ? `/campaigns/${c.id}/report` : null} className="grid items-center gap-x-6 gap-y-2 py-3 outline-offset-2 hover:bg-slate-50/60 focus-visible:outline-2 focus-visible:outline-violet-500 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1.6fr)_110px] dark:hover:bg-slate-800/60">
                   <span className="min-w-0">
                     <span className="block truncate text-[13px] font-semibold text-slate-900 dark:text-slate-100">{c.name}</span>
                     <span className="block text-[11px] text-slate-500 dark:text-slate-400">{STATUS_LABEL[c.status] ?? c.status}{when ? ` · ${day.format(new Date(when))}` : ''}{c.provisional && c.measuredAt ? ` · résultats définitifs le ${day.format(new Date(c.measuredAt))}` : ''}</span>
@@ -71,7 +74,7 @@ export function RecentCampaigns({ campaigns }: { campaigns: RecentCampaign[] }) 
                   ) : finished && c.awarenessScore !== null ? (
                     <span className="text-right"><span className="text-base font-bold text-slate-950 dark:text-slate-100">{c.awarenessScore}</span><span className="text-[11px] text-slate-300 dark:text-slate-600">/100</span><span className="block text-[10px] font-medium text-slate-500 dark:text-slate-400">{scoreLabel(c.awarenessScore)}</span></span>
                   ) : <span />}
-                </Link>
+                </RowLink>
               </li>
             );
           })}
@@ -79,4 +82,9 @@ export function RecentCampaigns({ campaigns }: { campaigns: RecentCampaign[] }) 
       )}
     </section>
   );
+}
+
+/** A row that links to its page when the member may open it, and is plain text otherwise. */
+function RowLink({ href, className, children }: { href: string | null; className?: string; children: React.ReactNode }) {
+  return href ? <Link href={href} className={className}>{children}</Link> : <div className={className}>{children}</div>;
 }

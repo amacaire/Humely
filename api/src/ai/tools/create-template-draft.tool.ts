@@ -43,6 +43,8 @@ export class CreateTemplateDraftTool implements AiTool {
     const kind = input.kind === 'LANDING_PAGE' ? 'LANDING_PAGE' : 'EMAIL';
 
     const document = validateBlockDocument(buildBlockDocument(input));
+    // A blank canvas is a valid document, but the assistant must not create an EMPTY draft in the person's name.
+    if (document.blocks.length === 0) throw new Error('Le brouillon proposé ne contient aucun bloc.');
     const category = asString(input.category) || undefined;
 
     if (kind === 'EMAIL') {

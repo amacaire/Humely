@@ -11,7 +11,7 @@ import { PermissionsGuard, assertActiveSession, loadEffectivePermissions } from 
 import { InvitationsService } from '../users/invitations.service';
 import { BrandService } from '../portfolio/brand.service';
 import { PartnerWebhooksService } from '../partner/partner-webhooks.service';
-import { RequirePermissions } from '../auth/require-permissions.decorator';
+import { AnyMember, AuthorizedInHandler, RequirePermissions } from '../auth/require-permissions.decorator';
 import { TenantService, AuthenticatedUser } from '../tenant/tenant.service';
 import { AuditService } from '../audit/audit.service';
 import { DatabaseService } from '../db/database.service';
@@ -42,12 +42,14 @@ export class OrganizationsController {
   /** Every member reads the organisation's PROFILE (organizationsService.toProfile) — never the whole row: billing ids, other
    * modules' settings and the raw logo stay server-side (the logo is a cacheable URL). */
   @Get('me')
+  @AnyMember('the organisation\'s name, logo and status: shown to every member in the header')
   getCurrent(@Req() req: Request & { user?: AuthenticatedUser }) {
     return this.organizationsService.getProfile(this.tenantService.requireTenantId(req.user));
   }
 
   /** Colleagues' profile photos (OrganizationsService.memberAvatars): any member, like the names they go with. */
   @Get('me/member-avatars')
+  @AnyMember('colleagues\' photos, like the names they go with')
   memberAvatars(@Req() req: Request & { user?: AuthenticatedUser }) {
     return this.organizationsService.memberAvatars(this.tenantService.requireTenantId(req.user));
   }
@@ -112,6 +114,7 @@ export class OrganizationsController {
    * Any authenticated account can call it; it only ever returns organizations it's an ACTIVE
    * member of. */
   @Get('mine')
+  @AnyMember('the organisations of the caller\'s own account, read by user id')
   listMine(@Req() req: Request & { user?: AuthenticatedUser }) {
     return this.organizationsService.listMine(req.user!.sub);
   }
@@ -121,6 +124,7 @@ export class OrganizationsController {
    * RBAC permission (there is no tenant yet at the point this is called), and not something an
    * OWNER can grant themselves: only a Humely platform admin sets that flag (AdminUsersController). */
   @Post()
+  @AuthorizedInHandler('gated in the service on users.canCreateOrganizations, re-read from the database')
   async create(@Req() req: Request & { user?: AuthenticatedUser }, @Body() body: CreateOrganizationDto) {
     // The model is checked BEFORE anything is created: a model the caller does not own or administer is a 404, and nothing exists afterwards.
     const template = body.templateOrganizationId ? await this.organizationsService.loadTemplate(req.user!.sub, body.templateOrganizationId) : null;
@@ -196,6 +200,7 @@ export class OrganizationsController {
    * since-demoted ex-OWNER must lose this power on their very next request, not keep it until their
    * token expires (docs/audits/permissions-audit.md §C SEC-4). */
   @Post('me/deletion-request')
+  @AuthorizedInHandler('owner only, with the organisation name and the account password, checked in the handler')
   async requestDeletion(@Req() req: Request & { user?: AuthenticatedUser }, @Body() body: RequestDeletionDto) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const session = await assertActiveSession(this.database, req.user!.sub, organizationId);
@@ -210,6 +215,7 @@ export class OrganizationsController {
 
   @Delete('me/deletion-request')
   @HttpCode(200)
+  @AuthorizedInHandler('owner only, checked in the handler')
   async cancelDeletion(@Req() req: Request & { user?: AuthenticatedUser }) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const session = await assertActiveSession(this.database, req.user!.sub, organizationId);

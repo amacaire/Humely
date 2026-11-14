@@ -18,7 +18,7 @@ const FILTERS: { id: 'ALL' | TrainingStatus; label: string }[] = [{ id: 'ALL', l
 
 /**
  * Humely staff's catalogue of platform courses. Built with the same studio as an organization's own courses; what is PUBLISHED here
- * is what every organization finds in its "Bibliothèque de cours". Courses that pre-date the studio are listed too (read-only).
+ * is what every organization finds in its "Bibliothèque de formations". Courses that pre-date the studio are listed too (read-only).
  */
 export default function AdminTrainingsPage() {
   const { user } = useAuth();
@@ -50,7 +50,7 @@ export default function AdminTrainingsPage() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 className="flex items-center gap-2 text-2xl font-semibold text-slate-900 dark:text-slate-100"><ShieldHalf size={22} className="text-amber-600" aria-hidden />Formations Humely</h2>
-          <p className="mt-1 max-w-2xl text-sm text-slate-500 dark:text-slate-400">Le catalogue partagé avec tous les clients. Une formation publiée ici apparaît immédiatement dans la « Bibliothèque de cours » de chaque organisation ; un brouillon reste invisible.</p>
+          <p className="mt-1 max-w-2xl text-sm text-slate-500 dark:text-slate-400">Le catalogue partagé avec tous les clients. Une formation publiée ici apparaît immédiatement dans la « Bibliothèque de formations » de chaque organisation ; un brouillon reste invisible.</p>
         </div>
         <Link href="/admin/formations/create" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white outline-none hover:bg-slate-800 focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2"><Plus size={15} aria-hidden />Créer une formation</Link>
       </div>

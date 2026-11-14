@@ -2,12 +2,12 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, UseGuard
 import { Request } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PermissionsGuard, loadEffectivePermissions } from '../auth/permissions.guard';
-import { RequirePermissions } from '../auth/require-permissions.decorator';
+import { AuthorizedInHandler, RequirePermissions } from '../auth/require-permissions.decorator';
 import { PlatformAdminGuard } from '../auth/platform-admin.guard';
 import { TenantService, AuthenticatedUser } from '../tenant/tenant.service';
 import { AuditService } from '../audit/audit.service';
 import { DatabaseService } from '../db/database.service';
-import { CreatePageTemplateDto, SetActiveDto, TranslateTemplateDto, UpdatePageTemplateDto } from './dto';
+import { CreatePageTemplateDto, SetActiveDto, SetNextPageDto, TranslateTemplateDto, UpdatePageTemplateDto } from './dto';
 import { PageTemplatesService } from './page-templates.service';
 
 @Controller('api/v1/page-templates')
@@ -73,6 +73,7 @@ export class PageTemplatesController {
   // (an OR the guard's AND-only semantics can't express) — PageTemplatesService.assertCanEdit is
   // the actual authority and denies anyone holding neither key.
   @Patch(':id')
+  @AuthorizedInHandler('edit_own or edit_org, decided against the template\'s author by the service')
   async update(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string, @Body() body: UpdatePageTemplateDto) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const permissions = await loadEffectivePermissions(this.database, req.user!.sub, organizationId);
@@ -124,6 +125,12 @@ export class AdminPageTemplatesController {
   @Patch(':id/active')
   setActive(@Param('id') id: string, @Body() body: SetActiveDto) {
     return this.service.adminSetActive(id, body.isActive);
+  }
+
+  /** Links this page to the one shown after it (e-mail page → password page), or unlinks it with null. Changes nothing else. */
+  @Patch(':id/next-page')
+  setNextPage(@Param('id') id: string, @Body() body: SetNextPageDto) {
+    return this.service.adminLinkNextPage(id, body.nextPageTemplateId);
   }
 
   @Delete(':id')

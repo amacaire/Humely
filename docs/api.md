@@ -122,10 +122,11 @@ Tous les endpoints sont tenant‑scopés (organisation issue de la session) et n
 
 | Route | Permission | Rôle |
 |---|---|---|
-| `GET /risk` , `/risk/overview?period=30d\|90d\|180d\|1y&groupId=` | `risk.view` | payload agrégé du dashboard (données individuelles redactées sans `risk.individual.view`) |
-| `GET /risk/trend`, `/distribution`, `/factors`, `/dimensions`, `/model` | `risk.view` | vues partielles / explication du modèle |
+| `GET /risk` , `/risk/overview?period=30d\|90d\|180d\|1y&groupId=` | `risk.view` | payload agrégé v2 (`schema: 2`) : `maturity`, `behaviors` (4), `coverage`, `series`, `groups` ; **aucune donnée individuelle** ; `suppressed: true` (et rien d'autre de chiffré) sous le seuil de personnes mesurées, organisation comprise |
+| `GET /risk/trend`, `/distribution`, `/factors`, `/dimensions`, `/model` | `risk.view` | vues partielles (**dépréciées** : l'interface n'utilise plus que `/model` ; conservées pour compatibilité, soumises au même seuil) / explication du modèle (maturité, 4 comportements, niveaux) |
+| `GET /risk/action-center`, `/risk/export.csv`, `/risk/export.pdf` | `risk.view` (+ `risk.detail`) | Action Center v2 (cinq questions, `effects`, `dataQuality`) ; « Rapport direction » agrégé, jamais nominatif, audité `RISK_REPORT_EXPORTED`. Les routes `/risk/simulator` et `/risk/simulate` ont été **supprimées** |
 | `GET /risk/groups`, `/risk/groups/:groupId`, `/risk/interventions` | `risk.view` | groupes (masqués si < 5 mesurés), interventions (détail nominatif avec `risk.individual.view`) |
 | `GET /risk/recommendations`, `POST /risk/recommendations/:id/dismiss` | `risk.view` / `risk.manage` | recommandations explicables |
-| `GET /risk/employees`, `/risk/employees/:employeeId` | `risk.individual.view` | table filtrable (niveau, tendance, groupe, dimension, recherche, tri) et profil |
+| `GET /risk/employees`, `/risk/employees/:employeeId` | `risk.individual.view` | accompagnement individuel : table filtrable (besoin d'accompagnement, comportement, groupe, recherche, tri) et fiche ; **chaque consultation est journalisée** (`RISK_INDIVIDUAL_LIST_VIEWED`, `RISK_INDIVIDUAL_SCORE_VIEWED`) |
 | `POST /risk/recalculate` | `risk.manage` | recalcul asynchrone (3/min, audité) |
 | `POST /admin/risk/backfill`, `GET /admin/risk/runs` | admin plateforme | backfill idempotent, journal des runs |

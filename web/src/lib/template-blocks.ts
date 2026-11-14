@@ -8,14 +8,24 @@ export type Align = 'left' | 'center' | 'right';
 /** Every top-level block carries its own background/padding — the single biggest lever for making a
  * block-built template look like a real, professionally designed one (a colored hero band, a white
  * card on a grey page, a footer band) instead of plain stacked content. */
-export type ContainerStyle = { backgroundColor: string | null; paddingTop: number; paddingBottom: number; paddingX: number };
+// Studio additions (optional, written only when set — mirror of the server schema): rounded corners, shadow, border, a maximum
+// width, and per-device visibility. The server honours `hideOn` in landing pages only (see blocks-renderer.ts).
+export const DEVICES = ['desktop', 'tablet', 'mobile'] as const;
+export type Device = (typeof DEVICES)[number];
+export const SHADOWS = ['none', 'sm', 'md', 'lg'] as const;
+export type Shadow = (typeof SHADOWS)[number];
+export type ContainerStyle = {
+  backgroundColor: string | null; paddingTop: number; paddingBottom: number; paddingX: number;
+  radius?: number; shadow?: Shadow; borderColor?: string | null; borderWidth?: number; maxWidth?: number | null; hideOn?: Device[];
+};
 export const DEFAULT_CONTAINER: ContainerStyle = { backgroundColor: null, paddingTop: 8, paddingBottom: 8, paddingX: 0 };
 
 export type TextFormat = { bold: boolean; italic: boolean; underline: boolean };
+export type TextSpacing = { lineHeight?: number; letterSpacing?: number };
 
-export type HeadingBlock = { id: string; type: 'HEADING'; container: ContainerStyle; props: { text: string; level: 1 | 2 | 3; align: Align; color: string; fontSize: number } & TextFormat };
-export type TextBlock = { id: string; type: 'TEXT'; container: ContainerStyle; props: { text: string; align: Align; color: string; fontSize: number } & TextFormat };
-export type ImageBlock = { id: string; type: 'IMAGE'; container: ContainerStyle; props: { src: string; alt: string; width: number; align: Align; href: string | null; borderRadius: number } };
+export type HeadingBlock = { id: string; type: 'HEADING'; container: ContainerStyle; props: { text: string; level: 1 | 2 | 3; align: Align; color: string; fontSize: number } & TextFormat & TextSpacing };
+export type TextBlock = { id: string; type: 'TEXT'; container: ContainerStyle; props: { text: string; align: Align; color: string; fontSize: number } & TextFormat & TextSpacing };
+export type ImageBlock = { id: string; type: 'IMAGE'; container: ContainerStyle; props: { src: string; alt: string; width: number; align: Align; href: string | null; borderRadius: number; caption?: string } };
 export type ButtonBlock = { id: string; type: 'BUTTON'; container: ContainerStyle; props: { text: string; href: string; align: Align; backgroundColor: string; textColor: string; borderRadius: number; fullWidth: boolean; bold: boolean; paddingY: number; paddingX: number } };
 export type DividerBlock = { id: string; type: 'DIVIDER'; container: ContainerStyle; props: { color: string; thickness: number } };
 export type SpacerBlock = { id: string; type: 'SPACER'; container: ContainerStyle; props: { height: number } };
@@ -39,8 +49,22 @@ export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number];
 export type SocialLink = { platform: SocialPlatform; url: string };
 export type SocialBlock = { id: string; type: 'SOCIAL'; container: ContainerStyle; props: { links: SocialLink[]; align: Align } };
 
-export type LeafBlock = HeadingBlock | TextBlock | ImageBlock | ButtonBlock | DividerBlock | SpacerBlock | SocialBlock | CredentialsBlock | OtpBlock | AlertBlock | DocumentBlock | SsoBlock;
-export type ColumnsBlock = { id: string; type: 'COLUMNS'; container: ContainerStyle; props: { columns: LeafBlock[][]; widths: number[]; gap: number } };
+export type TextLink = { label: string; href: string };
+export type LinksBlock = { id: string; type: 'LINKS'; container: ContainerStyle; props: { links: TextLink[]; align: Align; color: string; fontSize: number } };
+
+export const MAX_LIST_ITEMS = 30;
+export const MAX_TABLE_ROWS = 12;
+export const MAX_TABLE_COLUMNS = 4;
+export type ListBlock = { id: string; type: 'LIST'; container: ContainerStyle; props: { ordered: boolean; items: string[]; color: string; fontSize: number; align: Align } };
+export type QuoteBlock = { id: string; type: 'QUOTE'; container: ContainerStyle; props: { text: string; author: string; accentColor: string; color: string; fontSize: number } };
+export type TableBlock = { id: string; type: 'TABLE'; container: ContainerStyle; props: { rows: string[][]; header: boolean; borderColor: string; headerBackground: string; color: string; fontSize: number } };
+
+export type LeafBlock = ListBlock | QuoteBlock | TableBlock | HeadingBlock | TextBlock | ImageBlock | ButtonBlock | DividerBlock | SpacerBlock | SocialBlock | CredentialsBlock | OtpBlock | AlertBlock | DocumentBlock | SsoBlock | LinksBlock;
+export const STACK_ON = ['mobile', 'tablet', 'never'] as const;
+export type StackOn = (typeof STACK_ON)[number];
+export const COLUMN_VALIGN = ['top', 'center', 'stretch'] as const;
+export type ColumnValign = (typeof COLUMN_VALIGN)[number];
+export type ColumnsBlock = { id: string; type: 'COLUMNS'; container: ContainerStyle; props: { columns: LeafBlock[][]; widths: number[]; gap: number; columnStyles?: ContainerStyle[]; stackOn?: StackOn; valign?: ColumnValign } };
 export type TemplateBlock = LeafBlock | ColumnsBlock;
 
 // backgroundImage: a small raster image as a data: URL (max 100KB decoded — same cap/validation as an
@@ -51,8 +75,15 @@ export type TemplateBlock = LeafBlock | ColumnsBlock;
 // where that content column sits within the page's own height; landing-only (an e-mail has no fixed viewport).
 export const VERTICAL_ALIGNS = ['top', 'center'] as const;
 export type VerticalAlign = (typeof VERTICAL_ALIGNS)[number];
-export type DesignTokens = { primaryColor: string; backgroundColor: string; backgroundImage: string | null; cardBackgroundColor: string | null; verticalAlign: VerticalAlign; fontFamily: string; contentWidth: number };
-export type TemplateBlockDocument = { version: 1; blocks: TemplateBlock[]; designTokens: DesignTokens };
+export type BackgroundGradient = { from: string; to: string; angle: number };
+export type DesignTokens = {
+  primaryColor: string; backgroundColor: string; backgroundImage: string | null; cardBackgroundColor: string | null; verticalAlign: VerticalAlign; fontFamily: string; contentWidth: number;
+  backgroundGradient?: BackgroundGradient | null; backgroundAssetId?: string | null; cardRadius?: number; cardShadow?: Shadow; cardPadding?: number;
+};
+
+/** An image of the Studio asset library, as stored in an IMAGE block's `src` (`asset:<uuid>`). */
+export const ASSET_REF = /^asset:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+export type TemplateBlockDocument = { version: 1; blocks: TemplateBlock[]; designTokens: DesignTokens; /** E-mail only: the inbox-list teaser shown after the subject. */ preheader?: string; /** E-mail only: a hand-written text alternative; `basedOn` is the hash of the generated text it was started from. */ plainText?: { text: string; basedOn: string } };
 
 export const DEFAULT_DESIGN_TOKENS: DesignTokens = { primaryColor: '#2563eb', backgroundColor: '#f3f4f6', backgroundImage: null, cardBackgroundColor: null, verticalAlign: 'top', fontFamily: 'Helvetica, Arial, sans-serif', contentWidth: 600 };
 export const MAX_SMALL_IMAGE_BYTES = 100 * 1024;
@@ -69,7 +100,7 @@ export function newBlockId(): string {
   return `blk_${Date.now().toString(36)}_${idCounter}`;
 }
 
-export const LEAF_BLOCK_TYPES = ['HEADING', 'TEXT', 'IMAGE', 'BUTTON', 'DIVIDER', 'SPACER', 'SOCIAL', 'CREDENTIALS', 'OTP', 'ALERT', 'DOCUMENT', 'SSO'] as const;
+export const LEAF_BLOCK_TYPES = ['HEADING', 'TEXT', 'IMAGE', 'BUTTON', 'DIVIDER', 'SPACER', 'SOCIAL', 'CREDENTIALS', 'OTP', 'ALERT', 'DOCUMENT', 'SSO', 'LINKS', 'LIST', 'QUOTE', 'TABLE'] as const;
 
 export function createLeafBlock(type: (typeof LEAF_BLOCK_TYPES)[number], primaryColor: string): LeafBlock {
   const id = newBlockId();
@@ -90,7 +121,7 @@ export function createLeafBlock(type: (typeof LEAF_BLOCK_TYPES)[number], primary
     case 'SPACER':
       return { id, type, container: { ...DEFAULT_CONTAINER, paddingTop: 0, paddingBottom: 0 }, props: { height: 24 } };
     case 'SOCIAL':
-      return { id, type, container, props: { links: [{ platform: 'linkedin', url: 'https://' }, { platform: 'website', url: 'https://' }], align: 'center' } };
+      return { id, type, container, props: { links: [{ platform: 'facebook', url: '#' }, { platform: 'instagram', url: '#' }, { platform: 'linkedin', url: '#' }], align: 'center' } };
     case 'CREDENTIALS':
       return { id, type, container, props: { usernameLabel: 'Identifiant', usernamePlaceholder: 'nom@entreprise.fr', passwordLabel: 'Mot de passe', passwordPlaceholder: '••••••••', borderRadius: 8 } };
     case 'OTP':
@@ -101,6 +132,14 @@ export function createLeafBlock(type: (typeof LEAF_BLOCK_TYPES)[number], primary
       return { id, type, container, props: { fileType: 'PDF', fileName: 'document.pdf', fileMeta: 'Partagé avec vous', buttonText: 'Télécharger', buttonColor: primaryColor, href: '{{link}}', borderRadius: 8 } };
     case 'SSO':
       return { id, type, container, props: { providers: ['google', 'apple', 'microsoft'], href: '{{link}}', borderRadius: 8 } };
+    case 'LINKS':
+      return { id, type, container, props: { links: [{ label: 'Aide', href: '#' }, { label: 'Confidentialité', href: '#' }, { label: 'Mentions légales', href: '#' }], align: 'center', color: '#6b7280', fontSize: 12 } };
+    case 'LIST':
+      return { id, type, container, props: { ordered: false, items: ['Premier point', 'Deuxième point', 'Troisième point'], color: '#374151', fontSize: 15, align: 'left' } };
+    case 'QUOTE':
+      return { id, type, container, props: { text: 'Une citation ou un message à mettre en avant.', author: '', accentColor: primaryColor, color: '#374151', fontSize: 16 } };
+    case 'TABLE':
+      return { id, type, container, props: { rows: [['Élément', 'Détail'], ['Ligne 1', 'Valeur'], ['Ligne 2', 'Valeur']], header: true, borderColor: '#e5e7eb', headerBackground: '#f3f4f6', color: '#374151', fontSize: 14 } };
   }
 }
 
@@ -122,6 +161,10 @@ export const BLOCK_LABELS: Record<TemplateBlock['type'], string> = {
   ALERT: 'Bannière d’alerte',
   DOCUMENT: 'Document',
   SSO: 'Connexion via un fournisseur',
+  LINKS: 'Liens de pied de page',
+  LIST: 'Liste',
+  QUOTE: 'Citation',
+  TABLE: 'Tableau',
   COLUMNS: 'Colonnes',
 };
 
@@ -193,7 +236,7 @@ export const SECTION_PRESETS: SectionPreset[] = [
     description: 'Séparateur, réseaux sociaux, mention légale.',
     build: () => [
       { id: newBlockId(), type: 'DIVIDER', container: { backgroundColor: null, paddingTop: 16, paddingBottom: 8, paddingX: 0 }, props: { color: '#e5e7eb', thickness: 1 } },
-      { id: newBlockId(), type: 'SOCIAL', container: { backgroundColor: null, paddingTop: 8, paddingBottom: 8, paddingX: 0 }, props: { links: [{ platform: 'linkedin', url: 'https://' }, { platform: 'website', url: 'https://' }], align: 'center' } },
+      { id: newBlockId(), type: 'SOCIAL', container: { backgroundColor: null, paddingTop: 8, paddingBottom: 8, paddingX: 0 }, props: { links: [{ platform: 'facebook', url: '#' }, { platform: 'instagram', url: '#' }, { platform: 'linkedin', url: '#' }], align: 'center' } },
       { id: newBlockId(), type: 'TEXT', container: { backgroundColor: null, paddingTop: 8, paddingBottom: 16, paddingX: 0 }, props: { text: '© {{company_name}} — Vous recevez cet e-mail dans le cadre d’un programme de sensibilisation Humely.', align: 'center', color: '#9ca3af', fontSize: 12, bold: false, italic: false, underline: false } },
     ],
   },

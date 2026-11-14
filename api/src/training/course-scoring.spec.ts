@@ -1,5 +1,5 @@
 import type { CourseDocument, QuestionItem } from './course-content';
-import { bestScore, computeScore, correctionFor, isCorrect, questionsOf, toPlayerDocument } from './course-scoring';
+import { attemptsAllowed, bestScore, computePointScore, computeScore, correctionFor, earnedPoints, gradeAnswer, isCorrect, isFinalAnswer, orderingStart, pointsOf, questionsOf, retryNotice, toPlayerDocument, totalPoints } from './course-scoring';
 
 const q = (over: Partial<QuestionItem> = {}): QuestionItem => ({
   id: 'q1', type: 'QUESTION', kind: 'SINGLE', prompt: 'P', description: '',
@@ -66,7 +66,130 @@ describe('questionsOf / correctionFor', () => {
     expect(questionsOf(doc([{ id: 'k', type: 'KEY_POINT', title: '', body: '' }, q(), q({ id: 'q2' })])).map((x) => x.id)).toEqual(['q1', 'q2']);
   });
   it('reveals the matching explanation only with the correction', () => {
-    expect(correctionFor(q(), true)).toEqual({ correct: true, correctOptionIds: ['a'], explanation: 'Bravo' });
+    // `final: true` is what tells a settled correction from a try that left tries (retryNotice); a question without tries is always settled.
+    expect(correctionFor(q(), true)).toEqual({ correct: true, final: true, correctOptionIds: ['a'], explanation: 'Bravo' });
     expect(correctionFor(q(), false).explanation).toBe('Raté');
+  });
+});
+
+describe('points: the score is points earned over points available', () => {
+  const questions = [q({ id: 'q1' }), q({ id: 'q2', points: 3 }), q({ id: 'q3', points: 6, required: false })];
+  it('a question is worth one point unless its author says otherwise', () => {
+    expect(pointsOf(q())).toBe(1);
+    expect(pointsOf(q({ points: 4 }))).toBe(4);
+    expect(totalPoints(questions)).toBe(10);
+  });
+  it('earns a question\'s points only when it is answered right: wrong, unanswered and optional-skipped questions earn nothing', () => {
+    expect(earnedPoints(questions, { q1: { correct: true }, q2: { correct: false } })).toBe(1);
+    expect(earnedPoints(questions, { q1: { correct: true }, q2: { correct: true }, q3: { correct: true } })).toBe(10);
+    expect(earnedPoints(questions, {})).toBe(0);
+  });
+  it('computes a rounded 0-100 score, null when there is nothing to score, never above 100', () => {
+    expect(computePointScore(4, 10)).toBe(40);
+    expect(computePointScore(1, 3)).toBe(33);
+    expect(computePointScore(0, 0)).toBeNull();
+    expect(computePointScore(99, 10)).toBe(100);
+  });
+  it('is EXACTLY the old correct/total percentage while every question is worth one point (existing courses do not change)', () => {
+    for (const [correct, total] of [[0, 5], [1, 3], [2, 3], [7, 9], [5, 5]]) {
+      const qs = Array.from({ length: total }, (_, i) => q({ id: `x${i}` }));
+      const answers = Object.fromEntries(qs.map((x, i) => [x.id, { correct: i < correct }]));
+      expect(computePointScore(earnedPoints(qs, answers), totalPoints(qs))).toBe(computeScore(correct, total));
+    }
+  });
+});
+
+describe('gradeAnswer: tries', () => {
+  it('without a setting, the first answer settles the question, right or wrong (the behaviour of every existing question)', () => {
+    expect(attemptsAllowed(q())).toBe(1);
+    const wrong = gradeAnswer(q(), undefined, ['b']);
+    expect(wrong).toMatchObject({ settled: true, attemptsLeft: 0, entry: { correct: false, tries: 1, final: true } });
+    expect(gradeAnswer(q(), undefined, ['a']).entry).toMatchObject({ correct: true, final: true });
+  });
+  it('with several tries, a wrong answer leaves the question open until the last try; a right one settles it at once', () => {
+    const two = q({ maxAttempts: 2 });
+    const first = gradeAnswer(two, undefined, ['b']);
+    expect(first).toMatchObject({ settled: false, attemptsLeft: 1, entry: { correct: false, tries: 1, final: false } });
+    expect(gradeAnswer(two, first.entry, ['a'])).toMatchObject({ settled: true, entry: { correct: true, tries: 2, final: true } });
+    expect(gradeAnswer(two, first.entry, ['c'])).toMatchObject({ settled: true, attemptsLeft: 0, entry: { correct: false, tries: 2, final: true } });
+    expect(gradeAnswer(q({ maxAttempts: 3 }), undefined, ['b']).attemptsLeft).toBe(2);
+  });
+  it('treats an answer recorded before tries existed as settled', () => {
+    expect(isFinalAnswer({ optionIds: ['b'], correct: false })).toBe(true);
+    expect(isFinalAnswer({ optionIds: ['b'], correct: false, tries: 1, final: false })).toBe(false);
+  });
+  it('keeps one copy of each option picked', () => {
+    expect(gradeAnswer(q({ kind: 'MULTIPLE', correctOptionIds: ['a', 'b'] }), undefined, ['a', 'a', 'b']).entry.optionIds).toEqual(['a', 'b']);
+  });
+});
+
+describe('what a correction may reveal', () => {
+  const withFeedback = q({ maxAttempts: 2, hint: 'Pensez au domaine.', optionFeedback: { a: 'Oui : domaine officiel.', b: 'Non : domaine imité.', c: 'Hors sujet.' } });
+  it('a wrong try that leaves tries reveals NO right answer and NO explanation: only the comment on what was picked, and the hint', () => {
+    const notice = retryNotice(withFeedback, ['b'], 1);
+    expect(notice).toEqual({ correct: false, final: false, attemptsLeft: 1, optionFeedback: { b: 'Non : domaine imité.' }, hint: 'Pensez au domaine.' });
+    expect(JSON.stringify(notice)).not.toContain('correctOptionIds');
+    expect(JSON.stringify(notice)).not.toContain('Bravo');
+    expect(JSON.stringify(notice)).not.toContain('domaine officiel');
+  });
+  it('a settled question reveals the right answers, the explanation and the comments on the options picked AND the right ones', () => {
+    const settled = correctionFor(withFeedback, false, ['b'], 2);
+    expect(settled).toMatchObject({ correct: false, final: true, correctOptionIds: ['a'], explanation: 'Raté', tries: 2 });
+    expect((settled as { optionFeedback: Record<string, string> }).optionFeedback).toEqual({ a: 'Oui : domaine officiel.', b: 'Non : domaine imité.' });
+  });
+  it('the learner\'s copy of the course carries neither the per-option comments nor any answer, but keeps hint, points and tries', () => {
+    const player = toPlayerDocument(doc([withFeedback]));
+    const item = player.sections[0].items[0] as Record<string, unknown>;
+    expect(item).not.toHaveProperty('optionFeedback');
+    expect(item).not.toHaveProperty('correctOptionIds');
+    expect(item).toMatchObject({ hint: 'Pensez au domaine.', maxAttempts: 2 });
+    expect(JSON.stringify(player)).not.toContain('domaine officiel');
+  });
+  it('hands the course settings to the player (they are not secret) and adds none when there are none', () => {
+    expect(toPlayerDocument({ ...doc([]), settings: { navigation: 'free' } }).settings).toEqual({ navigation: 'free' });
+    expect(toPlayerDocument(doc([]))).not.toHaveProperty('settings');
+  });
+});
+
+describe('ordering questions', () => {
+  const ordering: QuestionItem = { id: 'o', type: 'QUESTION', kind: 'ORDERING', prompt: 'Dans quel ordre ?', description: '', options: [{ id: 'a', text: 'Repérer' }, { id: 'b', text: 'Ne pas cliquer' }, { id: 'c', text: 'Signaler' }, { id: 'd', text: 'Supprimer' }], correctOptionIds: ['a', 'b', 'c', 'd'], explanationCorrect: 'Oui', explanationIncorrect: 'Non' };
+
+  it('is right only with every answer, in exactly the right order', () => {
+    expect(isCorrect(ordering, ['a', 'b', 'c', 'd'])).toBe(true);
+    expect(isCorrect(ordering, ['b', 'a', 'c', 'd'])).toBe(false);
+    expect(isCorrect(ordering, ['d', 'c', 'b', 'a'])).toBe(false);
+  });
+  it('refuses an incomplete, over-long, repeated or unknown arrangement', () => {
+    expect(isCorrect(ordering, ['a', 'b', 'c'])).toBe(false);
+    expect(isCorrect(ordering, ['a', 'b', 'c', 'd', 'e'])).toBe(false);
+    expect(isCorrect(ordering, ['a', 'a', 'c', 'd'])).toBe(false);
+    expect(isCorrect(ordering, ['a', 'b', 'c', 'z'])).toBe(false);
+    expect(isCorrect(ordering, [])).toBe(false);
+  });
+  it('never sends the options in the right order, and always in the same order for the same question', () => {
+    const doc: CourseDocument = { version: 1, objectives: [], sections: [{ id: 's', title: '', items: [ordering] }] };
+    const sent = (toPlayerDocument(doc).sections[0].items[0] as { options: { id: string }[] }).options.map((o) => o.id);
+    expect(sent.slice().sort()).toEqual(['a', 'b', 'c', 'd']);
+    expect(sent).not.toEqual(['a', 'b', 'c', 'd']);
+    expect((toPlayerDocument(doc).sections[0].items[0] as { options: { id: string }[] }).options.map((o) => o.id)).toEqual(sent);
+    expect(JSON.stringify(toPlayerDocument(doc))).not.toContain('correctOptionIds');
+  });
+  it('orderingStart is never the stored order, whatever the seed, even for two options', () => {
+    for (let i = 0; i < 200; i++) {
+      for (const n of [2, 3, 6]) {
+        const opts = Array.from({ length: n }, (_, k) => ({ id: `o${k}` }));
+        expect(orderingStart(opts, `seed-${i}`).map((o) => o.id)).not.toEqual(opts.map((o) => o.id));
+      }
+    }
+  });
+  it('is graded like any question: tries, points, and the right order is only revealed once settled', () => {
+    const twoTries = { ...ordering, maxAttempts: 2, points: 3 };
+    const first = gradeAnswer(twoTries, undefined, ['b', 'a', 'c', 'd']);
+    expect(first.settled).toBe(false);
+    expect(first.attemptsLeft).toBe(1);
+    const second = gradeAnswer(twoTries, first.entry, ['a', 'b', 'c', 'd']);
+    expect(second.settled).toBe(true);
+    expect(second.entry.correct).toBe(true);
+    expect(correctionFor(twoTries, true, second.entry.optionIds)).toMatchObject({ final: true, correctOptionIds: ['a', 'b', 'c', 'd'] });
   });
 });

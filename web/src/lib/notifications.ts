@@ -2,7 +2,7 @@
 
 export type NotificationType =
   | 'CAMPAIGN_COMPLETED' | 'REAL_PHISHING_REPORT' | 'PROGRAM_APPROVAL_NEEDED' | 'DIRECTORY_SYNC_ATTENTION' | 'ORGANIZATION_DELETION' | 'SECURITY_POLICY_CHANGED'
-  | 'CAMPAIGN_REPORT_READY' | 'CAMPAIGN_FAILED' | 'PROGRAM_RUN_FAILED' | 'SENTINEL_ATTENTION';
+  | 'CAMPAIGN_REPORT_READY' | 'CAMPAIGN_FAILED' | 'PROGRAM_RUN_FAILED' | 'SENTINEL_ATTENTION' | 'BILLING_ATTENTION' | 'TRIAL_ENDING' | 'SEAT_LIMIT_REACHED';
 /** `CRITICAL`: something stopped or is at risk. `ACTION`: a decision is waiting. `INFO`: nothing to do. */
 export type Severity = 'CRITICAL' | 'ACTION' | 'INFO';
 
@@ -37,6 +37,9 @@ export const TYPE_LABEL: Record<NotificationType, string> = {
   SENTINEL_ATTENTION: 'Sentinel',
   ORGANIZATION_DELETION: 'Organisation',
   SECURITY_POLICY_CHANGED: 'Sécurité',
+  BILLING_ATTENTION: 'Facturation',
+  TRIAL_ENDING: 'Essai gratuit',
+  SEAT_LIMIT_REACHED: 'Collaborateurs',
 };
 
 export const SEVERITY_LABEL: Record<Severity, string> = { CRITICAL: 'Critique', ACTION: 'À traiter', INFO: 'Information' };

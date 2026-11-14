@@ -5,6 +5,7 @@ import { ChevronRight, Download, Eye, Mail, Plus, Search, Settings2, Trash2 } fr
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, getAccessToken, HttpError, bearerHeaders } from '../../../../lib/api';
+import { pdfDownloadName } from '../../../../lib/report-pdf';
 import { useAuth } from '../../../../lib/auth-context';
 import { useToast } from '../../../../lib/toast-context';
 import { EmptyState } from '../../../../components/analytics/EmptyState';
@@ -65,7 +66,7 @@ export default function ReportArchivePage() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${snapshot.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf`;
+      a.download = pdfDownloadName(res, 'rapport-archive.pdf');
       document.body.appendChild(a);
       a.click();
       a.remove();

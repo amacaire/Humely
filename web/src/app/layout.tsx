@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from 'next/font/google';
 import './globals.css';
 import { Providers } from './providers';
 import { THEME_INIT_SCRIPT } from '../lib/theme';
+import { SITE_URL } from '../lib/site';
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -15,6 +16,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: 'Humely | Human Risk Management',
   description: 'SaaS de sensibilisation au phishing et d’éducation des employés.',
   openGraph: { siteName: 'Humely', title: 'Humely | Human Risk Management', description: 'Faites de vos équipes votre première ligne de défense.', locale: 'fr_FR', type: 'website' },

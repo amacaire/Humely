@@ -7,7 +7,7 @@ import { KpiCard } from './KpiCard';
 import { OutcomeBreakdown } from './OutcomeBreakdown';
 import { CampaignScoreChart } from './CampaignScoreChart';
 import { TrendLineChart } from './TrendLineChart';
-import { COMPARISON_REASON_LABELS, percent, points, STATUS_LABELS, type ReportOverview } from '../../lib/report-overview';
+import { COMPARISON_REASON_LABELS, percent, points, STATUS_LABELS, submissionOnMeasurableSends, type ReportOverview } from '../../lib/report-overview';
 
 /**
  * Every section of a report — KPIs, funnel, behaviour, trends, campaign/population comparison, insights — as one
@@ -28,6 +28,8 @@ export function ReportOverviewView({ overview, linkToCampaign = true }: { overvi
     return <EmptyState icon={Target} title="Aucune donnée disponible" description="Aucune campagne ne correspond à ces filtres sur cette période. Essayez une période plus large ou réinitialisez les filtres." />;
   }
 
+  const submissionOnPage = submissionOnMeasurableSends(overview);
+
   return (
     <>
       {restriction}
@@ -36,12 +38,14 @@ export function ReportOverviewView({ overview, linkToCampaign = true }: { overvi
         <KpiCard label="Campagnes" value={String(overview.kpis.campaignCount.value)} icon={Target} color="violet" />
         <KpiCard label="Personnes ciblées" value={String(overview.kpis.participantCount.value)} icon={Users} color="blue" />
         <KpiCard label="Clic" value={percent(overview.kpis.clickRate.value)} delta={overview.kpis.clickRate.delta ?? undefined} deltaLabel={points(overview.kpis.clickRate.delta)} icon={MousePointerClick} color="amber" />
-        <KpiCard label="Identifiants saisis" value={percent(overview.kpis.submissionRate.value)} delta={overview.kpis.submissionRate.delta ?? undefined} deltaLabel={points(overview.kpis.submissionRate.delta)} icon={KeyRound} color="rose" />
+        {submissionOnPage
+          ? <KpiCard label="Identifiants saisis" value={percent(submissionOnPage.rate)} icon={KeyRound} color="rose" />
+          : <KpiCard label="Identifiants saisis" value={percent(overview.kpis.submissionRate.value)} delta={overview.kpis.submissionRate.delta ?? undefined} deltaLabel={points(overview.kpis.submissionRate.delta)} icon={KeyRound} color="rose" />}
         <KpiCard label="Signalement" value={percent(overview.kpis.reportRate.value)} delta={overview.kpis.reportRate.delta ?? undefined} deltaLabel={points(overview.kpis.reportRate.delta)} icon={ShieldCheck} color="emerald" higherIsBetter />
         <KpiCard label="Score" value={`${overview.kpis.awarenessScore.value}/100`} delta={overview.kpis.awarenessScore.delta === null ? undefined : overview.kpis.awarenessScore.delta / 100} deltaLabel={overview.kpis.awarenessScore.delta === null ? '' : `${Math.abs(overview.kpis.awarenessScore.delta)} pts`} icon={Gauge} color="blue" higherIsBetter />
       </div>
       {/* People vs sends: one person in two campaigns is one person but two sends — and every rate is a share of the sends. */}
-      <p className="-mt-1 text-xs text-slate-500 dark:text-slate-400">{overview.kpis.participantCount.value} personne{overview.kpis.participantCount.value > 1 ? 's' : ''} · {overview.kpis.sent.value} envoi{overview.kpis.sent.value > 1 ? 's' : ''} — les taux sont calculés sur les envois. Ouvertures (indicatif) : {percent(overview.kpis.openRate.value)} (sous-estimées : beaucoup de messageries bloquent la détection).</p>
+      <p className="-mt-1 text-xs text-slate-500 dark:text-slate-400">{overview.kpis.participantCount.value} personne{overview.kpis.participantCount.value > 1 ? 's' : ''} · {overview.kpis.sent.value} envoi{overview.kpis.sent.value > 1 ? 's' : ''} — les taux sont calculés sur les envois{submissionOnPage ? ` ; la saisie d’identifiants, sur les ${submissionOnPage.base} envois des campagnes comportant une page de simulation (les autres ne peuvent pas en produire)` : ''}. Ouvertures (indicatif) : {percent(overview.kpis.openRate.value)} (sous-estimées : beaucoup de messageries bloquent la détection).</p>
       {/* No evolution without a reference period — and the reader is told why, instead of seeing "+33 pts" out of nothing. */}
       {overview.comparison && !overview.comparison.available && overview.comparison.reason && overview.comparison.reason !== 'SINGLE_CAMPAIGN' && (
         <p className="-mt-1 text-xs text-slate-500 dark:text-slate-400">Pas de comparaison avec la période précédente : {COMPARISON_REASON_LABELS[overview.comparison.reason]}.</p>

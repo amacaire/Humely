@@ -1,4 +1,4 @@
-import { aggregate, coursesReport, formatDurationFr, overviewReport, questionStats, staleAssignments, toCsv, usersReport, type AssignmentRow } from './course-report';
+import { aggregate, coursesReport, dropOff, formatDurationFr, overviewReport, questionStats, staleAssignments, toCsv, usersReport, type AssignmentRow } from './course-report';
 
 const at = (iso: string) => new Date(iso);
 const row = (over: Partial<AssignmentRow> = {}): AssignmentRow => ({
@@ -175,5 +175,33 @@ describe('formatDurationFr', () => {
     expect(formatDurationFr(24 * 3600_000)).toBe('Un Jour');
     expect(formatDurationFr(14 * 86_400_000)).toBe('14 Jours');
     expect(formatDurationFr(60 * 86_400_000)).toBe('2 Mois');
+  });
+});
+
+describe('dropOff', () => {
+  const t0 = new Date('2026-01-01T10:00:00Z');
+  const at = (minutes: number) => new Date(t0.getTime() + minutes * 60_000);
+  const titles = new Map([['a', { title: 'Intro', type: 'SLIDE' }], ['b', { title: 'Quiz', type: 'QUESTION' }], ['c', { title: 'Fin', type: 'SLIDE' }]]);
+  const open = (lastItemId: string | null) => ({ lastItemId, completed: false, score: null, startedAt: t0, completedAt: null });
+  const done = (score: number | null, minutes: number) => ({ lastItemId: 'c', completed: true, score, startedAt: t0, completedAt: at(minutes) });
+
+  it('is all zeros without any attempt', () => {
+    expect(dropOff([], titles)).toEqual({ started: 0, completed: 0, abandoned: 0, completionPercent: 0, avgScore: null, avgDurationMinutes: null, stoppedAt: [], noProgress: 0 });
+  });
+  it('counts starts, completions, rate, average score and duration (only over what was completed)', () => {
+    const r = dropOff([done(100, 10), done(50, 20), done(null, 30), open('a')], titles);
+    expect(r).toMatchObject({ started: 4, completed: 3, abandoned: 1, completionPercent: 75, avgScore: 75, avgDurationMinutes: 20 });
+  });
+  it('groups unfinished attempts by the last content opened, most frequent first, with the share of all unfinished', () => {
+    const r = dropOff([open('b'), open('b'), open('b'), open('a'), done(80, 5)], titles);
+    expect(r.stoppedAt).toEqual([{ itemId: 'b', title: 'Quiz', type: 'QUESTION', count: 3, percent: 75 }, { itemId: 'a', title: 'Intro', type: 'SLIDE', count: 1, percent: 25 }]);
+  });
+  it('puts an attempt that never opened anything, or stopped on a content that no longer exists, under noProgress', () => {
+    const r = dropOff([open(null), open('gone'), open('a')], titles);
+    expect(r.noProgress).toBe(2);
+    expect(r.stoppedAt).toHaveLength(1);
+  });
+  it('breaks ties by id so the order never flickers', () => {
+    expect(dropOff([open('b'), open('a')], titles).stoppedAt.map((s) => s.itemId)).toEqual(['a', 'b']);
   });
 });

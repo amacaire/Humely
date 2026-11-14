@@ -1,5 +1,7 @@
 "use client";
 
+import { useEntitlements } from '../../lib/entitlements';
+import { FEATURE_KEYS } from '../../lib/commercial/catalog';
 import Link from 'next/link';
 import { ChevronDown, Lock } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -33,7 +35,9 @@ function readChoices(): Record<string, boolean> {
 }
 
 /** `heading`: a product area that has a single page — it is written exactly like the folding area headers around it (Simulateur, Académie…). */
-function NavLink({ item, active, onNavigate, heading = false, tourId }: { item: NavItem; active: boolean; onNavigate?: () => void; heading?: boolean; tourId?: string }) {
+const BetaPill = () => <span title="Bêta : en cours de validation" className="ml-auto shrink-0 rounded-full bg-cyan-100 px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-cyan-800 dark:bg-cyan-500/15 dark:text-cyan-300">Bêta</span>;
+
+function NavLink({ item, active, onNavigate, heading = false, tourId, beta = false }: { item: NavItem; active: boolean; onNavigate?: () => void; heading?: boolean; tourId?: string; beta?: boolean }) {
   const Icon = item.icon;
   const admin = item.tone === 'admin';
   const activeClass = admin ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400' : 'bg-violet-50 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300';
@@ -49,11 +53,29 @@ function NavLink({ item, active, onNavigate, heading = false, tourId }: { item: 
       {active && <span aria-hidden className={`absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full ${barClass}`} />}
       <Icon size={17} aria-hidden className={active ? '' : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-500 dark:group-hover:text-slate-300'} />
       <span className="truncate">{item.label}</span>
+      {beta && <BetaPill />}
     </Link>
   );
 }
 
 /** A product the organization has not bought: visible with a lock, never a link. */
+/** A product the OFFER does not include: still a link (its page explains what it is for and which offer has it), marked so nobody is surprised. */
+function PlanLockedLeaf({ leaf, active, onNavigate }: { leaf: NavLeaf; active: boolean; onNavigate?: () => void }) {
+  return (
+    <Link
+      href={leaf.href}
+      onClick={onNavigate}
+      aria-current={active ? 'page' : undefined}
+      title="Non inclus dans votre offre : découvrez ce qu’il apporte."
+      className="flex min-h-8 items-center gap-2 rounded-lg px-3 py-1 text-[13px] font-medium text-slate-500 outline-none hover:bg-violet-50 hover:text-violet-700 focus-visible:ring-2 focus-visible:ring-violet-400 dark:text-slate-400 dark:hover:bg-slate-800"
+    >
+      <Lock size={12} aria-hidden className="shrink-0" />
+      <span className="truncate">{leaf.label}</span>
+      <span className="ml-auto rounded-full bg-violet-100 px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">Pro</span>
+    </Link>
+  );
+}
+
 function LockedLeaf({ leaf }: { leaf: NavLeaf }) {
   return (
     <span
@@ -87,7 +109,7 @@ function LeafLink({ leaf, active, onNavigate }: { leaf: NavLeaf; active: boolean
  * One product area: a header that folds its pages away. The group holding the current page shows it whatever was chosen before, a folded
  * group that contains the current page says so (violet icon + dot) so you never lose where you are, and the choices are remembered.
  */
-function Group({ group, leaves, open, currentHref, onToggle, onNavigate }: { group: NavGroup; leaves: VisibleLeaf[]; open: boolean; currentHref: string | null; onToggle: () => void; onNavigate?: () => void }) {
+function Group({ group, leaves, open, currentHref, onToggle, onNavigate, beta = false }: { group: NavGroup; leaves: VisibleLeaf[]; open: boolean; currentHref: string | null; onToggle: () => void; onNavigate?: () => void; beta?: boolean }) {
   const Icon = group.icon;
   const holdsCurrent = leaves.some((l) => l.href === currentHref);
   const panelId = `nav-group-${group.id}`;
@@ -103,13 +125,14 @@ function Group({ group, leaves, open, currentHref, onToggle, onNavigate }: { gro
       >
         <Icon size={17} aria-hidden className={holdsCurrent ? 'text-violet-600 dark:text-violet-400' : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-500 dark:group-hover:text-slate-300'} />
         <span className="flex-1 truncate">{group.label}</span>
+        {beta && <BetaPill />}
         {!open && holdsCurrent && <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-violet-600 dark:bg-violet-400" />}
         <ChevronDown size={15} aria-hidden className={`shrink-0 text-slate-400 transition-transform duration-200 motion-reduce:transition-none dark:text-slate-500 ${open ? 'rotate-180' : ''}`} />
       </button>
       <div id={panelId} role="group" aria-label={group.label} className={`grid transition-[grid-template-rows] duration-200 motion-reduce:transition-none ${open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`} {...(open ? {} : { inert: true })}>
         <div className="overflow-hidden">
           <ul className="ml-[22px] mt-0.5 space-y-0.5 border-l border-slate-200 pb-1 pl-2.5 dark:border-slate-700">
-            {leaves.map((leaf) => <li key={leaf.href}>{leaf.locked ? <LockedLeaf leaf={leaf} /> : <LeafLink leaf={leaf} active={leaf.href === currentHref} onNavigate={onNavigate} />}</li>)}
+            {leaves.map((leaf) => <li key={leaf.href}>{leaf.locked ? <LockedLeaf leaf={leaf} /> : leaf.planLocked ? <PlanLockedLeaf leaf={leaf} active={leaf.href === currentHref} onNavigate={onNavigate} /> : <LeafLink leaf={leaf} active={leaf.href === currentHref} onNavigate={onNavigate} />}</li>)}
           </ul>
         </div>
       </div>
@@ -137,7 +160,12 @@ function AdminSidebarNav({ pathname, onNavigate }: Pick<Props, 'pathname' | 'onN
 
 function SaasSidebarNav({ pathname, can, isPlatformAdmin, onNavigate }: Props) {
   const { data: modules } = useQuery<{ locked: ProductModule[] }>({ queryKey: ['org-modules'], queryFn: () => apiFetch('/modules') });
-  const groups = visibleGroups(can, new Set(modules?.locked ?? []));
+  const { data: entitlements } = useEntitlements();
+  // Modules the offer does not include, as the SERVER resolved them (plan, trial, exceptions). Unknown while loading → nothing marked.
+  const planLocked = new Set<ProductModule>(entitlements && entitlements.hasAccess ? (['SIMULATOR', 'TRAINING', 'RISK', 'SENTINEL'] as ProductModule[]).filter((m) => !entitlements.modules.includes(m)) : []);
+  // Features of a module the offer DOES include but only in part (Essentiel: the global risk score, not its detail): the leaves that need them are marked.
+  const lockedFeatures = new Set<string>(entitlements && entitlements.hasAccess ? FEATURE_KEYS.filter((f) => !entitlements.features.includes(f)) : []);
+  const groups = visibleGroups(can, new Set(modules?.locked ?? []), planLocked, lockedFeatures);
   const footer = visibleItems(FOOTER_ITEMS, can, isPlatformAdmin);
   const currentFooter = activeHref(pathname, footer.map((i) => i.href));
   const hint = useNavHint();
@@ -166,11 +194,13 @@ function SaasSidebarNav({ pathname, can, isPlatformAdmin, onNavigate }: Props) {
       <nav aria-label="Navigation principale" className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain px-3 pb-3 pt-4 [scrollbar-width:thin]">
         {/* Hidden without its permission (analytics.view): such a member lands on their first page instead (lib/home-path.ts). */}
         {(!HOME_ITEM.permission || can(HOME_ITEM.permission)) && <NavLink item={HOME_ITEM} active={onDashboard} onNavigate={onNavigate} heading tourId="nav-dashboard" />}
-        {groups.map(({ group, leaves }) => leaves.length === 1
+        {groups.map(({ group, leaves }) => { const beta = group.id === 'sentinel' && Boolean(entitlements?.betaModules.includes('SENTINEL')); return leaves.length === 1
           ? (leaves[0].locked
             ? <div key={group.id} className="px-3 py-1"><LockedLeaf leaf={leaves[0]} /></div>
-            : <NavLink key={group.id} heading item={{ label: group.label, href: leaves[0].href, icon: group.icon }} active={currentLeafHref === leaves[0].href} onNavigate={onNavigate} tourId={`nav-${group.id}`} />)
-          : <Group key={group.id} group={group} leaves={leaves} open={isOpen(group.id)} currentHref={currentLeafHref} onToggle={() => setChoices({ ...choices, [group.id]: !isOpen(group.id) })} onNavigate={onNavigate} />)}
+            : leaves[0].planLocked
+            ? <div key={group.id} className="px-3 py-1"><PlanLockedLeaf leaf={leaves[0]} active={currentLeafHref === leaves[0].href} onNavigate={onNavigate} /></div>
+            : <NavLink key={group.id} heading item={{ label: group.label, href: leaves[0].href, icon: group.icon }} active={currentLeafHref === leaves[0].href} onNavigate={onNavigate} tourId={`nav-${group.id}`} beta={beta} />)
+          : <Group key={group.id} group={group} leaves={leaves} open={isOpen(group.id)} currentHref={currentLeafHref} onToggle={() => setChoices({ ...choices, [group.id]: !isOpen(group.id) })} onNavigate={onNavigate} beta={beta} />; })}
       </nav>
       <nav aria-label="Configuration et aide" className="shrink-0 space-y-0.5 border-t border-slate-100 px-3 py-3 dark:border-slate-800">
         {footer.map((item) => <NavLink key={item.href} item={item} active={currentFooter === item.href} onNavigate={onNavigate} tourId={FOOTER_TOUR_ID[item.href]} />)}

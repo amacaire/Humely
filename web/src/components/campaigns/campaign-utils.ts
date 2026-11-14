@@ -3,7 +3,8 @@ export type CampaignStatus = 'DRAFT' | 'SCHEDULED' | 'QUEUED' | 'RUNNING' | 'PAU
 export type Campaign = {
   id: string;
   name: string;
-  objective: string;
+  /** Legacy label, no longer asked or shown (it never drove anything). */
+  objective?: string;
   status: CampaignStatus;
   recipientCount: number;
   scheduledAt?: string | null;
@@ -15,10 +16,6 @@ export type Campaign = {
 
 export const STATUS_LABEL: Record<CampaignStatus, string> = {
   DRAFT: 'Brouillon', SCHEDULED: 'Planifiée', QUEUED: 'En file', RUNNING: 'En cours', PAUSED: 'En pause', COMPLETED: 'Terminée', CANCELLED: 'Annulée', FAILED: 'Échec',
-};
-
-export const OBJECTIVE_LABEL: Record<string, string> = {
-  REDUCE_CLICKS: 'Réduire les clics', IMPROVE_REPORTING: 'Améliorer le signalement', TEST_TEAM: 'Tester une équipe', RAISE_AWARENESS: 'Sensibiliser',
 };
 
 /** Filters shown as tabs: a few meaningful groups instead of eight raw statuses. Order is deliberate (not

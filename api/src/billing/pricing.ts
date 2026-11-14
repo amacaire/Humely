@@ -1,48 +1,30 @@
-// Server-side mirror of web/src/lib/pricing.ts's PRICING_PLANS + estimatePrice — kept in sync by hand, same
-// discipline already applied everywhere else two packages need the same shape (course-content.ts, the
-// marketing-event whitelist). This copy exists for ONE reason: a Stripe Checkout Session's price must be
-// computed by the SERVER from (plan, employees, billing), never accepted as a number from the client — a
-// visitor controls their own browser, so a client-supplied amount can never be trusted for anything that
-// charges a card. If you change a price on the web side, change it here too, in the same commit.
+// Compatibility view over the commercial catalogue and pricing engine (commercial/*). It used to be a hand-kept mirror of the web price file; it is now
+// a few lines that ask the one engine, so there is nothing left to keep in sync by hand. New code should import from `../commercial/*` directly.
+import { ACTIVE_PRICE_BOOK, PLAN_MARKETING, SELF_SERVE_PLAN_IDS, priceBook, type BillingPeriod, type SelfServePlanId } from '../commercial/catalog';
+import { HARD_MAX_EMPLOYEES, quote } from '../commercial/pricing-engine';
 
-export type PlanId = 'essentiel' | 'pro' | 'academie';
-export type BillingPeriod = 'monthly' | 'annual';
+export type PlanId = SelfServePlanId;
+export type { BillingPeriod };
 
-type Plan = { id: PlanId; name: string; perEmployee: number; minimum: number };
-
-// 'academie' (PROVISOIRE, voir web/src/lib/pricing.ts) is the only standalone, single-module offer —
-// see modules/plan-modules.ts for what it actually grants. Essentiel/Pro remain the full three-module
-// bundle at two support/automation tiers, unchanged.
-export const PRICING_PLANS: Plan[] = [
-  { id: 'essentiel', name: 'Essentiel', perEmployee: 2, minimum: 39 },
-  { id: 'pro', name: 'Pro', perEmployee: 4, minimum: 79 },
-  { id: 'academie', name: 'Académie', perEmployee: 1, minimum: 19 },
-];
-
-export const ANNUAL_MONTHS_OFFERED = 2;
+export const MIN_EMPLOYEES = priceBook(ACTIVE_PRICE_BOOK).minEmployees;
+export const MAX_EMPLOYEES = HARD_MAX_EMPLOYEES;
+export const ANNUAL_MONTHS_OFFERED = priceBook(ACTIVE_PRICE_BOOK).annualMonthsOffered;
 export const BILLED_MONTHS_ANNUAL = 12 - ANNUAL_MONTHS_OFFERED;
 
-export const MIN_EMPLOYEES = 1;
-export const MAX_EMPLOYEES = 10_000;
+/** The first tier's rate and the floor of the ACTIVE book, in euros: what the flat grid used to be. Informational; amounts are computed by the engine. */
+export const PRICING_PLANS = SELF_SERVE_PLAN_IDS.map((id) => {
+  const price = priceBook(ACTIVE_PRICE_BOOK).plans[id];
+  return { id, name: PLAN_MARKETING[id].name, perEmployee: price.tiers[0].unitCents / 100, minimum: price.floorCents / 100 };
+});
 
-export function planById(id: PlanId): Plan {
+export function planById(id: PlanId) {
   const plan = PRICING_PLANS.find((p) => p.id === id);
   if (!plan) throw new Error(`Offre inconnue : ${id}`);
   return plan;
 }
 
-function clampEmployees(n: number): number {
-  if (!Number.isFinite(n)) return MIN_EMPLOYEES;
-  return Math.min(MAX_EMPLOYEES, Math.max(MIN_EMPLOYEES, Math.round(n)));
-}
-
-/** What Stripe actually charges per billing cycle, in whole euro cents (Stripe's `unit_amount` is always the
- * smallest currency unit). Mirrors estimatePrice()'s baseMonthly/chargePerCycle exactly — same minimum-fee
- * floor, same "one annual charge covers BILLED_MONTHS_ANNUAL months" rule. */
-export function chargeAmountCents(planId: PlanId, employeesInput: number, billing: BillingPeriod): number {
-  const plan = planById(planId);
-  const employees = clampEmployees(employeesInput);
-  const baseMonthly = Math.max(plan.minimum, plan.perEmployee * employees);
-  const chargeEuros = billing === 'monthly' ? baseMonthly : baseMonthly * BILLED_MONTHS_ANNUAL;
-  return Math.round(chargeEuros * 100);
+/** What Stripe charges per billing cycle, in euro cents: the engine's `chargeCents`. `bookVersion` defaults to the active book. */
+export function chargeAmountCents(planId: PlanId, employees: number, billing: BillingPeriod, bookVersion?: string | null): number {
+  planById(planId);
+  return quote({ plan: planId, employees, billing, bookVersion }).chargeCents;
 }

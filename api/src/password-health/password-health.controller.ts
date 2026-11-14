@@ -6,6 +6,7 @@ import { PermissionsGuard } from '../auth/permissions.guard';
 import { RequirePermissions } from '../auth/require-permissions.decorator';
 import { AuthenticatedUser, TenantService } from '../tenant/tenant.service';
 import { PasswordHealthService } from './password-health.service';
+import { FeatureGuard, RequireFeature } from '../commercial/feature.guard';
 
 type Req_ = Request & { user?: AuthenticatedUser };
 
@@ -16,7 +17,8 @@ type Req_ = Request & { user?: AuthenticatedUser };
  * serves the campaign simulation mechanism.
  */
 @Controller('api/v1')
-@UseGuards(JwtAuthGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard)
+@RequireFeature('password.health')
 export class PasswordHealthController {
   constructor(
     private readonly service: PasswordHealthService,

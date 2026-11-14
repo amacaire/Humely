@@ -154,6 +154,9 @@ describe('command palette', () => {
     expect(isPaletteShortcut(e({ ctrlKey: true, shiftKey: true }))).toBe(false);
     expect(isPaletteShortcut(e({ ctrlKey: true, altKey: true }))).toBe(false);
     expect(isPaletteShortcut(e({ ctrlKey: true, key: 'j' }))).toBe(false);
+    // Chrome's autofill/autocomplete fires a keydown with no `key` at all: not a shortcut, and not a crash.
+    expect(isPaletteShortcut(e({ ctrlKey: true, key: undefined }))).toBe(false);
+    expect(isPaletteShortcut({ ctrlKey: false, metaKey: false, altKey: false, shiftKey: false })).toBe(false);
   });
 });
 

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { BrandingService } from '../organizations/branding.service';
-import { buildReportModel, type RenderContext } from './pdf/report-content';
+import { buildReportModel, reportFileName, type RenderContext } from './pdf/report-content';
 import { renderReport } from './pdf/render';
 import type { ReportOverview } from './reports.service';
 
@@ -20,5 +20,10 @@ export class ReportPdfService {
     const generatedAt = new Date();
     const model = buildReportModel(overview, { generatedAt, snapshot: options.snapshot ?? null });
     return renderReport(model, { logo, generatedAt, timeZone: overview.timeZone, organizationName: overview.organization.name, snapshotName: options.snapshot?.name ?? null });
+  }
+
+  /** The download's name: the organisation and period, the group, the campaign and day, or the archive's own name — ASCII, no identifier, no personal data. */
+  fileName(overview: ReportOverview, options: { snapshot?: RenderContext['snapshot'] } = {}): string {
+    return reportFileName(overview, { generatedAt: new Date(), snapshot: options.snapshot ?? null });
   }
 }

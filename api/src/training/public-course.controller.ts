@@ -1,9 +1,11 @@
-import { Body, Controller, Get, Header, HttpCode, Param, Post, Res } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Res } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { EmployeePortalService } from '../employees/employee-portal.service';
 import { CertificatePdfService } from './certificate-pdf.service';
-import { CourseAnswerDto } from './course-learning.dto';
+import { sendCourseFile } from './course-file-response';
+import { CourseFileService } from './course-file.service';
+import { CourseAcknowledgeDto, CourseAnswerDto, CourseProgressDto } from './course-learning.dto';
 import { CourseLearningService } from './course-learning.service';
 
 /**
@@ -17,6 +19,7 @@ export class PublicCourseController {
     private readonly learning: CourseLearningService,
     private readonly portal: EmployeePortalService,
     private readonly certificatePdf: CertificatePdfService,
+    private readonly courseFiles: CourseFileService,
   ) {}
 
   @Get(':token')
@@ -38,6 +41,28 @@ export class PublicCourseController {
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   answer(@Param('token') token: string, @Body() body: CourseAnswerDto) {
     return this.learning.answer(token, body.questionId, body.optionIds);
+  }
+
+  @Post(':token/progress')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  async progress(@Param('token') token: string, @Body() body: CourseProgressDto) {
+    await this.learning.noteProgress(token, body.itemId);
+    return { ok: true };
+  }
+
+  @Post(':token/acknowledge')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  acknowledge(@Param('token') token: string, @Body() body: CourseAcknowledgeDto) {
+    return this.learning.acknowledge(token, body.itemId);
+  }
+
+  /** A document or video of this person's course, through their own link (Range supported, so a video can be sought). */
+  @Get(':token/files/:assetId')
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  async file(@Param('token') token: string, @Param('assetId') assetId: string, @Query('download') download: string | undefined, @Res() res: Response) {
+    sendCourseFile(res, await this.learning.fileFor(token, assetId), download === '1');
   }
 
   @Post(':token/complete')
@@ -67,5 +92,17 @@ export class PublicCourseController {
   async portalLink(@Param('token') token: string) {
     const { organizationId, employeeId } = await this.learning.resolveEmployee(token);
     return this.portal.linkFrom(organizationId, employeeId, 'COURSE');
+  }
+}
+
+/** The short-lived file addresses given to course editors (see CourseFileService.grant): no session needed, the signed address is the proof. */
+@Controller('api/v1/public/course-files')
+export class CourseFilesGrantController {
+  constructor(private readonly courseFiles: CourseFileService) {}
+
+  @Get(':grant')
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  async open(@Param('grant') grant: string, @Query('download') download: string | undefined, @Res() res: Response) {
+    sendCourseFile(res, await this.courseFiles.openByGrant(grant), download === '1');
   }
 }

@@ -1,23 +1,15 @@
 "use client";
 
-import Image from 'next/image';
-import { useEffect, useState, type ReactNode } from 'react';
-import { useRouter } from 'next/navigation';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, GraduationCap, Mail, Pencil, Repeat, ShieldCheck, Target, Users, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, Check, FileEdit, Pencil, Rocket, X } from 'lucide-react';
 import { browserTimeZone, isTimeZone, utcOffsetLabel, wallTimeInZoneToUtc, zoneCity } from '../../lib/geo';
 import { apiFetch } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
 import { useToast } from '../../lib/toast-context';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { EmailRecipientsInput } from '../EmailRecipientsInput';
 import { AudiencePicker, type AudienceValue } from './AudiencePicker';
-
-const OBJECTIVES = [
-  { value: 'REDUCE_CLICKS', label: 'Réduire les clics' },
-  { value: 'IMPROVE_REPORTING', label: 'Améliorer le signalement' },
-  { value: 'TEST_TEAM', label: 'Évaluer une équipe' },
-  { value: 'RAISE_AWARENESS', label: 'Sensibilisation générale' },
-];
 
 const FREQUENCIES = [
   { value: 'WEEKLY', label: 'Chaque semaine' },
@@ -28,7 +20,6 @@ const FREQUENCIES = [
 
 const TRAINING_OPTIONS = [
   { value: 'AFTER_INTERACTION', label: 'Après un clic ou une saisie' },
-  { value: 'ALWAYS', label: 'Pour tous les destinataires' },
   { value: 'NONE', label: 'Aucune formation' },
 ];
 
@@ -45,7 +36,6 @@ export type AutomationEditTarget = {
   id: string;
   name: string;
   description: string;
-  objective: string;
   frequency: string;
   audienceType: 'ALL_EMPLOYEES' | 'GROUP' | 'SELECTION';
   groupId: string | null;
@@ -60,31 +50,31 @@ export type AutomationEditTarget = {
 
 type StepKey = 'info' | 'cadence' | 'audience' | 'training' | 'validation' | 'report' | 'recap';
 
-const STEPS: { key: StepKey; title: string; hint: string; icon: typeof Target }[] = [
-  { key: 'info', title: 'Informations', hint: 'Le nom et l’objectif de cette automatisation.', icon: Target },
-  { key: 'cadence', title: 'Cadence', hint: 'À quelle fréquence, et à partir de quand.', icon: Repeat },
-  { key: 'audience', title: 'Audience', hint: 'Qui est concerné par chaque cycle.', icon: Users },
-  { key: 'training', title: 'Formation après simulation', hint: 'Que se passe-t-il après un clic.', icon: GraduationCap },
-  { key: 'validation', title: 'Approbation', hint: 'Qui valide l’envoi de chaque campagne — manuellement, ou automatiquement.', icon: ShieldCheck },
-  { key: 'report', title: 'Rapport par e-mail', hint: 'Qui reçoit le rapport PDF de chaque campagne, à la fin de sa période d’observation.', icon: Mail },
-  { key: 'recap', title: 'Récapitulatif', hint: 'Vérifiez avant d’enregistrer.', icon: CheckCircle2 },
+// `label`: the short name the stepper shows for the current step; the others are numbered (the full title is read by screen readers).
+const STEPS: { key: StepKey; label: string; title: string; hint: string }[] = [
+  { key: 'info', label: 'Informations', title: 'Informations', hint: 'Comment identifier cette automatisation dans la liste.' },
+  { key: 'cadence', label: 'Cadence', title: 'Cadence', hint: 'À quelle fréquence, et à partir de quand. Les envois partent pendant les heures d’envoi de l’organisation (Paramètres → Général).' },
+  { key: 'audience', label: 'Audience', title: 'Audience', hint: 'Qui est concerné par chaque cycle.' },
+  { key: 'training', label: 'Formation', title: 'Formation après simulation', hint: 'Que se passe-t-il après un clic.' },
+  { key: 'validation', label: 'Approbation', title: 'Approbation', hint: 'Qui valide l’envoi de chaque campagne — manuellement, ou automatiquement.' },
+  { key: 'report', label: 'Rapport', title: 'Rapport par e-mail', hint: 'Qui reçoit le rapport PDF de chaque campagne, à la fin de sa période d’observation.' },
+  { key: 'recap', label: 'Récapitulatif', title: 'Récapitulatif', hint: 'Vérifiez avant de valider : chaque ligne se modifie d’un clic.' },
 ];
 
-// Same chrome and class names as QuickStartDialog — this is deliberately its sibling, not a new visual language.
+// Same chrome as NewCampaignDialog (campaign-wizard) — one visual language across every multi-step dialog.
 const inputClass = 'h-11 w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 text-sm text-slate-900 dark:text-slate-100 outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-400/30 disabled:cursor-not-allowed disabled:opacity-50';
 const primaryClass = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 text-sm font-semibold text-white shadow-sm shadow-violet-600/20 hover:bg-violet-500 disabled:opacity-50';
-const secondaryClass = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 text-sm font-semibold text-slate-700 dark:text-slate-300 hover:border-violet-200 hover:text-violet-700 disabled:opacity-50';
-const cardChoiceClass = (active: boolean, disabled: boolean) => `rounded-xl border px-3.5 py-2.5 text-left text-sm font-semibold outline-offset-2 focus-visible:outline-2 focus-visible:outline-violet-500 disabled:cursor-not-allowed disabled:opacity-50 ${active ? 'border-violet-400 bg-violet-50 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300' : 'border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-700'} ${disabled ? 'hover:border-slate-200 dark:hover:border-slate-800' : ''}`;
+const secondaryClass = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 text-sm font-semibold text-slate-700 dark:text-slate-300 hover:border-violet-200 hover:text-violet-700 dark:hover:border-violet-500/40 dark:hover:text-violet-300 disabled:opacity-40';
+const labelClass = 'mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-400';
+const cardChoiceClass = (active: boolean, disabled: boolean) => `rounded-xl border px-3.5 py-3 text-left text-sm font-semibold outline-offset-2 transition focus-visible:outline-2 focus-visible:outline-violet-500 disabled:cursor-not-allowed disabled:opacity-50 ${active ? 'border-violet-400 bg-violet-50 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300' : 'border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-700'} ${disabled ? 'hover:border-slate-200 dark:hover:border-slate-800' : ''}`;
 
-function StepShell({ icon: Icon, title, hint, children }: { icon: typeof Target; title: string; hint: string; children: ReactNode }) {
+/** One step: its title (focused when the step opens, so a screen reader announces it) and what it is for. */
+function StepShell({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
   return (
-    <section className="space-y-5">
-      <div className="flex items-center gap-3">
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-violet-100 text-violet-700"><Icon size={20} aria-hidden /></span>
-        <div className="min-w-0">
-          <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">{title}</h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400">{hint}</p>
-        </div>
+    <section className="space-y-5" aria-labelledby="wizard-step-title">
+      <div>
+        <h3 id="wizard-step-title" tabIndex={-1} className="text-base font-semibold text-slate-950 outline-none dark:text-slate-100">{title}</h3>
+        <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">{hint}</p>
       </div>
       {children}
     </section>
@@ -101,10 +91,10 @@ function RecapRow({ label, value, onEdit }: { label: string; value: string; onEd
   return (
     <div className="flex items-center justify-between gap-3 px-4 py-3">
       <div className="min-w-0">
-        <p className="text-[11px] font-semibold text-slate-400 dark:text-slate-500">{label}</p>
-        <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">{value}</p>
+        <dt className="text-[11px] font-medium text-slate-500 dark:text-slate-400">{label}</dt>
+        <dd className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">{value}</dd>
       </div>
-      <button type="button" onClick={onEdit} className="flex shrink-0 items-center gap-1 text-xs font-semibold text-violet-600 hover:underline"><Pencil size={12} aria-hidden />Modifier</button>
+      <button type="button" onClick={onEdit} aria-label={`Modifier : ${label}`} className="flex min-h-9 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-violet-700 outline-none hover:bg-violet-50 focus-visible:ring-2 focus-visible:ring-violet-400 dark:text-violet-300 dark:hover:bg-violet-500/10"><Pencil size={12} aria-hidden />Modifier</button>
     </div>
   );
 }
@@ -125,12 +115,20 @@ function audienceFromProgram(program: AutomationEditTarget): AudienceValue {
  * the context of the list (or program) they were just looking at. Pass `program` to edit it in place (PATCH)
  * instead of creating a new one (POST); closing (✕ or Échap) simply abandons any unsaved change either way.
  */
+/** The name is already taken by another live programme of this organisation (same rule as the API: case and spaces ignored). */
+function nameTakenBy(list: Array<{ id: string; name: string; status: string }> | undefined, name: string, exceptId?: string) {
+  const normalize = (v: string) => v.trim().replace(/\s+/g, ' ').toLocaleLowerCase('fr');
+  const wanted = normalize(name);
+  if (!wanted || !list) return false;
+  return list.some((p) => p.status !== 'ARCHIVED' && p.id !== exceptId && normalize(p.name) === wanted);
+}
+
 export function NewAutomationDialog({ open, onClose, program }: { open: boolean; onClose: () => void; program?: AutomationEditTarget | null }) {
-  const router = useRouter();
   const queryClient = useQueryClient();
   const toast = useToast();
   const { hasPermission } = useAuth();
   const canAutomate = hasPermission('programs.automate');
+  const canActivate = hasPermission('programs.activate');
   const isEdit = Boolean(program);
   const schedulingLocked = isEdit && program?.status === 'ACTIVE';
 
@@ -145,13 +143,19 @@ export function NewAutomationDialog({ open, onClose, program }: { open: boolean;
   // under a "stays mounted, just hidden" model: it would only ever capture the page's very first load time, not
   // the moment this particular time this dialog was actually opened.
   const [name, setName] = useState(() => program?.name ?? '');
+  // The live programmes of the organisation, to refuse a name already in use before the server does.
+  const { data: existingPrograms } = useQuery<Array<{ id: string; name: string; status: string }>>({ queryKey: ['awareness-programs'], queryFn: () => apiFetch('/awareness-programs'), enabled: open });
+  const duplicateName = nameTakenBy(existingPrograms, name, program?.id);
   const [description, setDescription] = useState(() => program?.description ?? '');
-  const [objective, setObjective] = useState(() => program?.objective ?? 'RAISE_AWARENESS');
   const [frequency, setFrequency] = useState(() => program?.frequency ?? 'MONTHLY');
   const [startAtLocal, setStartAtLocal] = useState(nextSessionDefault);
-  const [trainingStrategy, setTrainingStrategy] = useState(() => program?.trainingStrategy ?? 'AFTER_INTERACTION');
+  const [trainingStrategy, setTrainingStrategy] = useState(() => (program?.trainingStrategy === 'ALWAYS' ? 'AFTER_INTERACTION' : program?.trainingStrategy) ?? 'AFTER_INTERACTION'); // « Pour tous » never did anything different from after a click: removed
   const [mode, setMode] = useState<'MANUAL_APPROVAL' | 'AUTOMATIC'>(() => program?.mode ?? 'MANUAL_APPROVAL');
   const [acknowledged, setAcknowledged] = useState(false);
+  // Creation only: keep it as a draft to check the preview first, or switch it on right away (still one operation for the person).
+  const [activation, setActivation] = useState<'DRAFT' | 'ACTIVATE'>('DRAFT');
+  const [attempted, setAttempted] = useState<StepKey | null>(null);
+  const [confirmClose, setConfirmClose] = useState(false);
   const [audience, setAudience] = useState<AudienceValue>(() => (program ? audienceFromProgram(program) : emptyAudience));
   const [sendReportEmail, setSendReportEmail] = useState(() => program?.sendReportEmail ?? false);
   const [reportRecipients, setReportRecipients] = useState<string[]>(() => program?.reportRecipients ?? []);
@@ -162,23 +166,29 @@ export function NewAutomationDialog({ open, onClose, program }: { open: boolean;
   const [maxReached, setMaxReached] = useState(() => (isEdit ? STEPS.length - 1 : 0));
   const [now] = useState(() => Date.now());
 
-  const close = () => onClose();
-
+  // Leaving a started automation is confirmed first; the confirmation closes itself on Échap (Modal), so this handler steps aside while it is open.
+  const dirty = isEdit ? maxReached !== STEPS.length - 1 || stepIndex !== STEPS.length - 1 : name.trim() !== '' || maxReached > 0;
+  const requestClose = () => (dirty ? setConfirmClose(true) : onClose());
+  const escape = useRef<() => void>(() => {});
+  useEffect(() => { escape.current = () => { if (!confirmClose) requestClose(); }; });
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') escape.current(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `close` is stable enough for a dialog lifecycle hook
   }, []);
 
+  // Focus onto each step's title when the step changes, so a screen reader announces it.
+  useEffect(() => { if (open) document.getElementById('wizard-step-title')?.focus(); }, [open, stepIndex]);
+
+  // Creating is one operation from the person's side; "activate" is the existing POST .../activate right after, so every rule of
+  // activation (status, audience reaching someone) applies unchanged. If it is refused, the automation exists as a draft.
   const create = useMutation({
-    mutationFn: () =>
-      apiFetch<{ id: string }>('/awareness-programs', {
+    mutationFn: async (): Promise<{ id: string; name: string; activated: boolean; activationError: string | null }> => {
+      const created = await apiFetch<{ id: string; name: string }>('/awareness-programs', {
         method: 'POST',
         body: JSON.stringify({
           name,
           description,
-          objective,
           frequency,
           startAt: wallTimeInZoneToUtc(startAtLocal, orgZone).toISOString(),
           timezone: orgZone,
@@ -190,11 +200,21 @@ export function NewAutomationDialog({ open, onClose, program }: { open: boolean;
           sendReportEmail,
           reportRecipients: sendReportEmail ? reportRecipients : undefined,
         }),
-      }),
+      });
+      if (activation !== 'ACTIVATE') return { ...created, activated: false, activationError: null };
+      try {
+        await apiFetch(`/awareness-programs/${created.id}/activate`, { method: 'POST' });
+        return { ...created, activated: true, activationError: null };
+      } catch (cause) {
+        return { ...created, activated: false, activationError: cause instanceof Error ? cause.message : 'Activation impossible' };
+      }
+    },
     onSuccess: (created) => {
-      toast.success('Automatisation créée — vérifiez l’aperçu avant de l’activer.');
+      void queryClient.invalidateQueries({ queryKey: ['awareness-programs'] });
+      if (created.activationError) toast.error(`« ${created.name} » est enregistrée en brouillon, mais l’activation a échoué : ${created.activationError}`);
+      else if (created.activated) toast.success(`Automatisation « ${created.name} » activée.`);
+      else toast.success(`Automatisation « ${created.name} » créée en brouillon — vérifiez-la avant de l’activer.`);
       onClose();
-      router.push(`/automatisation/${created.id}`);
     },
     onError: (cause) => toast.error(cause instanceof Error ? cause.message : 'Création impossible'),
   });
@@ -206,7 +226,6 @@ export function NewAutomationDialog({ open, onClose, program }: { open: boolean;
         body: JSON.stringify({
           name,
           description,
-          objective,
           ...(schedulingLocked ? {} : {
             frequency,
             audienceType: audience.type,
@@ -243,12 +262,11 @@ export function NewAutomationDialog({ open, onClose, program }: { open: boolean;
   const automationReady = approvalLocked || mode === 'MANUAL_APPROVAL' || acknowledged;
   const startDate = wallTimeInZoneToUtc(startAtLocal, orgZone);
   const startValid = isEdit || (!Number.isNaN(startDate.getTime()) && startDate.getTime() > now);
-  const objectiveLabel = OBJECTIVES.find((o) => o.value === objective)?.label ?? '';
   const frequencyLabel = FREQUENCIES.find((f) => f.value === frequency)?.label ?? '';
   const trainingLabel = TRAINING_OPTIONS.find((o) => o.value === trainingStrategy)?.label ?? '';
 
   const stepValid: Record<StepKey, boolean> = {
-    info: name.trim().length > 0,
+    info: name.trim().length > 0 && !duplicateName,
     cadence: startValid,
     audience: audienceReady,
     training: true,
@@ -257,7 +275,7 @@ export function NewAutomationDialog({ open, onClose, program }: { open: boolean;
     recap: true,
   };
   const stepError: Partial<Record<StepKey, string>> = {
-    info: 'Donnez un nom à cette automatisation.',
+    info: duplicateName ? 'Une automatisation porte déjà ce nom. Choisissez-en un autre.' : 'Donnez un nom à cette automatisation.',
     cadence: 'Choisissez une date et une heure dans le futur.',
     audience: 'Choisissez au moins un groupe ou une personne.',
     validation: 'Cochez la case pour confirmer l’envoi automatique.',
@@ -267,73 +285,81 @@ export function NewAutomationDialog({ open, onClose, program }: { open: boolean;
   const last = STEPS.length - 1;
   const current = STEPS[stepIndex];
   const isLast = stepIndex === last;
-  const goTo = (i: number) => { setStepIndex(i); setMaxReached((m) => Math.max(m, i)); };
-  const next = () => stepValid[current.key] && goTo(Math.min(last, stepIndex + 1));
+  const goTo = (i: number) => { setAttempted(null); setStepIndex(i); setMaxReached((m) => Math.max(m, i)); };
+  // "Suivant" is never a dead greyed button: pressed too early, it says what is missing (and only then).
+  const next = () => { if (!stepValid[current.key]) { setAttempted(current.key); return; } goTo(Math.min(last, stepIndex + 1)); };
   const jump = (key: StepKey) => goTo(STEPS.findIndex((s) => s.key === key));
+  const showError = attempted === current.key && !stepValid[current.key];
+  // Saving (and above all activating) re-checks EVERY step: the stepper lets a person go back and break an earlier one.
+  const submit = () => {
+    const broken = STEPS.find((s) => !stepValid[s.key]);
+    if (broken) { setStepIndex(STEPS.indexOf(broken)); setAttempted(broken.key); return; }
+    save.mutate();
+  };
+  const activating = !isEdit && activation === 'ACTIVATE';
 
   return (
-    <div role="dialog" aria-modal="true" aria-labelledby="new-automation-title" className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm">
-      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl bg-white dark:bg-slate-900 shadow-2xl shadow-indigo-900/20">
-        <header className="relative shrink-0 overflow-hidden bg-gradient-to-br from-violet-100 via-indigo-50 to-amber-50 px-7 pb-5 pt-6">
-          <div aria-hidden className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-amber-200/60 blur-3xl" />
-          <button type="button" onClick={close} aria-label="Fermer" className="absolute right-4 top-4 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-white/80 dark:bg-slate-900 text-slate-500 dark:text-slate-400 shadow-sm outline-none hover:bg-white dark:hover:bg-slate-900 hover:text-slate-800 dark:hover:text-slate-200 focus-visible:ring-2 focus-visible:ring-violet-400">
-            <X size={17} aria-hidden />
-          </button>
-          {/* Mascot right before the text (mirrored artwork: body turned toward the right, facing the text). It sits
-             on the left, well clear of the ✕ button at the top right, so the header only needs its normal top
-             padding — same as QuickStartDialog's own header. */}
-          <div className="relative flex items-end gap-5">
-            <Image src="/brand/mascot/mascot-automation-hq.png" alt="" width={896} height={1200} unoptimized className="-mb-2 h-28 w-auto shrink-0 drop-shadow-lg" />
-            <div className="min-w-0 pb-1">
-              <h2 id="new-automation-title" className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">{isEdit ? 'Modifier l’automatisation' : 'Nouvelle automatisation'}</h2>
-              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{isEdit ? program?.name : 'Une campagne de phishing à chaque cycle, adaptée aux résultats observés.'}</p>
+    <div className="fixed inset-0 z-[100] flex items-stretch justify-center bg-slate-900/40 backdrop-blur-sm sm:items-center sm:p-4">
+      {/* A full screen on a phone, a window from sm up. */}
+      <div role="dialog" aria-modal="true" aria-labelledby="new-automation-title" className="flex h-full w-full flex-col overflow-hidden bg-white shadow-2xl shadow-slate-900/20 sm:h-auto sm:max-h-[92vh] sm:max-w-3xl sm:rounded-3xl dark:bg-slate-900 dark:shadow-black/40">
+        <header className="shrink-0 border-b border-slate-100 px-5 pb-4 pt-5 sm:px-7 dark:border-slate-800">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <h2 id="new-automation-title" className="text-lg font-semibold tracking-tight text-slate-950 dark:text-slate-100">{isEdit ? 'Modifier l’automatisation' : 'Nouvelle automatisation'}</h2>
+              <p className="mt-0.5 truncate text-sm text-slate-500 dark:text-slate-400">{isEdit ? program?.name : 'Une campagne de phishing à chaque cycle, adaptée aux résultats observés.'}</p>
             </div>
+            <button type="button" onClick={requestClose} aria-label="Fermer" className="-mr-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 outline-none hover:bg-slate-100 hover:text-slate-700 focus-visible:ring-2 focus-visible:ring-violet-400 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-200">
+              <X size={17} aria-hidden />
+            </button>
           </div>
-          <ol className="relative mt-5 flex gap-2" aria-label="Étapes">
+          {/* Numbered steps; only the current one shows its name (seven names would not fit), the others are read by screen readers. A reached step can be revisited. */}
+          <ol className="mt-4 flex items-center gap-1.5 sm:gap-2" aria-label="Étapes">
             {STEPS.map((s, i) => {
               const active = i === stepIndex;
+              const done = i < stepIndex || (i <= maxReached && !active && stepValid[s.key]);
               const reachable = i <= maxReached;
               return (
-                <li key={s.key} className="flex-1">
-                  <button type="button" disabled={!reachable} onClick={() => goTo(i)} aria-current={active ? 'step' : undefined} className={`h-1.5 w-full rounded-full transition-colors ${active ? 'bg-violet-600' : i < stepIndex ? 'bg-violet-300' : 'bg-white/70 dark:bg-slate-900'} disabled:cursor-default`}>
-                    <span className="sr-only">{s.title}{active ? ' (étape actuelle)' : i < stepIndex ? ' (complétée)' : ''}</span>
+                <li key={s.key} className={`flex items-center gap-1.5 sm:gap-2 ${i < last ? 'flex-auto' : 'shrink-0'}`}>
+                  <button type="button" disabled={!reachable || active} onClick={() => goTo(i)} aria-current={active ? 'step' : undefined}
+                    className="group flex shrink-0 items-center gap-2 rounded-lg py-1 pr-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-violet-400 disabled:cursor-default">
+                    <span aria-hidden className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold tabular-nums ${active ? 'bg-violet-600 text-white' : done ? 'bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-200' : 'border border-slate-200 text-slate-400 dark:border-slate-700 dark:text-slate-500'}`}>
+                      {done && !active ? <Check size={12} /> : i + 1}
+                    </span>
+                    <span className={active ? 'whitespace-nowrap text-xs font-medium text-slate-950 dark:text-slate-100' : 'sr-only'}>
+                      {s.label}<span className="sr-only">{active ? ' (étape actuelle)' : done ? ' (complétée)' : ''}</span>
+                    </span>
                   </button>
+                  {i < last && <span aria-hidden className={`h-px min-w-2 flex-1 ${i < stepIndex ? 'bg-violet-300 dark:bg-violet-500/50' : 'bg-slate-200 dark:bg-slate-700'}`} />}
                 </li>
               );
             })}
           </ol>
         </header>
 
-        <div className="flex-1 overflow-y-auto px-7 py-6">
+        {/* A FIXED height from sm up (same as the campaign dialog): every step is exactly the same size, and a taller one scrolls inside
+            instead of resizing the window. Below sm the dialog is full screen and this area simply fills it. */}
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:h-[32rem] sm:flex-initial sm:px-7">
           {current.key === 'info' && (
-            <StepShell icon={current.icon} title={current.title} hint={current.hint}>
+            <StepShell title={current.title} hint={current.hint}>
               <div className="space-y-4">
                 <div>
-                  <label htmlFor="automation-name" className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-400">Nom de l’automatisation</label>
+                  <label htmlFor="automation-name" className={labelClass}>Nom de l’automatisation <span className="text-rose-500">*</span></label>
                   <input id="automation-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex. Simulation mensuelle" autoFocus className={inputClass} />
                 </div>
                 <div>
-                  <label htmlFor="automation-description" className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-400">Description (facultatif)</label>
-                  <textarea id="automation-description" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} className={inputClass.replace('h-11', 'py-2.5')} />
-                </div>
-                <div>
-                  <p className="mb-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400">Objectif</p>
-                  <div role="radiogroup" aria-label="Objectif" className="grid gap-2 sm:grid-cols-2">
-                    {OBJECTIVES.map((o) => (
-                      <button key={o.value} type="button" role="radio" aria-checked={objective === o.value} onClick={() => setObjective(o.value)} className={cardChoiceClass(objective === o.value, false)}>{o.label}</button>
-                    ))}
-                  </div>
+                  <label htmlFor="automation-description" className={labelClass}>Description (facultatif)</label>
+                  <textarea id="automation-description" value={description} onChange={(e) => setDescription(e.target.value)} rows={3} className={inputClass.replace('h-11', 'py-2.5')} />
                 </div>
               </div>
             </StepShell>
           )}
 
           {current.key === 'cadence' && (
-            <StepShell icon={current.icon} title={current.title} hint={current.hint}>
+            <StepShell title={current.title} hint={current.hint}>
               <div className="space-y-4">
                 {schedulingLocked && <LockedNotice />}
                 <div>
-                  <p className="mb-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400">Fréquence des campagnes</p>
+                  <p className={labelClass}>Fréquence des campagnes</p>
                   <div role="radiogroup" aria-label="Fréquence" className="grid gap-2 sm:grid-cols-2">
                     {FREQUENCIES.map((f) => (
                       <button key={f.value} type="button" role="radio" aria-checked={frequency === f.value} disabled={schedulingLocked} onClick={() => setFrequency(f.value)} className={cardChoiceClass(frequency === f.value, schedulingLocked)}>{f.label}</button>
@@ -344,7 +370,7 @@ export function NewAutomationDialog({ open, onClose, program }: { open: boolean;
                   <p className="text-[11px] text-slate-400 dark:text-slate-500">La prochaine campagne est recalculée automatiquement à la même heure que la précédente.</p>
                 ) : (
                   <div>
-                    <label htmlFor="automation-start" className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-400">Première campagne</label>
+                    <label htmlFor="automation-start" className={labelClass}>Première campagne</label>
                     <input id="automation-start" type="datetime-local" value={startAtLocal} onChange={(e) => setStartAtLocal(e.target.value)} aria-invalid={!startValid} className={`${inputClass} max-w-xs`} />
                     <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">Heure de {zoneCity(orgZone)} ({utcOffsetLabel(orgZone)}), le fuseau de l’organisation (Paramètres → Général). Les cycles suivants partent à la même heure locale.</p>
                     {!startValid && <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-amber-600"><AlertTriangle size={12} aria-hidden />La date doit être dans le futur.</p>}
@@ -355,7 +381,7 @@ export function NewAutomationDialog({ open, onClose, program }: { open: boolean;
           )}
 
           {current.key === 'audience' && (
-            <StepShell icon={current.icon} title={current.title} hint={current.hint}>
+            <StepShell title={current.title} hint={current.hint}>
               <div className="space-y-4">
                 {schedulingLocked && <LockedNotice />}
                 <fieldset disabled={schedulingLocked} className={schedulingLocked ? 'opacity-50' : ''}>
@@ -369,11 +395,11 @@ export function NewAutomationDialog({ open, onClose, program }: { open: boolean;
           )}
 
           {current.key === 'training' && (
-            <StepShell icon={current.icon} title={current.title} hint={current.hint}>
+            <StepShell title={current.title} hint={current.hint}>
               <div className="space-y-5">
                 {schedulingLocked && <LockedNotice />}
                 <div>
-                  <p className="mb-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400">Formation après simulation</p>
+                  <p className={labelClass}>Formation après simulation</p>
                   <select value={trainingStrategy} disabled={schedulingLocked} onChange={(e) => setTrainingStrategy(e.target.value)} className={inputClass}>
                     {TRAINING_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                   </select>
@@ -383,7 +409,7 @@ export function NewAutomationDialog({ open, onClose, program }: { open: boolean;
           )}
 
           {current.key === 'validation' && (
-            <StepShell icon={current.icon} title={current.title} hint={current.hint}>
+            <StepShell title={current.title} hint={current.hint}>
               <div className="space-y-4">
                 {approvalLocked ? (
                   <p className="text-[11px] text-slate-400 dark:text-slate-500">Seul le propriétaire de l’organisation peut changer ce réglage. Validation actuelle : {mode === 'AUTOMATIC' ? 'automatique' : 'manuelle'}.</p>
@@ -412,7 +438,7 @@ export function NewAutomationDialog({ open, onClose, program }: { open: boolean;
           )}
 
           {current.key === 'report' && (
-            <StepShell icon={current.icon} title={current.title} hint={current.hint}>
+            <StepShell title={current.title} hint={current.hint}>
               <div className="space-y-4">
                 <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 p-3.5">
                   <span>
@@ -423,7 +449,7 @@ export function NewAutomationDialog({ open, onClose, program }: { open: boolean;
                 </label>
                 {sendReportEmail && (
                   <div>
-                    <p className="mb-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400">Destinataires du rapport</p>
+                    <p className={labelClass}>Destinataires du rapport</p>
                     <EmailRecipientsInput value={reportRecipients} onChange={setReportRecipients} />
                     <p className="mt-1.5 text-[11px] text-slate-400 dark:text-slate-500">{reportRecipients.length === 0 ? 'Aucun destinataire : ajoutez au moins une adresse.' : `${reportRecipients.length} destinataire${reportRecipients.length > 1 ? 's' : ''}.`}</p>
                   </div>
@@ -433,45 +459,80 @@ export function NewAutomationDialog({ open, onClose, program }: { open: boolean;
           )}
 
           {current.key === 'recap' && (
-            <StepShell icon={current.icon} title={current.title} hint={current.hint}>
+            <StepShell title={current.title} hint={current.hint}>
               <div className="space-y-4">
                 <dl className="divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800">
                   <RecapRow label="Nom" value={name || '—'} onEdit={() => jump('info')} />
-                  <RecapRow label="Objectif" value={objectiveLabel} onEdit={() => jump('info')} />
-                  <RecapRow label="Cadence" value={frequencyLabel} onEdit={() => jump('cadence')} />
+                                    <RecapRow label="Cadence" value={frequencyLabel} onEdit={() => jump('cadence')} />
                   {!isEdit && <RecapRow label="Première campagne" value={startValid ? startDate.toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }) : 'À corriger'} onEdit={() => jump('cadence')} />}
                   <RecapRow label="Audience" value={audience.type === 'ALL_EMPLOYEES' ? 'Tout le personnel' : `${audience.groupIds.length} groupe(s), ${audience.employeeIds.length} personne(s)`} onEdit={() => jump('audience')} />
                   <RecapRow label="Formation après simulation" value={trainingLabel} onEdit={() => jump('training')} />
                   <RecapRow label="Validation" value={mode === 'MANUAL_APPROVAL' ? 'Manuelle — chaque campagne validée avant l’envoi' : 'Automatique'} onEdit={() => jump('validation')} />
                   <RecapRow label="Rapport par e-mail" value={sendReportEmail ? `${reportRecipients.length} destinataire${reportRecipients.length > 1 ? 's' : ''}` : 'Non envoyé'} onEdit={() => jump('report')} />
                 </dl>
-                <p className="text-xs text-slate-400 dark:text-slate-500">{isEdit ? 'Les changements s’appliquent immédiatement.' : 'L’automatisation démarre en brouillon : vous pourrez vérifier l’aperçu de la première campagne avant qu’elle ne parte.'}</p>
+                {isEdit ? (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Les changements s’appliquent immédiatement.</p>
+                ) : (
+                  <div>
+                    <p id="activation-label" className={labelClass}>Après la création</p>
+                    <div role="radiogroup" aria-labelledby="activation-label" className={`grid gap-2 ${canActivate ? 'sm:grid-cols-2' : ''}`}>
+                      {([
+                        ['DRAFT', 'Enregistrer en brouillon', 'Vérifiez l’aperçu de la première campagne avant de l’activer.', FileEdit],
+                        ...(canActivate ? [['ACTIVATE', 'Créer et activer', 'Les cycles démarrent à la date choisie, sans autre étape.', Rocket] as const] : []),
+                      ] as const).map(([value, title, text, Icon]) => (
+                        <button key={value} type="button" role="radio" aria-checked={activation === value} onClick={() => setActivation(value)} className={cardChoiceClass(activation === value, false)}>
+                          <Icon size={16} aria-hidden className={activation === value ? 'text-violet-600 dark:text-violet-300' : 'text-slate-400'} />
+                          <span className="mt-1.5 block">{title}</span>
+                          <span className="mt-0.5 block text-[11px] font-normal leading-4 text-slate-500 dark:text-slate-400">{text}</span>
+                        </button>
+                      ))}
+                    </div>
+                    {activating && (
+                      <p role="note" className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-xs leading-5 text-amber-900 dark:border-amber-500/30 dark:bg-amber-950/40 dark:text-amber-200">
+                        <Rocket size={14} aria-hidden className="mt-0.5 shrink-0" />
+                        <span>{mode === 'AUTOMATIC' ? 'Chaque campagne partira sans validation de votre part, à partir de la première date.' : 'Une proposition de campagne vous sera soumise à chaque cycle : rien ne part sans votre accord.'} Vous pourrez mettre l’automatisation en pause à tout moment.</span>
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             </StepShell>
           )}
         </div>
 
-        <footer className={`flex shrink-0 flex-wrap items-center gap-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800 px-7 py-4 ${isEdit && !isLast ? 'justify-end' : 'justify-between'}`}>
-          {!(isEdit && !isLast) && (
-            <button type="button" onClick={() => setStepIndex((i) => Math.max(0, i - 1))} disabled={stepIndex === 0} className={secondaryClass}>
-              <ArrowLeft size={15} aria-hidden />Précédent
-            </button>
-          )}
-          {isEdit && !isLast ? (
-            <div className="text-right">
-              <button type="button" onClick={() => stepValid[current.key] && goTo(last)} disabled={!stepValid[current.key]} className={primaryClass}>Retour au récapitulatif<ArrowRight size={15} aria-hidden /></button>
-              {!stepValid[current.key] && <p className="mt-1.5 text-xs font-medium text-amber-600">{stepError[current.key]}</p>}
-            </div>
-          ) : !isLast ? (
-            <div className="text-right">
-              <button type="button" onClick={next} disabled={!stepValid[current.key]} className={primaryClass}>Suivant<ArrowRight size={15} aria-hidden /></button>
-              {!stepValid[current.key] && <p className="mt-1.5 text-xs font-medium text-amber-600">{stepError[current.key]}</p>}
-            </div>
-          ) : (
-            <button type="button" onClick={() => save.mutate()} disabled={save.isPending} className={primaryClass}>{save.isPending ? 'Enregistrement…' : isEdit ? 'Enregistrer les modifications' : 'Créer l’automatisation'}</button>
-          )}
+        <footer className="shrink-0 border-t border-slate-100 bg-white px-5 py-4 sm:px-7 dark:border-slate-800 dark:bg-slate-900">
+          {showError && <p role="alert" className="mb-3 text-right text-xs font-medium text-rose-600 dark:text-rose-400">{stepError[current.key]}</p>}
+          <div className={`flex items-center gap-3 ${isEdit && !isLast ? 'justify-end' : 'justify-between'}`}>
+            {!(isEdit && !isLast) && (
+              <button type="button" onClick={() => goTo(Math.max(0, stepIndex - 1))} disabled={stepIndex === 0} className={secondaryClass}>
+                <ArrowLeft size={15} aria-hidden />Précédent
+              </button>
+            )}
+            {isEdit && !isLast ? (
+              <button type="button" onClick={() => (stepValid[current.key] ? goTo(last) : setAttempted(current.key))} className={primaryClass}>Retour au récapitulatif<ArrowRight size={15} aria-hidden /></button>
+            ) : !isLast ? (
+              <button type="button" onClick={next} className={primaryClass}>Suivant<ArrowRight size={15} aria-hidden /></button>
+            ) : (
+              <button type="button" onClick={submit} disabled={save.isPending} className={primaryClass}>
+                {activating && !save.isPending && <Rocket size={15} aria-hidden />}
+                {save.isPending ? (activating ? 'Activation…' : 'Enregistrement…') : isEdit ? 'Enregistrer les modifications' : activating ? 'Créer et activer' : 'Créer en brouillon'}
+              </button>
+            )}
+          </div>
         </footer>
       </div>
+
+      <ConfirmDialog
+        open={confirmClose}
+        onClose={() => setConfirmClose(false)}
+        onConfirm={() => { setConfirmClose(false); onClose(); }}
+        title={isEdit ? 'Abandonner les modifications ?' : 'Abandonner cette automatisation ?'}
+        description={isEdit ? 'L’automatisation reste telle qu’elle est enregistrée.' : 'Rien n’a encore été créé.'}
+        consequences={[isEdit ? 'Les changements faits dans cet assistant seront perdus.' : 'Les choix faits dans cet assistant seront perdus.']}
+        confirmLabel="Abandonner"
+        tone="warning"
+        layer="top"
+      />
     </div>
   );
 }

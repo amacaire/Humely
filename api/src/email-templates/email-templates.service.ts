@@ -1,15 +1,18 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { and, count, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service';
-import { campaigns, emailTemplates, scenarios, scenarioVersions } from '../db/schema';
+import { auditLogs, campaigns, emailTemplates, organizationMembers, scenarios, scenarioVersions, users } from '../db/schema';
 import { escapeHtml, sanitizeTemplateHtmlAllowingStyle } from '../common/html-sanitizer';
 import { compileEmailHtml } from '../common/template-compiler/email-compiler';
-import { validateBlockDocument } from '../common/template-compiler/block-schema';
+import { collectAssetIds, validateBlockDocument } from '../common/template-compiler/block-schema';
 import { renderBlocksToEmailHtml } from '../common/template-compiler/blocks-renderer';
-import { renderTemplate, SAMPLE_TEMPLATE_VARIABLES } from '../common/template-renderer';
+import { renderPlainTemplate, renderTemplate, SAMPLE_TEMPLATE_VARIABLES } from '../common/template-renderer';
+import { checkTestRecipient, TEST_SUBJECT_PREFIX, testBanner, testLimitReached, testText, wrapEmailDocument } from '../common/template-compiler/email-document';
+import { hashText, plainTextOf, plainTextState, renderBlocksToPlainText } from '../common/template-compiler/plain-text';
 import { EmailService } from '../campaigns/email.service';
 import { SmtpConfigService } from '../smtp/smtp-config.service';
-import { CreateEmailTemplateDto } from './dto';
+import { StudioService } from '../studio/studio.service';
+import { CreateEmailTemplateDto, UpdateEmailTemplateDto } from './dto';
 
 type EditorMode = 'HTML' | 'VISUAL';
 
@@ -19,6 +22,7 @@ export class EmailTemplatesService {
     private readonly database: DatabaseService,
     private readonly emailService: EmailService,
     private readonly smtpConfigService: SmtpConfigService,
+    private readonly studio: StudioService,
   ) {}
 
   /** Same reasoning as PageTemplatesService.sanitizeBody: for a VISUAL template, `body` is always
@@ -28,7 +32,8 @@ export class EmailTemplatesService {
     try {
       if (editorMode === 'VISUAL') {
         const doc = validateBlockDocument(input.blocks);
-        return { body: sanitizeTemplateHtmlAllowingStyle(compileEmailHtml(renderBlocksToEmailHtml(doc))), editorMode, blocks: doc };
+        // A mail client has no base URL: an uploaded asset must be an absolute URL on this API's public origin.
+        return { body: sanitizeTemplateHtmlAllowingStyle(compileEmailHtml(renderBlocksToEmailHtml(doc, { assetBase: process.env.API_URL ?? 'http://localhost:3001' }))), editorMode, blocks: doc };
       }
       if (input.contentType !== 'HTML') return { body: input.body ?? '', editorMode, blocks: null };
       // Kept as the editable source (a pasted <style> block survives here) — see renderPreview/render
@@ -43,6 +48,89 @@ export class EmailTemplatesService {
    * sanitized at write time, never re-run through the strict tenant sanitizer here. */
   async renderPreview(organizationId: string, id: string) {
     return this.render(await this.get(organizationId, id));
+  }
+
+  /**
+   * The message exactly as a recipient would get it for a draft that is not saved yet: the real renderer, the real sanitiser and CSS
+   * inliner, the document wrapper, the subject and text part. Variables are replaced by fixed fictitious data, never by a real person.
+   * Nothing is stored and nothing is sent.
+   */
+  private assemble(input: { blocks: unknown; subject: string; language?: string }, variables: typeof SAMPLE_TEMPLATE_VARIABLES) {
+    let doc;
+    try {
+      doc = validateBlockDocument(input.blocks);
+    } catch (error) {
+      throw new BadRequestException((error as Error).message);
+    }
+    const fragment = sanitizeTemplateHtmlAllowingStyle(compileEmailHtml(renderBlocksToEmailHtml(doc, { assetBase: process.env.API_URL ?? 'http://localhost:3001' })));
+    const subject = renderPlainTemplate(input.subject ?? '', variables);
+    const body = renderTemplate(fragment, variables);
+    return {
+      doc,
+      subject,
+      preheader: doc.preheader ? renderPlainTemplate(doc.preheader, variables) : '',
+      body,
+      html: wrapEmailDocument({ body, subject, language: input.language ?? 'fr', backgroundColor: doc.designTokens.backgroundColor }),
+      text: renderPlainTemplate(plainTextOf(doc), variables),
+    };
+  }
+
+  async previewMessage(organizationId: string, input: { blocks: unknown; subject: string; language?: string }) {
+    const m = this.assemble(input, SAMPLE_TEMPLATE_VARIABLES);
+    const sender = await this.emailService.senderFor(organizationId);
+    return {
+      subject: m.subject,
+      preheader: m.preheader,
+      html: m.html,
+      text: m.text,
+      sender: sender.mode === 'none' ? null : { name: sender.fromName, email: sender.fromEmail },
+      sampleVariables: SAMPLE_TEMPLATE_VARIABLES,
+      // What the editor needs to offer the text version: the text as written (variables intact), what the blocks would generate, the
+      // fingerprint of that generation (to know later whether a hand-written text has fallen behind), and which of the three states applies.
+      plainText: (() => {
+        const generated = renderBlocksToPlainText(m.doc);
+        return { current: plainTextOf(m.doc), generated, hash: hashText(generated), state: plainTextState(m.doc) };
+      })(),
+    };
+  }
+
+  /** Who a test message may go to: the author, and the active members of the organisation. */
+  private async allowedTestRecipients(organizationId: string, authorEmail: string): Promise<string[]> {
+    const rows = await this.database.client
+      .select({ email: users.email })
+      .from(organizationMembers)
+      .innerJoin(users, eq(users.id, organizationMembers.userId))
+      .where(and(eq(organizationMembers.organizationId, organizationId), eq(organizationMembers.status, 'ACTIVE')));
+    return [authorEmail, ...rows.map((r) => r.email)];
+  }
+
+  /**
+   * A real test message, separate from any campaign: sent through the organisation's own SMTP with the transactional path (no tracking
+   * pixel, no click rewriting, no phishing-report header, no campaign event), clearly marked as a test, only to the author or a member of
+   * the organisation, and counted against an hourly cap. The caller records the audit entry.
+   */
+  async sendTest(organizationId: string, actorId: string, actorEmail: string, actorPermissions: string[], input: { blocks: unknown; subject: string; language?: string; to: string }) {
+    if (!actorPermissions.includes('templates.edit_org') && !actorPermissions.includes('templates.edit_own')) {
+      throw new ForbiddenException('Vous n’avez pas le droit d’envoyer un message de test.');
+    }
+    const verdict = checkTestRecipient(input.to, await this.allowedTestRecipients(organizationId, actorEmail));
+    if (!verdict.ok) throw new BadRequestException(verdict.reason);
+
+    const since = new Date(Date.now() - 60 * 60 * 1000);
+    const [{ n }] = await this.database.client.select({ n: count() }).from(auditLogs).where(and(eq(auditLogs.organizationId, organizationId), eq(auditLogs.action, 'EMAIL_TEST_SENT'), gte(auditLogs.createdAt, since)));
+    if (testLimitReached(Number(n))) throw new BadRequestException('Trop de messages de test envoyés depuis une heure : réessayez un peu plus tard.');
+
+    const sender = await this.emailService.senderFor(organizationId);
+    if (sender.mode === 'none') {
+      throw new BadRequestException('Aucun serveur d’envoi n’est configuré pour votre organisation : ajoutez-le dans Paramètres › Messagerie pour envoyer un test.');
+    }
+    // Example.com is reserved and inert: a test message never carries a link that could lead anywhere real.
+    const m = this.assemble(input, { ...SAMPLE_TEMPLATE_VARIABLES, link: 'https://example.com/lien-de-test' });
+    const subject = `${TEST_SUBJECT_PREFIX}${m.subject}`;
+    const html = wrapEmailDocument({ body: testBanner(actorEmail) + m.body, subject, language: input.language ?? 'fr', backgroundColor: m.doc.designTokens.backgroundColor });
+    const result = await this.emailService.sendTransactional({ organizationId, to: verdict.address, subject, html, text: testText(m.text, actorEmail) });
+    if (!result.delivered) throw new BadRequestException('Le message n’a pas pu être envoyé : aucun serveur d’envoi n’a répondu.');
+    return { sent: true, to: verdict.address, from: sender.fromEmail };
   }
 
   /** Platform-admin equivalent (no organization context): renders a SYSTEM template for the admin gallery. */
@@ -124,8 +212,13 @@ export class EmailTemplatesService {
     return template;
   }
 
+  private async assertAssets(organizationId: string, blocks: unknown) {
+    if (blocks) await this.studio.assertAssetsAccessible(organizationId, collectAssetIds(blocks as Parameters<typeof collectAssetIds>[0]));
+  }
+
   async create(organizationId: string, userId: string, input: CreateEmailTemplateDto) {
     const { body, editorMode, blocks } = this.sanitizeBody(input);
+    await this.assertAssets(organizationId, blocks);
     const [created] = await this.database.client
       .insert(emailTemplates)
       .values({
@@ -184,14 +277,16 @@ export class EmailTemplatesService {
     throw new ForbiddenException("Vous ne pouvez modifier que vos propres templates.");
   }
 
-  async update(organizationId: string, actorId: string, actorPermissions: string[], id: string, input: CreateEmailTemplateDto) {
+  async update(organizationId: string, actorId: string, actorPermissions: string[], id: string, input: UpdateEmailTemplateDto) {
     const [existing] = await this.database.client.select().from(emailTemplates).where(eq(emailTemplates.id, id));
     if (!existing || existing.organizationId !== organizationId) {
       throw new NotFoundException('Template introuvable.');
     }
     this.assertCanEdit(actorId, actorPermissions, existing);
+    this.studio.assertNoConflict(existing.updatedAt, input.baseUpdatedAt);
 
     const { body, editorMode, blocks } = this.sanitizeBody(input);
+    await this.assertAssets(organizationId, blocks);
     const [updated] = await this.database.client
       .update(emailTemplates)
       .set({
@@ -206,8 +301,10 @@ export class EmailTemplatesService {
         language: input.language ?? existing.language,
         updatedAt: new Date(),
       })
-      .where(eq(emailTemplates.id, id))
+      .where(and(eq(emailTemplates.id, id), input.baseUpdatedAt ? sql`date_trunc('milliseconds', ${emailTemplates.updatedAt}) = ${existing.updatedAt.toISOString()}::timestamp` : undefined))
       .returning();
+    if (!updated) this.studio.throwConflict(new Date());
+    await this.studio.recordAutoVersion('email', organizationId, actorId, updated, existing.blocks, updated.blocks);
     return updated;
   }
 
@@ -218,6 +315,7 @@ export class EmailTemplatesService {
     }
     await this.assertDeletable(id);
     await this.database.client.delete(emailTemplates).where(eq(emailTemplates.id, id));
+    await this.studio.onTemplateDeleted('email', id);
     return { id, deleted: true };
   }
 

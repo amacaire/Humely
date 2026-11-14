@@ -16,6 +16,10 @@ import { CampaignAnalyticsService } from '../campaigns/campaign-analytics.servic
 import { EmployeesService } from '../employees/employees.service';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { PrivacySettingsService } from '../privacy/privacy-settings.service';
+import { analyseOverview, REPORT_METHOD_VERSION, type ReportAnalysis } from './report-analysis';
+import type { PeopleStats, ReactionDetail, TimingStats } from '../campaigns/campaign-funnel';
+import type { ScenarioFacts } from '../campaigns/campaign-analytics.service';
+import { SCORE_MODEL_VERSION } from '../campaigns/awareness-score';
 
 export type ReportPeriod = '7d' | '30d' | '90d';
 const PERIOD_DAYS: Record<ReportPeriod, number> = { '7d': 7, '30d': 30, '90d': 90 };
@@ -47,7 +51,12 @@ export type ReportOverview = {
   comparison: Comparison;
   /** The organisation's confidentiality threshold applied to group figures, and whether this report was blanked because
    * its group filter covers fewer people (common/privacy-settings.ts). Absent in reports archived before it existed. */
-  privacy?: { minGroupSize: number; suppressedGroup: boolean };
+  privacy?: {
+    minGroupSize: number; suppressedGroup: boolean;
+    /** The scope (a group filter, or a membership limited to groups) holds fewer people than the confidentiality threshold and is shown
+     * anyway, to a reader allowed individual results: the document must say it is not for wide circulation. Absent in older reports. */
+    belowThreshold?: boolean;
+  };
   /** Set when the reader's membership is limited to some groups (report-audience.ts): every figure covers their people only. */
   restrictedToGroups?: string[] | null;
   /** 'final' (the live views, without a campaign or status filter): every figure covers the campaigns whose results are
@@ -79,12 +88,28 @@ export type ReportOverview = {
   campaign?: ReportCampaignFacts;
   /** Follow-up trainings recorded in Humely for the report's campaigns (assigned after a click), within the report's people. */
   followUp?: ReportFollowUp[] | null;
+  // --- Method 2 (see report-analysis.ts). All optional: a report archived before them is rendered from what it carries. ---
+  /** Absent = the original method. The conclusions of a report are those it was BUILT with: archives never recompute them. */
+  methodVersion?: number;
+  /** Version of the score scale, and the score as it would be if a detected open counted like no measured interaction. */
+  scoreModel?: { version: string; ignoringOpens: number } | null;
+  /** The reports, split by timing (before / after a click or a submission): the exclusive reaction partition is built from it. */
+  reactionDetail?: ReactionDetail | null;
+  people?: PeopleStats | null;
+  timing?: TimingStats | null;
+  /** Interactions set aside from every figure (link scanners, after the observation window, reports after the reveal). */
+  excluded?: { automated: number; late: number; afterReveal: number } | null;
+  /** Sends in campaigns with a page to type on: the only ones where a submission can exist (the submission rate's honest base). */
+  submissionMeasurable?: number | null;
+  analysis?: ReportAnalysis | null;
 };
 
 export type ReportCounts = { targeted: number; sent: number; failed: number; openedDetected: number; openedInferred: number; clicked: number; visited: number; submitted: number; reported: number };
 export type ReportCampaignFacts = {
   id: string; status: string; objective: string | null; scheduledAt: string | null; startedAt: string | null; completedAt: string | null;
-  scenario: { name: string; category: string } | null; hasLandingPage: boolean;
+  scenario: ScenarioFacts | null; hasLandingPage: boolean;
+  /** The last campaign completed before this one (campaign report): the only point of comparison of a single campaign. */
+  previous?: { name: string; sent: number; score: number } | null;
   /** End of the observation window after the last sending (measurement.ts); null while the campaign is still sending. */
   measuredAt: string | null;
   /** This campaign's observation window, in days. */
@@ -190,57 +215,6 @@ export class ReportsService {
     return rows.map((r) => ({ title: r.title, assigned: Number(r.assigned), completed: Number(r.completed) }));
   }
 
-  /** `scope` says what the figures cover, so a sentence never calls a group's rate "global": "global", "du groupe « Finance »"
-   * or "des campagnes sélectionnées". */
-  private buildInsights(
-    kpis: Awaited<ReturnType<CampaignAnalyticsService['getAggregateFunnelAndKpis']>>['kpis'],
-    previousKpis: Awaited<ReturnType<CampaignAnalyticsService['getAggregateFunnelAndKpis']>>['kpis'] | null,
-    population: Awaited<ReturnType<CampaignAnalyticsService['getPopulationBreakdown']>>,
-    scope = 'global',
-  ): string[] {
-    const insights: string[] = [];
-    if (kpis.sent === 0) return insights;
-
-    if (kpis.clickRate > THRESHOLDS.HIGH_CLICK_RATE) {
-      insights.push(`Le taux de clic ${scope} (${Math.round(kpis.clickRate * 100)}%) dépasse le seuil de vigilance de ${Math.round(THRESHOLDS.HIGH_CLICK_RATE * 100)}%.`);
-    }
-    if (kpis.submissionRate > THRESHOLDS.HIGH_SUBMISSION_RATE) {
-      insights.push(`Le taux de saisie d’identifiants ${scope} (${Math.round(kpis.submissionRate * 100)}%) dépasse le seuil de vigilance de ${Math.round(THRESHOLDS.HIGH_SUBMISSION_RATE * 100)}%.`);
-    }
-    if (kpis.reportRate < THRESHOLDS.LOW_REPORT_RATE) {
-      insights.push(`Le taux de signalement ${scope} (${Math.round(kpis.reportRate * 100)}%) reste inférieur au seuil de ${Math.round(THRESHOLDS.LOW_REPORT_RATE * 100)}%.`);
-    }
-    if (previousKpis && previousKpis.sent > 0) {
-      const delta = kpis.awarenessScore - previousKpis.awarenessScore;
-      if (Math.abs(delta) >= THRESHOLDS.SCORE_CHANGE) {
-        insights.push(delta > 0
-          ? `Le score de sensibilisation progresse de ${delta} points par rapport à la période précédente.`
-          : `Le score de sensibilisation recule de ${Math.abs(delta)} points par rapport à la période précédente.`);
-      }
-    }
-    const worseGroups = population.filter((g) => g.clickRate - kpis.clickRate >= THRESHOLDS.GROUP_DEVIATION);
-    for (const g of worseGroups) {
-      insights.push(`Le groupe « ${g.name} » présente un taux de clic (${Math.round(g.clickRate * 100)}%) nettement supérieur à la moyenne ${scope} (${Math.round(kpis.clickRate * 100)}%).`);
-    }
-    return insights;
-  }
-
-  private buildRecommendations(insights: string[], kpis: { sent: number; clickRate: number; submissionRate: number; reportRate: number }): string[] {
-    if (kpis.sent === 0) return [];
-    const recommendations: string[] = [];
-    if (kpis.clickRate > THRESHOLDS.HIGH_CLICK_RATE || kpis.submissionRate > THRESHOLDS.HIGH_SUBMISSION_RATE) {
-      recommendations.push("Organiser une nouvelle simulation ciblée sur les scénarios ayant généré le plus de clics, avec un rappel des indices de phishing à surveiller.");
-    }
-    if (kpis.reportRate < THRESHOLDS.LOW_REPORT_RATE) {
-      recommendations.push("Rappeler à l'ensemble des collaborateurs la procédure de signalement d'un e-mail suspect et sa localisation dans l'outil de messagerie.");
-    }
-    if (insights.some((i) => i.includes('nettement supérieur'))) {
-      recommendations.push('Cibler en priorité les groupes identifiés ci-dessus pour la prochaine campagne de sensibilisation.');
-    }
-    recommendations.push('Suivre l’évolution du taux de clic, du taux de saisie d’identifiants et du taux de signalement lors de la prochaine campagne pour mesurer la progression.');
-    return recommendations;
-  }
-
   /** `canSeeIndividuals` (reports.individual.view): without it, a group filter covering fewer people than the organisation's
    * threshold yields no figures — a "group" of 2 would otherwise show those 2 people's own results. Off by default. */
   /** Without a campaign or status filter (the dashboard, the Reports page as it opens), figures cover the campaigns whose
@@ -260,6 +234,18 @@ export class ReportsService {
     const timeZone = safeTimeZone((await this.organizationsService.getCurrent(organizationId)).timezone);
     const { from: comparisonFrom, to: comparisonTo } = previousRange(periodType, from, timeZone);
     return this.buildOverview(organizationId, { from, to, comparisonFrom, comparisonTo, preset: periodType }, filters);
+  }
+
+  /** The legacy `insights` / `recommendations` lists (read by the web page and the public share) come from the SAME analysis as the
+   * PDF: only the points of attention, and the first sentence of each action — one set of rules, one set of conclusions. */
+  private withAnalysis(overview: ReportOverview): ReportOverview {
+    const analysis = analyseOverview(overview);
+    return {
+      ...overview,
+      analysis,
+      insights: analysis ? analysis.findings.filter((f) => f.tone === 'attention' || f.id === 'sample').map((f) => f.text) : [],
+      recommendations: analysis ? analysis.actions.map((a) => a.action) : [],
+    };
   }
 
   private async buildOverview(organizationId: string, range: { from: Date; to: Date; comparisonFrom: Date; comparisonTo: Date; preset: ReportPeriod | ReportPeriodType }, filters: Omit<ReportFilters, 'period'>, audience: ReportAudience = ORGANIZATION_AUDIENCE, measurement: 'final' | 'all' = 'all', now = new Date()): Promise<ReportOverview> {
@@ -313,15 +299,14 @@ export class ReportsService {
       this.analytics.overviewBlocks(organizationId, campaignIds, employeeIds, minGroupSize, timeZone),
       this.analytics.getAggregateFunnelAndKpis(organizationId, previousCampaignIds, employeeIds),
     ]);
-    const { aggregate: current, scoreTrend, behaviorBreakdown, population, campaigns: comparison, trend } = blocks;
+    const { aggregate: current, scoreTrend, behaviorBreakdown, population, campaigns: comparison, trend, reactionDetail, people, timing, excluded, submissionMeasurable } = blocks;
     // A group filter — or a membership limited to groups — on fewer people than the threshold shows their individual results
     // under a "group" label: blanked for anyone who may not see individual data. (Those who may, see the people anyway.)
-    const suppressedGroup = isBelowThreshold({ narrowed: Boolean(filters.groupId) || Boolean(audience.scope), canSeeIndividuals: audience.canSeeIndividuals, people: current.participantCount, minGroupSize });
+    const narrowed = Boolean(filters.groupId) || Boolean(audience.scope);
+    const suppressedGroup = isBelowThreshold({ narrowed, canSeeIndividuals: audience.canSeeIndividuals, people: current.participantCount, minGroupSize });
+    const belowThreshold = narrowed && !suppressedGroup && current.participantCount > 0 && current.participantCount < minGroupSize;
 
-    const scopeLabel = groupName ? `du groupe « ${groupName} »` : audience.scope ? 'de votre périmètre' : filters.campaignIds?.length ? 'des campagnes sélectionnées' : 'global';
     const periodComparison = decideComparison({ explicitCampaignSelection, previousSent: previous.kpis.sent });
-    const insights = this.buildInsights(current.kpis, periodComparison.available ? previous.kpis : null, population, scopeLabel);
-    const recommendations = this.buildRecommendations(insights, current.kpis);
 
     const overview: ReportOverview = {
       scope: 'organization' as const,
@@ -337,7 +322,7 @@ export class ReportsService {
       },
       filters: { campaignIds: filters.campaignIds ?? [], groupId: filters.groupId ?? null, status: filters.status ?? null },
       comparison: periodComparison,
-      privacy: { minGroupSize, suppressedGroup },
+      privacy: { minGroupSize, suppressedGroup, belowThreshold },
       restrictedToGroups: audience.scope?.groupNames ?? null,
       measurement: { mode: measurement, observationDays: (await this.privacy.get(organizationId)).observationDays, pending },
       hasData: current.kpis.sent > 0 && !suppressedGroup,
@@ -359,13 +344,21 @@ export class ReportsService {
       population,
       campaigns: comparison,
       narrative: [] as string[],
-      insights,
-      recommendations,
+      insights: [] as string[],
+      recommendations: [] as string[],
       groupName,
       counts: countsOf(current.kpis),
       followUp: suppressedGroup ? null : await this.followUpOf(organizationId, campaignIds, employeeIds),
+      methodVersion: REPORT_METHOD_VERSION,
+      scoreModel: { version: SCORE_MODEL_VERSION, ignoringOpens: current.kpis.awarenessScoreIgnoringOpens },
+      reactionDetail,
+      people,
+      timing,
+      excluded,
+      submissionMeasurable,
+      analysis: null,
     };
-    if (!suppressedGroup) return overview;
+    if (!suppressedGroup) return this.withAnalysis(overview);
     // Not a single figure leaves the server for a group under the threshold — not only hidden by the page.
     const none = { available: false, reason: null } as Comparison;
     const zero = kpi(0, 0, none);
@@ -374,6 +367,7 @@ export class ReportsService {
       comparison: none,
       kpis: { campaignCount: zero, participantCount: zero, sent: zero, openRate: zero, clickRate: zero, submissionRate: zero, reportRate: zero, awarenessScore: zero },
       funnel: [], trend: [], scoreTrend: [], behaviorBreakdown: {}, population: [], campaigns: [], insights: [], recommendations: [], counts: null,
+      scoreModel: null, reactionDetail: null, people: null, timing: null, excluded: null, submissionMeasurable: null, analysis: null,
     };
   }
 
@@ -410,7 +404,7 @@ export class ReportsService {
     const noDelta = (value: number) => kpi(value, value, single);
     const referenceDate = new Date(report.campaign.completedAt ?? report.campaign.startedAt ?? new Date()).toISOString();
 
-    return {
+    const overview: ReportOverview = {
       scope: 'campaign' as const,
       campaignName: report.campaign.name,
       organization: { name: organization.name },
@@ -418,7 +412,7 @@ export class ReportsService {
       period: { from: referenceDate, to: referenceDate, comparisonFrom: referenceDate, comparisonTo: referenceDate, preset: '30d' },
       filters: { campaignIds: [campaignId], groupId: null, status: report.campaign.status },
       comparison: single,
-      privacy: { minGroupSize, suppressedGroup: suppressed },
+      privacy: { minGroupSize, suppressedGroup: suppressed, belowThreshold: Boolean(audience.scope) && !suppressed && report.people !== null && report.people.distinct < minGroupSize },
       restrictedToGroups: report.restrictedToGroups,
       hasData: report.kpis.sent > 0 && !suppressed,
       kpis: {
@@ -439,14 +433,24 @@ export class ReportsService {
       population: suppressed ? [] : population,
       campaigns: [],
       narrative: report.narrative,
-      insights: report.insights,
-      recommendations: suppressed ? [] : this.buildRecommendations(report.insights, report.kpis),
+      insights: [] as string[],
+      recommendations: [] as string[],
       counts: suppressed ? null : countsOf(report.kpis),
       campaign: {
         id: row.id, status: row.status, objective: row.objective ?? null, scheduledAt: iso(row.scheduledAt), startedAt: iso(row.startedAt), completedAt: iso(row.completedAt),
         scenario: report.campaign.scenario, hasLandingPage: Boolean(row.landingPageTemplateId), measuredAt: iso(measuredAt(row)), observationDays: observationDaysOf(row),
+        previous: report.previousCampaign,
       },
       followUp: suppressed ? null : await this.followUpOf(organizationId, [campaignId], employeeIds),
+      methodVersion: REPORT_METHOD_VERSION,
+      scoreModel: suppressed ? null : { version: SCORE_MODEL_VERSION, ignoringOpens: report.kpis.awarenessScoreIgnoringOpens },
+      reactionDetail: suppressed ? null : report.reactionDetail,
+      people: suppressed ? null : report.people,
+      timing: suppressed ? null : report.timing,
+      excluded: suppressed ? null : report.excludedInteractions,
+      submissionMeasurable: suppressed ? null : report.submissionMeasurable,
+      analysis: null,
     };
+    return suppressed ? overview : this.withAnalysis(overview);
   }
 }

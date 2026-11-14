@@ -27,6 +27,7 @@ function buildNotificationTransporter(): Transporter | null {
 const TOPIC_LABELS: Record<ContactTopic, string> = {
   partenaire: 'Partenariat / cabinet de conseil',
   tarification: 'Tarification',
+  devis: 'Demande de devis',
   produit: 'Produit',
   autre: 'Autre',
   support: 'Support client (centre d’aide)',

@@ -34,6 +34,8 @@ import { PreviewController } from './common/preview.controller';
 
 import { PageTemplatesController, AdminPageTemplatesController } from './page-templates/page-templates.controller';
 import { PageTemplatesService } from './page-templates/page-templates.service';
+import { PublicStudioAssetsController, StudioController } from './studio/studio.controller';
+import { StudioService } from './studio/studio.service';
 
 import { EmailTemplatesController, AdminEmailTemplatesController } from './email-templates/email-templates.controller';
 import { EmailTemplatesService } from './email-templates/email-templates.service';
@@ -46,6 +48,7 @@ import { GroupsService } from './groups/groups.service';
 
 import { EmployeesController } from './employees/employees.controller';
 import { EmployeesService } from './employees/employees.service';
+import { EmployeeLearningService } from './employees/employee-learning.service';
 import { EmployeePortalService } from './employees/employee-portal.service';
 import { PublicPortalController } from './employees/public-portal.controller';
 
@@ -61,12 +64,24 @@ import { TrainingImpactService } from './training/training-impact.service';
 import { CertificatePdfService } from './training/certificate-pdf.service';
 import { ModulesService } from './modules/modules.service';
 import { ModuleGuard } from './modules/module.guard';
+import { EntitlementsService } from './commercial/entitlements.service';
+import { QuotaService } from './commercial/quota.service';
+import { SeatsService } from './commercial/seats.service';
+import { AdminCommerceService } from './commercial/admin-commerce.service';
+import { AdminCommerceController } from './commercial/admin-commerce.controller';
+import { CommercialMaintenanceService } from './commercial/commercial-maintenance.service';
+import { PartnerBillingService } from './portfolio/partner-billing.service';
+import { PartnerBillingController } from './portfolio/partner-billing.controller';
+import { FeatureGuard } from './commercial/feature.guard';
 import { SubscriptionGuard } from './modules/subscription.guard';
 import { AdminOrganizationModulesController, OrganizationModulesController } from './modules/modules.controller';
-import { PublicCourseController } from './training/public-course.controller';
+import { CourseFilesGrantController, PublicCourseController } from './training/public-course.controller';
 import { TrainingsController } from './training/trainings.controller';
 import { AdminTrainingsController } from './training/admin-trainings.controller';
+import { AdminActivityTemplatesController } from './training/admin-activity-templates.controller';
+import { CourseActivityService } from './training/course-activity.service';
 import { TrainingService } from './training/training.service';
+import { CourseFileService } from './training/course-file.service';
 import { TrainingSettingsController } from './training/training-settings.controller';
 import { TrainingSettingsService } from './training/training-settings.service';
 import { TrainingReminderSchedulerService } from './training/training-reminder-scheduler.service';
@@ -102,6 +117,8 @@ import { PublicContactController, AdminContactController } from './contact/conta
 import { ContactService } from './contact/contact.service';
 
 import { BillingController } from './billing/billing.controller';
+import { BillingMailService } from './billing/billing-mail.service';
+import { TrialSequenceService } from './billing/trial-sequence.service';
 import { StripeWebhookController } from './billing/stripe-webhook.controller';
 import { BillingService } from './billing/billing.service';
 import { StripeClientService } from './billing/stripe-client.service';
@@ -109,6 +126,8 @@ import { StripeClientService } from './billing/stripe-client.service';
 import { AiAssistantController } from './ai/ai-assistant.controller';
 import { AiAssistantEnabledGuard } from './ai/ai-assistant-enabled.guard';
 import { AiAssistantService } from './ai/ai-assistant.service';
+import { CourseGenerationController } from './ai/course-generation.controller';
+import { CourseGenerationService } from './ai/course-generation.service';
 import { TemplateGenerationController } from './ai/template-generation.controller';
 import { TemplateGenerationService } from './ai/template-generation.service';
 import { AiAssistantSettingsController } from './ai/ai-assistant-settings.controller';
@@ -271,8 +290,10 @@ import { TrainingSignalProvider } from './risk/providers/training-signal.provide
     TrainingController,
     TrainingsController,
     AdminTrainingsController,
+    AdminActivityTemplatesController,
     CourseLearningController,
     PublicCourseController,
+    CourseFilesGrantController,
     TrainingSettingsController,
     PublicMarketingEventsController,
     AdminMarketingEventsController,
@@ -284,8 +305,11 @@ import { TrainingSignalProvider } from './risk/providers/training-signal.provide
     AiAssistantController,
     AiAssistantSettingsController,
     TemplateGenerationController,
+    CourseGenerationController,
     PageTemplatesController,
     AdminPageTemplatesController,
+    StudioController,
+    PublicStudioAssetsController,
     EmailTemplatesController,
     AdminEmailTemplatesController,
     SmtpConfigController,
@@ -309,6 +333,8 @@ import { TrainingSignalProvider } from './risk/providers/training-signal.provide
     AwarenessProgramsController,
     OrganizationModulesController,
     AdminOrganizationModulesController,
+    AdminCommerceController,
+    PartnerBillingController,
     ReportButtonPublicController,
     ReportButtonTenantController,
     AddinAssetsController,
@@ -353,18 +379,29 @@ import { TrainingSignalProvider } from './risk/providers/training-signal.provide
     EmailDomainsService,
     GroupsService,
     EmployeesService,
+    EmployeeLearningService,
     EmployeePortalService,
     ScenariosService,
     TrainingService,
+    CourseFileService,
+    CourseActivityService,
     CourseLearningService,
     TrainingImpactService,
     CertificatePdfService,
     ModulesService,
     ModuleGuard,
+    EntitlementsService,
+    QuotaService,
+    SeatsService,
+    AdminCommerceService,
+    CommercialMaintenanceService,
+    PartnerBillingService,
+    FeatureGuard,
     SubscriptionGuard,
     CourseInviteService,
     TrainingRepository,
     PageTemplatesService,
+    StudioService,
     EmailTemplatesService,
     SmtpConfigService,
     CampaignsService,
@@ -411,11 +448,14 @@ import { TrainingSignalProvider } from './risk/providers/training-signal.provide
     ContactService,
     DatabaseBackupService,
     BillingService,
+    BillingMailService,
+    TrialSequenceService,
     StripeClientService,
     AiAssistantService,
     AiAssistantSettingsService,
     AiAssistantEnabledGuard,
     TemplateGenerationService,
+    CourseGenerationService,
     RiskSummaryTool,
     CampaignReportTool,
     CreateCourseDraftTool,

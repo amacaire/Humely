@@ -68,6 +68,8 @@ export const getExpectedTenant = () => expectedTenantId;
 export function setExpectedTenant(id: string | null) { expectedTenantId = id; }
 /** Fired when the API says this tab is on the wrong organisation (409 TENANT_MISMATCH). */
 export const TENANT_MISMATCH_EVENT = 'humely:tenant-mismatch';
+/** A request was refused (403): the member's rights may have changed since the session was read — the auth context re-reads them (lib/auth-context.tsx). */
+export const PERMISSIONS_STALE_EVENT = 'humely:permissions-stale';
 function noteTenantMismatch(status: number, code?: string) {
   if (status === 409 && code === 'TENANT_MISMATCH' && typeof window !== 'undefined') window.dispatchEvent(new Event(TENANT_MISMATCH_EVENT));
 }
@@ -80,7 +82,7 @@ export function bearerHeaders(token: string | null): Record<string, string> {
 /** An error from the API that keeps its HTTP status, so screens can show a friendly, status-based message (see lib/training.ts friendlyError). */
 export class HttpError extends Error {
   /** `fields`: the API's validation errors per field ({ property: message }), when the body was rejected. */
-  constructor(message: string, readonly status: number, readonly code?: string, readonly fields?: Record<string, string>) {
+  constructor(message: string, readonly status: number, readonly code?: string, readonly fields?: Record<string, string>, readonly details?: Record<string, unknown>) {
     super(message);
     this.name = 'HttpError';
   }
@@ -151,6 +153,7 @@ async function fetchWithBearer<T>(path: string, options: RequestInit, token: str
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     noteTenantMismatch(response.status, body?.code);
+    if (response.status === 403 && typeof window !== 'undefined') window.dispatchEvent(new Event(PERMISSIONS_STALE_EVENT));
     if (response.status === 401 && clearOn401 && typeof window !== 'undefined') {
       clearSession();
       // The organisation now requires MFA and this account has none: back to sign-in, where enrollment starts.
@@ -160,7 +163,7 @@ async function fetchWithBearer<T>(path: string, options: RequestInit, token: str
       // The admin console's session is short-lived (4 h by default): when it ends, back to the console's sign-in.
       else if (IS_ADMIN_SURFACE) sendToLogin('session-expired');
     }
-    throw new HttpError(body?.message ?? 'Une erreur est survenue', response.status, body?.code, body?.fields);
+    throw new HttpError(body?.message ?? 'Une erreur est survenue', response.status, body?.code, body?.fields, body?.details);
   }
 
   if (response.status === 204) {
@@ -194,7 +197,7 @@ export async function apiUpload<T>(path: string, file: File | null, field = 'fil
     if (response.status === 401 && typeof window !== 'undefined') clearSession();
     const errorBody = await response.json().catch(() => null);
     noteTenantMismatch(response.status, errorBody?.code);
-    throw new HttpError(errorBody?.message ?? 'Une erreur est survenue', response.status, errorBody?.code, errorBody?.fields);
+    throw new HttpError(errorBody?.message ?? 'Une erreur est survenue', response.status, errorBody?.code, errorBody?.fields, errorBody?.details);
   }
   return response.json() as Promise<T>;
 }
@@ -211,7 +214,8 @@ export async function* apiStream<T>(path: string, options: RequestInit = {}): As
   const response = await fetch(`${API_URL}${path}`, {
     ...options,
     headers: {
-      'Content-Type': 'application/json',
+      // A multipart body (a file next to text fields) carries its own boundary: the browser sets that header, never us.
+      ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
       ...bearerHeaders(token),
       ...options.headers,
     },
@@ -221,7 +225,7 @@ export async function* apiStream<T>(path: string, options: RequestInit = {}): As
     if (response.status === 401 && typeof window !== 'undefined') clearSession();
     const body = await response.json().catch(() => null);
     noteTenantMismatch(response.status, body?.code);
-    throw new HttpError(body?.message ?? 'Une erreur est survenue', response.status, body?.code, body?.fields);
+    throw new HttpError(body?.message ?? 'Une erreur est survenue', response.status, body?.code, body?.fields, body?.details);
   }
   if (!response.body) return;
 
@@ -294,6 +298,16 @@ export const isSmtpNotConfigured = (cause: unknown) => cause instanceof HttpErro
 
 /** True when the API refused a billing action only because Stripe has no secret key configured on the server yet. */
 export const isStripeNotConfigured = (cause: unknown) => cause instanceof HttpError && cause.code === 'STRIPE_NOT_CONFIGURED';
+
+// Commercial refusals (api/src/commercial): the server decides, the interface explains. These codes are stable and carry `details` the screen can act on.
+/** The offer does not include a feature or a module (403): `details` says which one and which plan has it. */
+export const isNotIncluded = (cause: unknown) => cause instanceof HttpError && (cause.code === 'FEATURE_NOT_INCLUDED' || cause.code === 'MODULE_NOT_INCLUDED_IN_PLAN');
+/** The organisation's collaborator cap would be exceeded (409): `details` = { limit, billable }. */
+export const isSeatLimit = (cause: unknown) => cause instanceof HttpError && cause.code === 'SEAT_LIMIT_EXCEEDED';
+/** A metered feature is used up for the window (429): `details` = { quota, period, limit, used, resetsAt }. */
+export const isQuotaExceeded = (cause: unknown) => cause instanceof HttpError && cause.code === 'QUOTA_EXCEEDED';
+/** The trial is over and nothing is paid (402). */
+export const isSubscriptionRequired = (cause: unknown) => cause instanceof HttpError && cause.code === 'SUBSCRIPTION_REQUIRED';
 
 /** True when the API refused a role/status change only because it would leave the organization with no active OWNER. */
 export const isLastOwnerProtected = (cause: unknown) => cause instanceof HttpError && cause.code === 'LAST_OWNER_PROTECTED';

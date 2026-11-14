@@ -52,16 +52,16 @@ describe('portal view', () => {
     expect(greetingLine({ total: 0, done: 0, overdue: 0 })).toContain('Aucune formation');
   });
 
-  it('lists skills in plain words, without the two habits of the model, and picks a real priority', () => {
+  it('lists the four behaviours in plain words, ignores unknown keys, and picks a real priority', () => {
     const view = skillsView([
-      { key: 'improvement', label: 'x', band: 'REINFORCE' },
-      { key: 'phishing', label: 'x', band: 'PRACTICE' },
-      { key: 'reporting', label: 'x', band: 'SOLID' },
-      { key: 'attachment', label: 'x', band: 'NOT_MEASURED' },
+      { key: 'obsolete', label: 'x', band: 'REINFORCE' },
+      { key: 'recognize', label: 'x', band: 'PRACTICE' },
+      { key: 'report', label: 'x', band: 'SOLID' },
+      { key: 'credentials', label: 'x', band: 'NOT_MEASURED' },
     ]);
-    expect(view.focus?.key).toBe('phishing');
-    expect(view.measured.map((s) => s.key)).toEqual(['phishing', 'reporting']);
-    expect(view.notMeasured.map((s) => s.key)).toEqual(['attachment']);
+    expect(view.focus?.key).toBe('recognize');
+    expect(view.measured.map((s) => s.key)).toEqual(['recognize', 'report']);
+    expect(view.notMeasured.map((s) => s.key)).toEqual(['credentials']);
     expect(skillsView(null).focus).toBeNull();
   });
 

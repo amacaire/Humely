@@ -3,6 +3,7 @@
 import { KeyRound } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../../lib/api';
+import { useEntitlements } from '../../lib/entitlements';
 import { PasswordStrengthBadge, STRENGTH_RANK } from './PasswordStrengthBadge';
 
 type Person = { recipientId: string; name: string; passwordStrength?: string | null };
@@ -19,7 +20,8 @@ const LEVEL_BAR: Record<string, string> = { VERY_WEAK: 'bg-rose-500', WEAK: 'bg-
  * Renders nothing when the organisation did not opt in.
  */
 export function CampaignPasswordStrengthCard({ campaignId }: { campaignId: string }) {
-  const { data } = useQuery<Result>({ queryKey: ['campaign-password-strength', campaignId], queryFn: () => apiFetch(`/campaigns/${campaignId}/report/password-strength`), retry: false });
+  const { hasFeature } = useEntitlements();
+  const { data } = useQuery<Result>({ queryKey: ['campaign-password-strength', campaignId], queryFn: () => apiFetch(`/campaigns/${campaignId}/report/password-strength`), retry: false, enabled: hasFeature('password.health') });
   // Identified mode: who typed what level. Needs the individual-data permission; without it the request is refused and the list stays hidden.
   const people = useQuery<{ items: Person[] }>({
     queryKey: ['campaign-password-strength-people', campaignId],

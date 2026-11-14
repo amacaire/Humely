@@ -35,14 +35,13 @@ export default function OrganizationHumanRiskSettingsPage() {
 
   const save = useMutation({
     mutationFn: (body: Partial<PrivacySettings>) => apiFetch<PrivacySettings>('/settings/privacy', { method: 'PUT', body: JSON.stringify(body) }),
-    onSuccess: (saved) => {
+    onSuccess: (saved, body) => {
       queryClient.setQueryData(['privacy-settings'], saved);
       void queryClient.invalidateQueries({ queryKey: ['reports'] });
       void queryClient.invalidateQueries({ queryKey: ['risk'] });
-      setDraft(null);
-      setRetentionDraft(undefined);
-      setObservationDraft(null);
-      toast.success('Réglages enregistrés. Les indicateurs de Risque humain sont recalculés en arrière-plan.');
+      if (body.observationDays !== undefined) setObservationDraft(null);
+      if (body.minGroupSize !== undefined) { setDraft(null); setRetentionDraft(undefined); }
+      toast.success(body.observationDays !== undefined ? 'Période d’observation enregistrée.' : 'Réglages enregistrés. Les indicateurs de Risque humain sont recalculés en arrière-plan.');
     },
     onError: (cause) => toast.error(cause instanceof Error ? cause.message : 'Enregistrement impossible'),
   });
@@ -57,34 +56,17 @@ export default function OrganizationHumanRiskSettingsPage() {
   const observation = observationDraft ?? String(data.observationDays);
   const observationParsed = Number(observation);
   const observationValid = Number.isInteger(observationParsed) && observationParsed >= OBSERVATION_MIN && observationParsed <= OBSERVATION_MAX;
-  const dirty = (draft !== null && parsed !== data.minGroupSize) || retention !== data.resultsRetentionMonths || (observationDraft !== null && observationParsed !== data.observationDays);
+  const privacyDirty = (draft !== null && parsed !== data.minGroupSize) || retention !== data.resultsRetentionMonths;
+  const observationDirty = observationDraft !== null && observationParsed !== data.observationDays;
 
   return (
     <div className="space-y-6">
       <div>
         <h2 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-slate-100">Human Risk</h2>
-        <p className="mt-2 text-sm leading-6 text-slate-500 dark:text-slate-400">Réglages de mesure et de confidentialité des résultats : seuil d’affichage des groupes (Rapports, Risque humain, Cyber League), période d’observation des campagnes et durée de conservation des résultats individuels.</p>
+        <p className="mt-2 text-sm leading-6 text-slate-500 dark:text-slate-400">Deux réglages distincts : la <strong>mesure</strong> (combien de temps une campagne observe les réactions) et la <strong>protection des résultats</strong> (seuil d’affichage des chiffres collectifs, durée de conservation des résultats individuels).</p>
       </div>
 
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
-        <label htmlFor="min-group-size" className="block text-sm font-semibold text-slate-900 dark:text-slate-100">Taille minimale d’un groupe affiché</label>
-        <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
-          En dessous de ce nombre de personnes, les chiffres d’un groupe (service, département, groupe manuel) ne sont pas affichés : un taux calculé sur 2 ou 3 personnes revient presque à montrer un résultat individuel. Recommandé : {RECOMMENDED}. Entre {FLOOR} et {CEILING}.
-        </p>
-        <div className="mt-4 flex items-center gap-3">
-          <input id="min-group-size" type="number" inputMode="numeric" min={FLOOR} max={CEILING} step={1} value={value} onChange={(e) => setDraft(e.target.value)} aria-invalid={!valid} aria-describedby="min-group-size-error" className="h-11 w-24 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
-          <span className="text-sm text-slate-600 dark:text-slate-400">personnes</span>
-        </div>
-        {!valid && <p id="min-group-size-error" className="mt-2 text-xs text-rose-600">Saisissez un nombre entier entre {FLOOR} et {CEILING}.</p>}
-      </section>
-
-      <ul className="space-y-2 rounded-2xl bg-slate-50 dark:bg-slate-800 p-4 text-xs leading-5 text-slate-600 dark:text-slate-400">
-        <li className="flex items-start gap-2"><ShieldCheck size={14} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden /><span><strong>Rapports</strong> : l’analyse par population masque les groupes plus petits, et un filtre sur un tel groupe n’affiche aucun chiffre, sauf pour les rôles autorisés à voir les résultats individuels.</span></li>
-        <li className="flex items-start gap-2"><ShieldCheck size={14} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden /><span><strong>Risque humain</strong> : le score d’un groupe n’est calculé et affiché qu’à partir de ce nombre de personnes mesurées ; un changement relance le calcul en arrière-plan.</span></li>
-        <li className="flex items-start gap-2"><ShieldCheck size={14} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden /><span><strong>Cyber League</strong> : le classement par équipes, l’objectif collectif et les indicateurs de pilotage masquent les groupes plus petits.</span></li>
-        <li className="flex items-start gap-2"><ShieldCheck size={14} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden /><span>Le masquage est appliqué côté serveur, y compris dans les exports PDF. Chaque modification est inscrite au journal d’audit.</span></li>
-      </ul>
-
+      <h3 className="pt-2 text-xs font-bold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">Mesure</h3>
       <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
         <label htmlFor="observation-days" className="block text-sm font-semibold text-slate-900 dark:text-slate-100">Période d’observation d’une campagne</label>
         <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
@@ -97,7 +79,32 @@ export default function OrganizationHumanRiskSettingsPage() {
         {observationValid
           ? <p id="observation-days-note" className="mt-2 text-xs leading-5 text-slate-500 dark:text-slate-400">S’applique aux campagnes dont l’envoi se termine après l’enregistrement : une campagne déjà terminée garde sa durée.</p>
           : <p id="observation-days-error" className="mt-2 text-xs text-rose-600">Saisissez un nombre entier entre {OBSERVATION_MIN} et {OBSERVATION_MAX}.</p>}
+        <div className="mt-4 flex items-center gap-3">
+          <button type="button" disabled={!observationDirty || !observationValid || save.isPending} onClick={() => save.mutate({ observationDays: observationParsed })} className="min-h-11 rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white outline-offset-2 hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-violet-500 disabled:opacity-40">{save.isPending ? 'Enregistrement…' : 'Enregistrer la période'}</button>
+          {observationDirty && <button type="button" onClick={() => setObservationDraft(null)} className="min-h-11 rounded-xl px-4 text-sm font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800">Annuler</button>}
+        </div>
       </section>
+
+      <h3 className="pt-4 text-xs font-bold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">Protection des résultats</h3>
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+        <label htmlFor="min-group-size" className="block text-sm font-semibold text-slate-900 dark:text-slate-100">Taille minimale d’un groupe affiché</label>
+        <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
+          En dessous de ce nombre de personnes mesurées, les chiffres collectifs ne sont pas affichés — ceux d’un groupe (service, département, groupe manuel) comme ceux de l’organisation entière : un taux calculé sur 2 ou 3 personnes revient presque à montrer un résultat individuel. Recommandé : {RECOMMENDED}. Entre {FLOOR} et {CEILING}.
+        </p>
+        <div className="mt-4 flex items-center gap-3">
+          <input id="min-group-size" type="number" inputMode="numeric" min={FLOOR} max={CEILING} step={1} value={value} onChange={(e) => setDraft(e.target.value)} aria-invalid={!valid} aria-describedby="min-group-size-error" className="h-11 w-24 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
+          <span className="text-sm text-slate-600 dark:text-slate-400">personnes</span>
+        </div>
+        {!valid && <p id="min-group-size-error" className="mt-2 text-xs text-rose-600">Saisissez un nombre entier entre {FLOOR} et {CEILING}.</p>}
+      </section>
+
+      <ul className="space-y-2 rounded-2xl bg-slate-50 dark:bg-slate-800 p-4 text-xs leading-5 text-slate-600 dark:text-slate-400">
+        <li className="flex items-start gap-2"><ShieldCheck size={14} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden /><span><strong>Rapports</strong> : l’analyse par population masque les groupes plus petits, et un filtre sur un tel groupe n’affiche aucun chiffre, sauf pour les rôles autorisés à voir les résultats individuels.</span></li>
+        <li className="flex items-start gap-2"><ShieldCheck size={14} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden /><span><strong>Risque humain</strong> : la maturité de l’organisation, celle d’un groupe, les comportements, les courbes et les exports n’apparaissent qu’à partir de ce nombre de personnes mesurées (« Données insuffisantes pour établir une mesure fiable » sinon). Un groupe qu’on pourrait reconstituer par différence avec d’autres chiffres est aussi masqué.</span></li>
+        <li className="flex items-start gap-2"><ShieldCheck size={14} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden /><span><strong>Cyber League</strong> : le classement par équipes, l’objectif collectif et les indicateurs de pilotage masquent les groupes plus petits.</span></li>
+        <li className="flex items-start gap-2"><ShieldCheck size={14} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden /><span>Le masquage est appliqué côté serveur, y compris dans les exports PDF. Chaque modification est inscrite au journal d’audit.</span></li>
+      </ul>
+
 
       <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
         <label htmlFor="results-retention" className="block text-sm font-semibold text-slate-900 dark:text-slate-100">Durée de conservation des résultats individuels</label>
@@ -111,8 +118,8 @@ export default function OrganizationHumanRiskSettingsPage() {
       </section>
 
       <div className="flex items-center gap-3">
-        <button type="button" disabled={!dirty || !valid || !observationValid || save.isPending} onClick={() => save.mutate({ minGroupSize: parsed, resultsRetentionMonths: retention, observationDays: observationParsed })} className="min-h-11 rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white outline-offset-2 hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-violet-500 disabled:opacity-40">{save.isPending ? 'Enregistrement…' : 'Enregistrer'}</button>
-        {(draft !== null || retentionDraft !== undefined || observationDraft !== null) && <button type="button" onClick={() => { setDraft(null); setRetentionDraft(undefined); setObservationDraft(null); }} className="min-h-11 rounded-xl px-4 text-sm font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800">Annuler</button>}
+        <button type="button" disabled={!privacyDirty || !valid || save.isPending} onClick={() => save.mutate({ minGroupSize: parsed, resultsRetentionMonths: retention })} className="min-h-11 rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white outline-offset-2 hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-violet-500 disabled:opacity-40">{save.isPending ? 'Enregistrement…' : 'Enregistrer'}</button>
+        {(draft !== null || retentionDraft !== undefined) && <button type="button" onClick={() => { setDraft(null); setRetentionDraft(undefined); }} className="min-h-11 rounded-xl px-4 text-sm font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800">Annuler</button>}
       </div>
     </div>
   );

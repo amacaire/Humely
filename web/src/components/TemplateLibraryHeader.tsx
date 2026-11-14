@@ -1,12 +1,13 @@
 "use client";
 
 import Link from 'next/link';
-import { Plus, Search } from 'lucide-react';
+import { Plus, Search, Star } from 'lucide-react';
 import type { SortKey } from './TemplateGalleryFilters';
 import { languageFlag, languageLabel } from '../lib/template-languages';
 
 const SORT_OPTIONS: { key: SortKey; label: string }[] = [
   { key: 'newest', label: 'Plus récent' },
+  { key: 'modified', label: 'Modifié récemment' },
   { key: 'oldest', label: 'Plus ancien' },
   { key: 'name', label: 'Nom (A→Z)' },
   { key: 'popular', label: 'Plus utilisé' },
@@ -43,6 +44,8 @@ export function TemplateLibraryHeader({
   onLanguageChange,
   sort,
   onSortChange,
+  favoritesOnly,
+  onFavoritesOnlyChange,
 }: {
   title: string;
   description: string;
@@ -65,6 +68,9 @@ export function TemplateLibraryHeader({
   onLanguageChange: (v: string) => void;
   sort: SortKey;
   onSortChange: (v: SortKey) => void;
+  /** The person's bookmarks only (omit both to hide the filter). */
+  favoritesOnly?: boolean;
+  onFavoritesOnlyChange?: (v: boolean) => void;
 }) {
   return (
     <div className="space-y-5">
@@ -86,6 +92,9 @@ export function TemplateLibraryHeader({
             <button type="button" role="tab" aria-selected={tab === 'mine'} onClick={() => onTabChange('mine')} className={segment(tab === 'mine')}>{mineLabel}</button>
             <button type="button" role="tab" aria-selected={tab === 'library'} onClick={() => onTabChange('library')} className={segment(tab === 'library')}>Bibliothèque Humely</button>
           </div>
+          {onFavoritesOnlyChange && (
+            <button type="button" aria-pressed={favoritesOnly} onClick={() => onFavoritesOnlyChange(!favoritesOnly)} className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${favoritesOnly ? 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-300' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'}`}><Star size={13} aria-hidden fill={favoritesOnly ? 'currentColor' : 'none'} />Favoris</button>
+          )}
           {tab === 'mine' && (
             <div className={segmented} role="group" aria-label="Statut">
               {(['Tous', 'Actifs', 'Brouillons'] as const).map((s) => (

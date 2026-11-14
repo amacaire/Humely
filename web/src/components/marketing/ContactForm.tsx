@@ -1,25 +1,29 @@
 'use client';
 
 import { FormEvent, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { ArrowRight, CheckCircle2 } from 'lucide-react';
 import { publicApiFetch, PublicApiError } from '../../lib/api';
 import { trackMarketingEvent } from '../../lib/marketing-analytics';
 
-const TOPICS: { value: string; label: string }[] = [
-  { value: 'produit', label: 'Question sur le produit' },
-  { value: 'tarification', label: 'Tarification' },
-  { value: 'partenaire', label: 'Je suis un cabinet ou un consultant' },
-  { value: 'autre', label: 'Autre' },
+const TOPICS: { value: string; label: string; placeholder: string }[] = [
+  { value: 'devis', label: 'Demande de devis', placeholder: 'Indiquez votre effectif, le nombre d’organisations à gérer et vos besoins particuliers.' },
+  { value: 'produit', label: 'Question sur le produit', placeholder: 'Comment pouvons-nous vous aider ?' },
+  { value: 'tarification', label: 'Tarification', placeholder: 'Quelle est votre question sur les offres ou la facturation ?' },
+  { value: 'partenaire', label: 'Je suis un cabinet, un revendeur ou un prestataire', placeholder: 'Décrivez votre activité et le nombre de clients à accompagner.' },
+  { value: 'autre', label: 'Autre', placeholder: 'Comment pouvons-nous vous aider ?' },
 ];
 
 const inputClass =
-  'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100';
+  'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none placeholder:text-slate-500 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100';
 
 export function ContactForm() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [organizationName, setOrganizationName] = useState('');
-  const [topic, setTopic] = useState(TOPICS[0].value);
+  // `?sujet=devis` (links of the site) preselects the topic; anything unknown falls back to the product question.
+  const requested = useSearchParams().get('sujet');
+  const [topic, setTopic] = useState(TOPICS.some((t) => t.value === requested) ? (requested as string) : 'produit');
   const [message, setMessage] = useState('');
   const [website, setWebsite] = useState(''); // honeypot — kept empty by real visitors, hidden via CSS below
   const [error, setError] = useState('');
@@ -75,7 +79,7 @@ export function ContactForm() {
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <label htmlFor="contact-org" className="mb-1.5 block text-xs font-semibold text-slate-600">Entreprise <span className="font-normal text-slate-400">(optionnel)</span></label>
+          <label htmlFor="contact-org" className="mb-1.5 block text-xs font-semibold text-slate-600">Entreprise <span className="font-normal text-slate-600">(optionnel)</span></label>
           <input id="contact-org" value={organizationName} onChange={(e) => setOrganizationName(e.target.value)} placeholder="Acme SAS" className={inputClass} />
         </div>
         <div>
@@ -90,7 +94,7 @@ export function ContactForm() {
 
       <div>
         <label htmlFor="contact-message" className="mb-1.5 block text-xs font-semibold text-slate-600">Message</label>
-        <textarea id="contact-message" value={message} onChange={(e) => setMessage(e.target.value)} required minLength={10} rows={5} placeholder="Comment pouvons-nous vous aider ?" className={inputClass} />
+        <textarea id="contact-message" value={message} onChange={(e) => setMessage(e.target.value)} required minLength={10} rows={5} placeholder={TOPICS.find((t) => t.value === topic)?.placeholder} className={inputClass} />
       </div>
 
       {error && <p className="text-sm text-rose-600">{error}</p>}

@@ -1,4 +1,4 @@
-import { CourseContentError, emptyCourseDocument, validateCourseDocument, validateForPublish, type CourseDocument } from './course-content';
+import { CourseContentError, effectiveSettings, emptyCourseDocument, validateCourseDocument, validateForPublish, type CourseDocument } from './course-content';
 
 const slide = (over: Partial<{ id: string; title: string; content: string }> = {}) => ({ id: 's1', type: 'SLIDE', title: 'Titre', content: '<p>Corps</p>', ...over });
 const question = (over: Record<string, unknown> = {}) => ({
@@ -22,9 +22,16 @@ describe('validateCourseDocument — structure', () => {
       expect(() => validateCourseDocument(bad)).toThrow(CourseContentError);
     }
   });
-  it('rejects too many sections, and a section with too many items', () => {
+  it('rejects too many sections', () => {
     expect(() => validateCourseDocument(doc(Array.from({ length: 21 }, () => section([]))))).toThrow(CourseContentError);
-    expect(() => validateCourseDocument(doc([section(Array.from({ length: 16 }, (_, i) => slide({ id: `s${i}` })))]))).toThrow(CourseContentError);
+  });
+  it('caps a course as a WHOLE (100 contents), not per section: the studio keeps everything in one section, so the 16th content must be accepted', () => {
+    const items = (n: number, prefix = 's') => Array.from({ length: n }, (_, i) => slide({ id: `${prefix}${i}` }));
+    expect(validateCourseDocument(doc([section(items(16))])).sections[0].items).toHaveLength(16);
+    expect(validateCourseDocument(doc([section(items(100))])).sections[0].items).toHaveLength(100);
+    expect(() => validateCourseDocument(doc([section(items(101))]))).toThrow(/100 au plus/);
+    // The cap counts every section together.
+    expect(() => validateCourseDocument(doc([section(items(60, 'a')), { id: 'sec2', title: 'Suite', items: items(41, 'b') }]))).toThrow(/Trop de contenus/);
   });
   it('caps the objectives list and each objective’s length', () => {
     expect(() => validateCourseDocument(doc([], Array.from({ length: 13 }, () => 'x')))).toThrow(CourseContentError);
@@ -58,6 +65,16 @@ describe('validateCourseDocument — pedagogical blocks', () => {
       { id: 'r', type: 'SUMMARY', title: 'Résumé', points: ['Point 1'] },
     ];
     expect(validateCourseDocument(doc([section(items)])).sections[0].items).toHaveLength(4);
+  });
+  it('keeps the warning tone of a key point, and writes nothing for a plain one (courses saved before it existed are unchanged)', () => {
+    const [warning, plain] = validateCourseDocument(doc([section([{ id: 'w', type: 'KEY_POINT', title: 'Attention', body: 'B', tone: 'warning' }, { id: 'p', type: 'KEY_POINT', title: 'À retenir', body: 'B' }])])).sections[0].items;
+    expect(warning).toEqual({ id: 'w', type: 'KEY_POINT', title: 'Attention', body: 'B', tone: 'warning' });
+    expect(plain).toEqual({ id: 'p', type: 'KEY_POINT', title: 'À retenir', body: 'B' });
+    expect('tone' in plain).toBe(false);
+  });
+  it('ignores any other tone instead of storing it', () => {
+    const [item] = validateCourseDocument(doc([section([{ id: 'k', type: 'KEY_POINT', title: 'T', body: 'B', tone: 'danger' }])])).sections[0].items;
+    expect('tone' in item).toBe(false);
   });
   it('rejects a checklist/summary with too many lines', () => {
     expect(() => validateCourseDocument(doc([section([{ id: 'c', type: 'CHECKLIST', title: 'x', items: Array.from({ length: 13 }, () => 'x') }])]))).toThrow(CourseContentError);
@@ -204,7 +221,7 @@ describe('validateForPublish — a checklist, never a score', () => {
     expect(result.warnings).toContain('Une question n’a pas d’explication de feedback complète.');
   });
   it('has zero warnings for a genuinely complete course', () => {
-    expect(validateForPublish(baseline)).toEqual({ blocking: [], warnings: [] });
+    expect(validateForPublish(baseline)).toEqual({ blocking: [], warnings: [], suggestions: [] });
   });
 });
 
@@ -344,5 +361,180 @@ describe('PASSWORD_SIMULATOR — password strength simulator', () => {
   it('keeps XSS-shaped text inert as plain text', () => {
     const item = simDoc({ intro: '<img src=x onerror=alert(1)>' }).sections[0].items[1] as { intro: string };
     expect(item.intro).toBe('<img src=x onerror=alert(1)>');
+  });
+});
+
+describe('quiz settings (hint, points, difficulty, tries, shuffle, required, per-option feedback)', () => {
+  const one = (over: Record<string, unknown>) => validateCourseDocument(doc([section([question(over)])])).sections[0].items[0] as Record<string, unknown>;
+
+  it('keeps nothing for a question that never used them: it serialises exactly as before', () => {
+    const plain = one({});
+    for (const key of ['hint', 'points', 'difficulty', 'maxAttempts', 'shuffle', 'required', 'optionFeedback']) expect(plain).not.toHaveProperty(key);
+    expect(one({ points: 1, maxAttempts: 1, shuffle: false, required: true, hint: '', optionFeedback: {} })).toEqual(plain);
+  });
+  it('keeps what differs from the default', () => {
+    expect(one({ hint: 'Indice', points: 5, difficulty: 'HARD', maxAttempts: 3, shuffle: true, required: false, optionFeedback: { a: 'Oui', b: '  ' } })).toMatchObject({
+      hint: 'Indice', points: 5, difficulty: 'HARD', maxAttempts: 3, shuffle: true, required: false, optionFeedback: { a: 'Oui' },
+    });
+  });
+  it('refuses a value out of range or of the wrong kind', () => {
+    for (const bad of [{ points: 0 }, { points: 11 }, { points: 1.5 }, { points: '3' }, { maxAttempts: 0 }, { maxAttempts: 4 }, { difficulty: 'IMPOSSIBLE' }, { hint: 'x'.repeat(501) }]) {
+      expect(() => one(bad)).toThrow(CourseContentError);
+    }
+  });
+  it('refuses a comment on an option the question does not have, and an over-long comment', () => {
+    expect(() => one({ optionFeedback: { zzz: 'x' } })).toThrow(/réponse inconnue/);
+    expect(() => one({ optionFeedback: { a: 'x'.repeat(501) } })).toThrow(CourseContentError);
+    expect(() => one({ optionFeedback: 'x' })).toThrow(CourseContentError);
+  });
+  it('never shuffles a true/false question', () => {
+    expect(one({ kind: 'TRUE_FALSE', options: [], correctOptionIds: ['true'], shuffle: true })).not.toHaveProperty('shuffle');
+  });
+});
+
+describe('course settings', () => {
+  const withSettings = (settings: unknown) => validateCourseDocument({ ...(doc([section([slide()])]) as object), settings });
+
+  it('has none, and reads as the defaults, for a course written before they existed', () => {
+    expect(validateCourseDocument(doc([section([slide()])]))).not.toHaveProperty('settings');
+    expect(effectiveSettings(validateCourseDocument(doc([])))).toEqual({ navigation: 'linear', allowBack: true, passingScore: null, requireFinalAssessment: false, certificate: true });
+  });
+  it('stores only what differs from the default', () => {
+    expect(withSettings({ navigation: 'linear', allowBack: true, requireFinalAssessment: false, certificate: true })).not.toHaveProperty('settings');
+    expect(withSettings({ navigation: 'free', allowBack: false, passingScore: 70, requireFinalAssessment: true, certificate: false }).settings).toEqual({ navigation: 'free', allowBack: false, passingScore: 70, requireFinalAssessment: true, certificate: false });
+    expect(effectiveSettings(withSettings({ passingScore: 80 }))).toMatchObject({ passingScore: 80, navigation: 'linear' });
+  });
+  it('refuses invalid values', () => {
+    for (const bad of [{ navigation: 'chaos' }, { allowBack: 'no' }, { passingScore: 0 }, { passingScore: 101 }, { passingScore: 70.5 }, { certificate: 1 }, 'x', []]) {
+      expect(() => withSettings(bad)).toThrow(CourseContentError);
+    }
+  });
+  it('makes the final assessment a publish condition: a scored question must exist, and not every question may be optional', () => {
+    const required = (items: unknown[]) => validateCourseDocument({ ...(doc([section(items)]) as object), settings: { requireFinalAssessment: true } });
+    expect(validateForPublish(required([slide()])).blocking.join(' ')).toMatch(/évaluation finale est obligatoire.*aucune question/);
+    expect(validateForPublish(required([slide(), question({ required: false })])).blocking.join(' ')).toMatch(/au moins une question doit être obligatoire/);
+    expect(validateForPublish(required([slide(), question()])).blocking).toEqual([]);
+    // Off by default: a course with no question is still publishable (a warning only), as before.
+    expect(validateForPublish(validateCourseDocument(doc([section([slide()])]))).blocking).toEqual([]);
+  });
+});
+
+describe('ENGAGEMENT item', () => {
+  const doc = (items: unknown[]) => ({ version: 1, objectives: [], sections: [{ id: 's', title: '', items }] });
+  const engagement = { id: 'e1', type: 'ENGAGEMENT', title: 'Charte', statement: 'Je m’engage à signaler.', checkboxLabel: 'Je m’engage.' };
+
+  it('is accepted and kept as is', () => {
+    expect(validateCourseDocument(doc([engagement])).sections[0].items[0]).toEqual(engagement);
+  });
+  it('tolerates missing optional texts (defaults to empty strings)', () => {
+    expect(validateCourseDocument(doc([{ id: 'e1', type: 'ENGAGEMENT', statement: 'x' }])).sections[0].items[0]).toEqual({ id: 'e1', type: 'ENGAGEMENT', title: '', statement: 'x', checkboxLabel: '' });
+  });
+  it('rejects a text that is not a string or is too long', () => {
+    expect(() => validateCourseDocument(doc([{ ...engagement, statement: 5 }]))).toThrow();
+    expect(() => validateCourseDocument(doc([{ ...engagement, checkboxLabel: 'x'.repeat(201) }]))).toThrow();
+  });
+  it('blocks publication without a statement, only warns without a title', () => {
+    const noText = validateForPublish(validateCourseDocument(doc([{ ...engagement, statement: ' ' }])));
+    expect(noText.blocking.join(' ')).toMatch(/Un engagement n’a pas de texte/);
+    const noTitle = validateForPublish(validateCourseDocument(doc([{ ...engagement, title: '' }])));
+    expect(noTitle.blocking).toEqual([]);
+    expect(noTitle.warnings.join(' ')).toMatch(/pas de titre/);
+  });
+});
+
+describe('DOCUMENT and VIDEO items', () => {
+  const doc = (items: unknown[]) => ({ version: 1, objectives: [], sections: [{ id: 's', title: '', items }] });
+  const A = '11111111-1111-4111-8111-111111111111';
+  const document = { id: 'd1', type: 'DOCUMENT', title: 'Charte', description: 'À lire', assetId: A, fileName: 'charte.pdf', fileSize: 1234 };
+  const video = { id: 'v1', type: 'VIDEO', title: 'Intro', description: '', source: 'upload', assetId: A, embedUrl: '', posterUrl: '', captionsAssetId: '', transcript: '', mustWatch: true };
+  const first = (items: unknown[]) => validateCourseDocument(doc(items)).sections[0].items[0];
+
+  it('keeps a document as is, and defaults what is missing (a draft with no file yet)', () => {
+    expect(first([document])).toEqual(document);
+    expect(first([{ id: 'd1', type: 'DOCUMENT' }])).toEqual({ id: 'd1', type: 'DOCUMENT', title: '', description: '', assetId: '', fileName: '', fileSize: 0 });
+  });
+  it('refuses a file id that is not a UUID (never a path or a URL) and an absurd size', () => {
+    expect(() => first([{ ...document, assetId: '../../etc/passwd' }])).toThrow(/identifiant de fichier/);
+    expect(() => first([{ ...document, assetId: 'https://evil.example/a.pdf' }])).toThrow();
+    expect(() => first([{ ...document, fileSize: -1 }])).toThrow(/taille/);
+    expect(() => first([{ ...document, fileSize: 1e12 }])).toThrow(/taille/);
+  });
+  it('keeps an uploaded video', () => {
+    expect(first([video])).toEqual(video);
+  });
+  it('rebuilds an embedded video\'s player address from its id, and refuses any other host', () => {
+    const embedded = first([{ ...video, source: 'embed', assetId: '', embedUrl: 'https://youtu.be/dQw4w9WgXcQ?t=5' }]);
+    expect(embedded).toMatchObject({ source: 'embed', embedUrl: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ' });
+    expect(() => first([{ ...video, source: 'embed', embedUrl: 'https://evil.example/embed/x' }])).toThrow(/YouTube et Vimeo/);
+    expect(() => first([{ ...video, source: 'embed', embedUrl: 'javascript:alert(1)' }])).toThrow(/YouTube et Vimeo/);
+  });
+  it('requires an http(s) cover image', () => {
+    expect(first([{ ...video, posterUrl: 'https://example.com/a.png' }])).toMatchObject({ posterUrl: 'https://example.com/a.png' });
+    expect(() => first([{ ...video, posterUrl: 'javascript:alert(1)' }])).toThrow(/couverture/);
+  });
+  it('treats anything but `true` as "may skip" and anything but "embed" as an upload', () => {
+    expect(first([{ ...video, mustWatch: 'yes', source: 'weird' }])).toMatchObject({ mustWatch: false, source: 'upload' });
+  });
+  it('blocks publication of a document without file, a video without source; only warns about accessibility', () => {
+    expect(validateForPublish(validateCourseDocument(doc([{ ...document, assetId: '' }]))).blocking.join(' ')).toMatch(/document n’a pas de fichier/);
+    expect(validateForPublish(validateCourseDocument(doc([{ ...video, assetId: '' }]))).blocking.join(' ')).toMatch(/vidéo n’a pas de source/);
+    expect(validateForPublish(validateCourseDocument(doc([{ ...video, source: 'embed', assetId: '', embedUrl: '' }]))).blocking.join(' ')).toMatch(/vidéo n’a pas de source/);
+    const withFile = validateForPublish(validateCourseDocument(doc([document, video])));
+    expect(withFile.blocking).toEqual([]);
+    expect(withFile.warnings.join(' ')).toMatch(/ni sous-titres ni transcription/);
+    const accessible = validateForPublish(validateCourseDocument(doc([document, { ...video, transcript: 'Bonjour.' }])));
+    expect(accessible.warnings.join(' ')).not.toMatch(/sous-titres/);
+  });
+});
+
+describe('ORDERING question', () => {
+  const doc = (items: unknown[]) => ({ version: 1, objectives: [], sections: [{ id: 's', title: '', items }] });
+  const q = { id: 'q', type: 'QUESTION', kind: 'ORDERING', prompt: 'Ordre ?', description: '', options: [{ id: 'a', text: '1' }, { id: 'b', text: '2' }, { id: 'c', text: '3' }], explanationCorrect: '', explanationIncorrect: '' };
+
+  it('derives the right answer from the order of the options, whatever the client sent', () => {
+    const kept = validateCourseDocument(doc([{ ...q, correctOptionIds: ['c'] }])).sections[0].items[0] as { correctOptionIds: string[] };
+    expect(kept.correctOptionIds).toEqual(['a', 'b', 'c']);
+    expect((validateCourseDocument(doc([q])).sections[0].items[0] as { correctOptionIds: string[] }).correctOptionIds).toEqual(['a', 'b', 'c']);
+  });
+  it('needs 2 to 6 options and never keeps a shuffle flag (it is always shuffled)', () => {
+    expect(() => validateCourseDocument(doc([{ ...q, options: [{ id: 'a', text: '1' }] }]))).toThrow(/entre 2 et 6/);
+    expect(validateCourseDocument(doc([{ ...q, shuffle: true }])).sections[0].items[0]).not.toHaveProperty('shuffle');
+  });
+  it('is publishable as soon as every step has a text', () => {
+    expect(validateForPublish(validateCourseDocument(doc([q]))).blocking).toEqual([]);
+    expect(validateForPublish(validateCourseDocument(doc([{ ...q, options: [{ id: 'a', text: '1' }, { id: 'b', text: '' }] }]))).blocking.join(' ')).toMatch(/réponse sans texte/);
+  });
+});
+
+describe('quality control: warnings and suggestions', () => {
+  const slide = (over: object) => ({ id: 's', type: 'SLIDE', title: 'T', content: '<p>Texte</p>', ...over });
+  const q = { id: 'q', type: 'QUESTION', kind: 'SINGLE', prompt: 'Q ?', description: '', options: [{ id: 'a', text: 'A' }, { id: 'b', text: 'B' }], correctOptionIds: ['a'], explanationCorrect: 'x', explanationIncorrect: 'y' };
+  const docOf = (items: unknown[], extra: object = {}) => ({ version: 1, objectives: ['Savoir'], sections: [{ id: 'sec', title: '', items }], ...extra });
+  const check = (d: unknown) => validateForPublish(validateCourseDocument(d));
+
+  it('warns about an empty slide, but a slide with only a title or only an image is fine', () => {
+    expect(check(docOf([slide({ title: '', content: '' }), q])).warnings.join(' ')).toMatch(/diapositive est vide/);
+    expect(check(docOf([slide({ title: 'Titre', content: '' }), q])).warnings.join(' ')).not.toMatch(/vide/);
+    expect(check(docOf([slide({ title: '', content: '<p><img src="https://example.com/a.png"></p>' }), q])).warnings.join(' ')).not.toMatch(/vide/);
+  });
+  it('warns about a link without an address, not about a normal one', () => {
+    expect(check(docOf([slide({ content: '<p><a>ici</a></p>' }), q])).warnings.join(' ')).toMatch(/lien/);
+    expect(check(docOf([slide({ content: '<p><a href="">ici</a></p>' }), q])).warnings.join(' ')).toMatch(/lien/);
+    expect(check(docOf([slide({ content: '<p><a href="https://example.com">ici</a></p>' }), q])).warnings.join(' ')).not.toMatch(/lien/);
+  });
+  it('warns about a passing score with nothing to score', () => {
+    expect(check(docOf([slide({})], { settings: { passingScore: 80 } })).warnings.join(' ')).toMatch(/score minimum/);
+    expect(check(docOf([slide({}), q], { settings: { passingScore: 80 } })).warnings.join(' ')).not.toMatch(/score minimum/);
+  });
+  it('only suggests (never blocks) for a very long slide, a long run of reading and an unquestioned video', () => {
+    const long = check(docOf([slide({ content: `<p>${'mot '.repeat(600)}</p>` }), q]));
+    expect(long.suggestions.join(' ')).toMatch(/très longue/);
+    expect(long.blocking).toEqual([]);
+    const run = check(docOf([...Array.from({ length: 9 }, (_, i) => slide({ id: `r${i}` })), q]));
+    expect(run.suggestions.join(' ')).toMatch(/huit contenus de lecture/);
+    expect(check(docOf([...Array.from({ length: 8 }, (_, i) => slide({ id: `r${i}` })), q])).suggestions.join(' ')).not.toMatch(/huit/);
+    const video = { id: 'v', type: 'VIDEO', title: 'V', description: '', source: 'embed', assetId: '', embedUrl: 'https://youtu.be/dQw4w9WgXcQ', posterUrl: '', captionsAssetId: '', transcript: 'x', mustWatch: true };
+    expect(check(docOf([video])).suggestions.join(' ')).toMatch(/aucune question/);
+    expect(check(docOf([video, q])).suggestions.join(' ')).not.toMatch(/aucune question/);
   });
 });

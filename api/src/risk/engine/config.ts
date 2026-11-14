@@ -77,10 +77,6 @@ export const HRM_V1: RiskModelConfig = {
     CLICKED: W(25, 'PHISHING', 'MEDIUM'),
     LANDING_VISITED: W(25, 'PHISHING', 'MEDIUM'),
     CREDENTIAL_INTERACTION: W(45, 'CREDENTIAL', 'CRITICAL'),
-    ATTACHMENT_INTERACTION: W(35, 'ATTACHMENT', 'HIGH', false),
-    QR_INTERACTION: W(30, 'QR', 'HIGH', false),
-    SMISHING_INTERACTION: W(30, 'SMISHING', 'HIGH', false),
-    VISHING_INTERACTION: W(30, 'VISHING', 'HIGH', false),
     REPORTED: W(-20, 'REPORTING', 'LOW'),
     TRAINING_ASSIGNED: W(0, 'TRAINING', 'LOW'),
     TRAINING_COMPLETED: W(-5, 'TRAINING', 'LOW'),
@@ -109,7 +105,7 @@ export const HRM_V1: RiskModelConfig = {
     failurePerLevel: 0.125,
   },
   // Proportional to the base weight of each dimension's main failure event (credential 45 > phishing 25 …).
-  dimensionWeights: { phishing: 25, credential: 45, reporting: 20, attachment: 35, socialEngineering: 30, trainingEngagement: 10, improvement: 20 },
+  dimensionWeights: { phishing: 25, credential: 45, reporting: 20, trainingEngagement: 10, improvement: 20 },
   levels: [
     { max: 19, level: 'VERY_LOW' },
     { max: 39, level: 'LOW' },
@@ -117,7 +113,7 @@ export const HRM_V1: RiskModelConfig = {
     { max: 79, level: 'HIGH' },
     { max: 100, level: 'VERY_HIGH' },
   ],
-  weakestLink: { dimensions: ['phishing', 'credential', 'attachment', 'socialEngineering'], factor: 0.4 },
+  weakestLink: { dimensions: ['phishing', 'credential'], factor: 0.4 },
   confidence: {
     volumeScale: 5,
     diversityTarget: 4,

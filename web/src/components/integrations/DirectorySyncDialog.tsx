@@ -6,6 +6,8 @@ import { CheckCircle2, Cloud, Loader2, Lock, ShieldCheck, UserCheck } from 'luci
 import { apiFetch } from '../../lib/api';
 import { useToast } from '../../lib/toast-context';
 import { Modal } from '../ui/Modal';
+import Link from 'next/link';
+import { lockInfo, useEntitlements } from '../../lib/entitlements';
 import { EntraSetupPanel } from './EntraSetupPanel';
 
 type Status = { configured: boolean; connections: { id: string; tenantId: string; tenantName: string | null }[] };
@@ -27,6 +29,7 @@ const JOURNEY = [
 /** Connection flow for the organisation's directory: the admin pastes the directory identifier, then consents once at Microsoft. Built on the shared Modal, like the app's other dialogs. */
 export function DirectorySyncDialog({ open, onClose, returnTo }: { open: boolean; onClose: () => void; returnTo?: string }) {
   const toast = useToast();
+  const { hasFeature, data: entitlements } = useEntitlements();
   const [provider, setProvider] = useState<Provider>('microsoft');
   const [tenantId, setTenantId] = useState('');
   const validTenant = TENANT_ID.test(tenantId.trim());
@@ -46,6 +49,21 @@ export function DirectorySyncDialog({ open, onClose, returnTo }: { open: boolean
   const configured = status?.configured === true;
   const redirectUri = `${process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001'}/api/v1/integrations/microsoft/callback`;
   const ready = provider === 'microsoft' && status && configured;
+  const included = hasFeature('directory.sync');
+  const info = lockInfo('feature', 'directory.sync', entitlements?.effectivePlan ?? null);
+
+  // The API refuses the connection to an offer without the directory sync (api: FeatureGuard); this is the explanation.
+  if (!included) {
+    return (
+      <Modal open={open} onClose={onClose} title={info.title} description={info.requiredPlanName ? `Inclus dans l’offre ${info.requiredPlanName}` : undefined}>
+        <p className="text-sm leading-6 text-slate-600 dark:text-slate-400">{info.benefit} L’import par fichier CSV reste disponible avec votre offre.</p>
+        <div className="mt-5 flex flex-wrap gap-3">
+          <Link href="/settings/organization/subscription#offres" onClick={onClose} className="inline-flex min-h-10 items-center rounded-full bg-indigo-600 px-5 text-sm font-semibold text-white hover:bg-indigo-500">Comparer les offres</Link>
+          <button type="button" onClick={onClose} className="min-h-10 rounded-full border border-slate-200 px-5 text-sm font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300">Fermer</button>
+        </div>
+      </Modal>
+    );
+  }
 
   return (
     <Modal

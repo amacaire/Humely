@@ -1,6 +1,7 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service';
+import { hiddenBy, minGroupSizes } from './risk-privacy-floor';
 import { campaigns, clientShares, organizations, riskAggregateSnapshots } from '../db/schema';
 import { AuditService } from '../audit/audit.service';
 import { generateSecureToken, hashToken } from '../common/tokens';
@@ -77,15 +78,17 @@ export class ClientShareService {
     const [own] = await this.database.client.select({ name: organizations.name, brandOrganizationId: organizations.brandOrganizationId }).from(organizations).where(eq(organizations.id, organizationId));
     const identity = await this.branding.publicBranding(organizationId);
 
-    const snapshots = await this.database.client.select({ score: riskAggregateSnapshots.score, level: riskAggregateSnapshots.riskLevel, trend: riskAggregateSnapshots.trend, change30d: riskAggregateSnapshots.change30d, change90d: riskAggregateSnapshots.change90d, coverage: riskAggregateSnapshots.coveragePercent, suppressed: riskAggregateSnapshots.suppressed, rates: riskAggregateSnapshots.rates, calculatedOn: riskAggregateSnapshots.calculatedOn, dataState: riskAggregateSnapshots.dataState })
+    const snapshots = await this.database.client.select({ score: riskAggregateSnapshots.score, level: riskAggregateSnapshots.riskLevel, trend: riskAggregateSnapshots.trend, change30d: riskAggregateSnapshots.change30d, change90d: riskAggregateSnapshots.change90d, coverage: riskAggregateSnapshots.coveragePercent, suppressed: riskAggregateSnapshots.suppressed, measuredCount: riskAggregateSnapshots.measuredCount, rates: riskAggregateSnapshots.rates, calculatedOn: riskAggregateSnapshots.calculatedOn, dataState: riskAggregateSnapshots.dataState })
       .from(riskAggregateSnapshots).where(and(eq(riskAggregateSnapshots.organizationId, organizationId), eq(riskAggregateSnapshots.calculationVersion, MODEL), isNull(riskAggregateSnapshots.groupId))).orderBy(desc(riskAggregateSnapshots.calculatedOn)).limit(90);
     const latest = snapshots[0] ?? null;
-    const masked = Boolean(latest?.suppressed);
+    const floor = (await minGroupSizes(this.database, [organizationId])).get(organizationId);
+    // Hidden by the client's own threshold, today's — not only the one in force when the figure was calculated.
+    const masked = latest ? hiddenBy(latest, floor) : false;
     const rates = (latest?.rates ?? {}) as Record<string, number | null | undefined>;
     const pct = (v: number | null | undefined) => (masked || typeof v !== 'number' ? null : Math.round(v * 100));
     // At most 12 points, one per week at the most: a trend, not a log.
     const series: Array<{ date: string; score: number }> = [];
-    for (const s of snapshots) { if (s.suppressed || s.score === null) continue; const last = series[series.length - 1]; if (!last || (new Date(last.date).getTime() - new Date(s.calculatedOn).getTime()) / 86_400_000 >= 7) series.push({ date: s.calculatedOn, score: s.score }); if (series.length === 12) break; }
+    for (const s of snapshots) { if (hiddenBy(s, floor) || s.score === null) continue; const last = series[series.length - 1]; if (!last || (new Date(last.date).getTime() - new Date(s.calculatedOn).getTime()) / 86_400_000 >= 7) series.push({ date: s.calculatedOn, score: s.score }); if (series.length === 12) break; }
 
     const recent = await this.database.client.select({ name: campaigns.name, status: campaigns.status, completedAt: campaigns.completedAt }).from(campaigns).where(and(eq(campaigns.organizationId, organizationId), eq(campaigns.status, 'COMPLETED'))).orderBy(desc(campaigns.completedAt)).limit(5);
 

@@ -7,10 +7,11 @@ import { campaignEvents, campaignRecipients, organizations } from '../db/schema'
 import { EmailService } from './email.service';
 import { CampaignsService, ResolvedCampaignEmail } from './campaigns.service';
 import { escapeHtml } from '../common/html-sanitizer';
-import { formatCampaignDate, renderCampaignEmailBody, renderTemplate } from '../common/template-renderer';
+import { formatCampaignDate, renderCampaignEmailBody, renderPlainTemplate } from '../common/template-renderer';
 import { CacheService } from '../common/cache.service';
 import { AppException } from '../common/app-exception';
 import { friendlySmtpError } from '../smtp/smtp-errors';
+import { ModulesService } from '../modules/modules.service';
 
 const NO_SMTP_REASON = "Aucun serveur SMTP n’est configuré pour votre organisation. Renseignez-le dans Paramètres > SMTP avant de lancer une campagne.";
 
@@ -36,6 +37,7 @@ export class CampaignQueueService implements OnModuleDestroy {
     private readonly emailService: EmailService,
     private readonly campaignsService: CampaignsService,
     private readonly cache: CacheService,
+    private readonly modules: ModulesService,
   ) {
     const redisUrl = process.env.REDIS_URL;
     if (!this.enabled || !redisUrl) {
@@ -80,6 +82,14 @@ export class CampaignQueueService implements OnModuleDestroy {
   /** Used by the scheduled-campaign cron, which has already atomically claimed the row (flipped it
    * to QUEUED) in its own bulk UPDATE before calling this — see CampaignSchedulerService. */
   async launchClaimedCampaign(organizationId: string, claimed: Parameters<CampaignsService['launchClaimed']>[1]) {
+    // A campaign scheduled while the organisation could send, due after it no longer can (trial over, subscription lapsed, module locked): it is not sent, and it
+    // ends FAILED with the reason instead of staying claimed for ever. The manual launch passes the same gate through ModuleGuard.
+    try {
+      await this.modules.assertEnabled(organizationId, 'SIMULATOR');
+    } catch (error) {
+      await this.campaignsService.markFailed(organizationId, claimed.id, error instanceof Error ? error.message : 'Votre offre ne permet pas d’envoyer cette campagne.');
+      throw error;
+    }
     const { campaign, email, companyName, recipients } = await this.campaignsService.launchClaimed(organizationId, claimed);
     return this.deliver(organizationId, campaign, email, companyName, recipients);
   }
@@ -134,6 +144,13 @@ export class CampaignQueueService implements OnModuleDestroy {
         return;
       }
     }
+    // Re-checked by the worker: a job can wait in the queue while the organisation's right to send ends.
+    try {
+      await this.modules.assertEnabled(job.organizationId, 'SIMULATOR');
+    } catch (error) {
+      await this.campaignsService?.markFailed(job.organizationId, job.campaignId, error instanceof Error ? error.message : 'Votre offre ne permet plus d’envoyer cette campagne.');
+      return;
+    }
     await this.campaignsService?.markRunning(job.organizationId, job.campaignId);
 
     // Scheduled campaigns skip the launch-time check above, so the worker repeats it: with no SMTP at all,
@@ -183,10 +200,10 @@ export class CampaignQueueService implements OnModuleDestroy {
         const result = await this.emailService.sendSimulationEmail({
           organizationId: job.organizationId,
           to: recipient.email,
-          subject: renderTemplate(job.email.subject, variables),
+          subject: renderPlainTemplate(job.email.subject, variables),
           senderName: job.email.senderName,
           bodyHtml: renderCampaignEmailBody(rawBody, variables),
-          text: job.email.text ? renderTemplate(job.email.text, variables) : undefined,
+          text: job.email.text ? renderPlainTemplate(job.email.text, variables) : undefined,
           pixelUrl: `${apiUrl}/t/${recipient.rawToken}/pixel`,
           reportToken: recipient.rawToken,
         });

@@ -1,0 +1,2 @@
+ALTER TABLE "page_templates" ADD COLUMN "next_page_template_id" uuid;--> statement-breakpoint
+ALTER TABLE "page_templates" ADD CONSTRAINT "page_templates_next_page_template_id_page_templates_id_fk" FOREIGN KEY ("next_page_template_id") REFERENCES "public"."page_templates"("id") ON DELETE set null ON UPDATE no action;

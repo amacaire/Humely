@@ -4,10 +4,10 @@ import { Clock, Eye, Flag, Mail, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import { TemplateThumbnail } from '../TemplateThumbnail';
 import type { LibraryCard } from '../../lib/learning-types';
-import { CATEGORY_LABEL, DIFFICULTY, objectiveLabel, templateHref } from './library-meta';
+import { CATEGORY_LABEL, objectiveLabel, templateHref } from './library-meta';
+import { DifficultyBadge } from './DifficultyBadge';
 
 export function LibraryTemplateCard({ card, onPreview, canUse }: { card: LibraryCard; onPreview: (card: LibraryCard) => void; canUse: boolean }) {
-  const difficulty = DIFFICULTY[card.difficulty];
   const objective = objectiveLabel(card.objective);
   return (
     <article className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 transition-shadow hover:shadow-lg hover:shadow-slate-900/5 motion-reduce:transition-none">
@@ -18,10 +18,7 @@ export function LibraryTemplateCard({ card, onPreview, canUse }: { card: Library
       <div className="flex flex-1 flex-col p-4">
       <div className="flex items-start justify-between gap-3">
         <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">{CATEGORY_LABEL[card.libraryCategory]}</span>
-        <span className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ${difficulty.chip}`}>
-          <span aria-hidden className="flex gap-0.5">{Array.from({ length: 4 }, (_, i) => <span key={i} className={`h-1.5 w-1.5 rounded-full ${i < difficulty.dots ? 'bg-current' : 'bg-current opacity-20'}`} />)}</span>
-          {difficulty.label}
-        </span>
+        <DifficultyBadge level={card.difficulty} />
       </div>
 
       <h3 className="mt-3 flex items-start gap-1.5 text-[15px] font-bold leading-snug text-slate-900 dark:text-slate-100">

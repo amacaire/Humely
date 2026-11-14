@@ -13,12 +13,14 @@ import { TemplatePreview } from '../../../components/TemplatePreview';
 import { TemplateGalleryCard, type GalleryTemplate } from '../../../components/TemplateGalleryCard';
 import { type SortKey } from '../../../components/TemplateGalleryFilters';
 import { TemplateLibraryHeader } from '../../../components/TemplateLibraryHeader';
+import { RenameTemplateModal, useTemplateFavorites } from '../../../components/studio/template-library';
 import { TranslateTemplateModal } from '../../../components/TranslateTemplateModal';
 import { EmptyState } from '../../../components/analytics/EmptyState';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
 import { Modal } from '../../../components/ui/Modal';
 
 type EmailTemplate = GalleryTemplate & {
+  editorMode?: 'HTML' | 'VISUAL';
   subject: string;
   createdBy: string | null;
 };
@@ -44,6 +46,9 @@ export default function EmailTemplatesLibrary() {
   const [previewSubject, setPreviewSubject] = useState('');
   const [translating, setTranslating] = useState<EmailTemplate | null>(null);
   const [deleting, setDeleting] = useState<EmailTemplate | null>(null);
+  const [renaming, setRenaming] = useState<EmailTemplate | null>(null);
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const favorites = useTemplateFavorites('email');
 
   const { data: templates = [], isLoading } = useQuery<EmailTemplate[]>({ queryKey: ['email-templates'], queryFn: () => apiFetch('/email-templates') });
 
@@ -100,9 +105,10 @@ export default function EmailTemplatesLibrary() {
     const byFilters = byStatus
       .filter((t) => category === 'Toutes' || t.category === category)
       .filter((t) => language === 'Toutes' || t.language === language)
+      .filter((t) => !favoritesOnly || favorites.ids.has(t.id))
       .filter((t) => t.name.toLowerCase().includes(search.toLowerCase()));
     return sortTemplates(byFilters, sort);
-  }, [tabTemplates, tab, status, category, language, search, sort]);
+  }, [tabTemplates, tab, status, category, language, search, sort, favoritesOnly, favorites.ids]);
 
   const resetFilters = () => { setSearch(''); setCategory('Toutes'); setLanguage('Toutes'); setStatus('Tous'); };
 
@@ -123,6 +129,7 @@ export default function EmailTemplatesLibrary() {
         categories={categories} category={category} onCategoryChange={setCategory}
         languages={languages} language={language} onLanguageChange={setLanguage}
         sort={sort} onSortChange={setSort}
+        favoritesOnly={favoritesOnly} onFavoritesOnlyChange={setFavoritesOnly}
       />
 
       {isLoading && <div role="status" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="h-72 animate-pulse rounded-2xl bg-slate-100 motion-reduce:animate-none dark:bg-slate-800" />)}<span className="sr-only">Chargement…</span></div>}
@@ -156,7 +163,12 @@ export default function EmailTemplatesLibrary() {
             statusBadge={template.organizationId !== null && !template.isActive ? { label: 'Brouillon', tone: 'draft' } : undefined}
             onPreview={() => openPreview(template)}
             remotePath={`/email-templates/${template.id}/preview`}
-            onEdit={template.organizationId !== null && canEdit(template) ? () => router.push(`/email-templates/${template.id}`) : undefined}
+            // A visual template opens straight in the Studio; one written in HTML opens its code editor.
+            onEdit={template.organizationId !== null && canEdit(template) ? () => router.push(template.editorMode === 'VISUAL' ? `/email-templates/${template.id}/editor` : `/email-templates/${template.id}`) : undefined}
+            onRename={template.organizationId !== null && canEdit(template) ? () => setRenaming(template) : undefined}
+            onDetails={template.organizationId !== null && canEdit(template) && template.editorMode === 'VISUAL' ? () => router.push(`/email-templates/${template.id}`) : undefined}
+            favorite={favorites.ids.has(template.id)}
+            onToggleFavorite={() => favorites.toggle(template.id)}
             onDuplicate={canCreate ? () => duplicateMutation.mutate(template.id) : undefined}
             onTranslate={canCreate ? () => setTranslating(template) : undefined}
             onDelete={template.organizationId !== null && canDelete ? () => setDeleting(template) : undefined}
@@ -164,6 +176,8 @@ export default function EmailTemplatesLibrary() {
           />
         ))}
       </div>
+
+      <RenameTemplateModal kind="email" template={renaming} onClose={() => setRenaming(null)} />
 
       <Modal open={previewing !== null} onClose={() => setPreviewing(null)} title={previewing?.name ?? ''} width="xl">
         {previewMutation.isPending ? <div role="status" className="h-80 animate-pulse rounded-xl bg-slate-100 motion-reduce:animate-none dark:bg-slate-800"><span className="sr-only">Chargement de l’aperçu…</span></div> : <TemplatePreview html={previewHtml} subject={previewSubject} />}

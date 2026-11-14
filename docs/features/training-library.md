@@ -62,7 +62,7 @@ scénarios (`assertTrainingVisible` / `assertTrainingExists`) aussi.
 | `/formations/reports` | **Placeholder** vide (route, navigation, accès). |
 | `/training` | Redirige vers `/formations`. `/training/:id` (ancien éditeur d'étapes/quiz) reste accessible depuis le détail, pour ne pas faire perdre l'édition du contenu existant. |
 
-Navigation : section **Académie** de la barre latérale (Bibliothèque de cours = cours Humely · Mes cours = cours de l'organisation · Rapport de formation · Password Health ; la Cyber League a désormais son entrée principale) — voir `docs/features/navigation.md`.
+Navigation : section **Académie** de la barre latérale (Formations Humely = cours Humely · Mes formations = cours de l'organisation · Rapport de formation · Password Health ; la Cyber League a désormais son entrée principale) — voir `docs/features/navigation.md`.
 Les messages d'erreur sont déduits du statut HTTP (`friendlyError`) : le texte du backend n'est jamais affiché.
 
 ## Sécurité

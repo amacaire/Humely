@@ -48,7 +48,8 @@ export class RiskQueueService implements OnModuleDestroy {
     this.queue = new Queue<RiskJob>('risk-calculation', { connection: queueConnection });
     this.worker = new Worker<RiskJob>('risk-calculation', async (job) => {
       try {
-        await this.calculation.calculateOrganization(job.data.organizationId, { trigger: job.data.trigger, actorEmail: job.data.actorEmail });
+        // A manual request (the « Recalculer » button, a changed confidentiality threshold) is never dropped because another run is in flight: it would keep the old threshold until the night run.
+        await this.calculation.calculateOrganization(job.data.organizationId, { trigger: job.data.trigger, actorEmail: job.data.actorEmail, force: job.data.trigger === 'MANUAL' });
       } catch (error) {
         // The organisation was erased while the job ran (a sign-in right before its erasure): there is nothing to calculate and nobody to tell.
         const [still] = await this.database.client.select({ id: organizations.id }).from(organizations).where(eq(organizations.id, job.data.organizationId));
@@ -127,7 +128,7 @@ export class RiskQueueService implements OnModuleDestroy {
     this.inlinePending.add(opts.jobId);
     setTimeout(() => {
       this.inlinePending.delete(opts.jobId);
-      this.calculation.calculateOrganization(job.organizationId, { trigger: job.trigger, actorEmail: job.actorEmail }).catch((error) => this.logger.error(`risk inline run failed: ${(error as Error).message}`));
+      this.calculation.calculateOrganization(job.organizationId, { trigger: job.trigger, actorEmail: job.actorEmail, force: job.trigger === 'MANUAL' }).catch((error) => this.logger.error(`risk inline run failed: ${(error as Error).message}`));
     }, Math.min(opts.delayMs, 2000)).unref?.();
   }
 

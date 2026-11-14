@@ -1,20 +1,20 @@
+import { MarketingHeader } from '../../../../components/marketing/MarketingHeader';
+import { OG_IMAGES } from '../../../../lib/marketing-og';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { MarketingFooter } from '../../../../components/marketing/MarketingFooter';
 import { MarketingMotion } from '../../../../components/marketing/MarketingMotion';
-import { ProductsNavMenu } from '../../../../components/marketing/ProductsNavMenu';
-import { FeaturesNavMenu } from '../../../../components/marketing/FeaturesNavMenu';
 import {
   Activity, ArrowRight, Award, BookOpenCheck, Check, Clock3, Hourglass, Link2,
   ListChecks, Mail, MousePointer2, Sparkles, Target, Timer,
 } from 'lucide-react';
-import { HumelyLogo } from '../../../../components/brand/HumelyLogo';
 
 export const metadata: Metadata = {
-  title: 'Humely Sensibilisation · La formation cybersécurité que chaque collaborateur reçoit vraiment',
-  description: 'Modules courts et interactifs, assignés automatiquement selon les résultats réels de vos simulations de phishing. Sans compte à créer, avec un certificat à la clé.',
+  title: "Humely Sensibilisation · Formation cybersécurité ciblée",
+  description: "Modules courts et interactifs, assignés selon les résultats de vos simulations de phishing. Sans compte à créer, avec un certificat.",
   alternates: { canonical: '/produits/sensibilisation' },
   openGraph: {
+    images: OG_IMAGES,
     title: 'Humely Sensibilisation · Formation ciblée, pas générique',
     description: 'Après un clic, la bonne réaction n’est pas de sanctionner. C’est de former — automatiquement, et sur le bon sujet.',
     url: '/produits/sensibilisation',
@@ -62,32 +62,15 @@ export default function SensibilisationPage() {
     <main className="min-h-screen bg-white text-slate-900">
       <MarketingMotion />
       <a href="#contenu" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-indigo-600 focus:px-4 focus:py-2 focus:text-white">Aller au contenu</a>
-
-      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/90 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-4">
-          <Link href="/" aria-label="Humely, accueil"><HumelyLogo height={34} priority /></Link>
-          <nav aria-label="Principal" className="hidden items-center gap-6 md:flex">
-            <ProductsNavMenu />
-            <FeaturesNavMenu />
-            <Link href="/tarification" className="text-sm font-medium text-slate-600 hover:text-indigo-600">Tarifs</Link>
-            <Link href="/faq" className="text-sm font-medium text-slate-600 hover:text-indigo-600">FAQ</Link>
-            <Link href="/partenaire" className="text-sm font-medium text-slate-600 hover:text-indigo-600">Cabinets</Link>
-            <Link href="/contact" className="text-sm font-medium text-slate-600 hover:text-indigo-600">Contact</Link>
-          </nav>
-          <div className="flex items-center gap-3">
-            <Link href="/login" className="hidden rounded-full px-4 py-2 text-sm font-medium text-slate-700 hover:text-indigo-600 sm:inline-flex">Connexion</Link>
-            <Link href="/signup" className="rounded-full bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500">Démarrer</Link>
-          </div>
-        </div>
-      </header>
+      <MarketingHeader current="produits" />
 
       <div id="contenu">
         {/* Hero */}
         <section data-reveal aria-labelledby="hero-titre" className="relative overflow-hidden bg-gradient-to-b from-sky-50 via-white to-white">
           <div aria-hidden className="marketing-blob pointer-events-none absolute -left-24 top-10 h-96 w-96 rounded-full bg-sky-200/50 blur-3xl" />
           <div aria-hidden className="marketing-blob pointer-events-none absolute -right-20 top-40 h-96 w-96 rounded-full bg-violet-200/50 blur-3xl" />
-          <div className="relative mx-auto grid max-w-6xl gap-14 px-6 pb-20 pt-16 lg:grid-cols-[1.05fr_1fr] lg:items-center lg:pt-24">
-            <div>
+          <div className="relative mx-auto grid max-w-[76rem] grid-cols-1 gap-14 px-6 pb-20 pt-16 lg:grid-cols-[1.05fr_1fr] lg:items-center lg:pt-24">
+            <div className="min-w-0">
               <p className="inline-flex items-center gap-2 rounded-full bg-sky-600 px-3.5 py-1 text-xs font-semibold uppercase tracking-[0.18em] text-white"><BookOpenCheck size={13} aria-hidden />Humely Sensibilisation · Pour RH, DSI et managers</p>
               <h1 id="hero-titre" className="mt-6 text-4xl font-bold leading-[1.15] tracking-tight text-slate-900 sm:text-5xl">
                 Formez chaque collaborateur sur le réflexe précis qui lui manque, <span className="marketing-shimmer bg-gradient-to-r from-sky-600 via-indigo-600 to-violet-600 bg-clip-text text-transparent">pas sur un module générique.</span>
@@ -112,7 +95,7 @@ export default function SensibilisationPage() {
             <div className="marketing-card rounded-3xl border border-sky-100 bg-white p-7 shadow-2xl shadow-sky-900/10">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold text-slate-700">Reconnaître un lien suspect</span>
-                <span className="text-slate-400">2 / 5</span>
+                <span className="text-slate-600">2 / 5</span>
               </div>
               <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full w-2/5 rounded-full bg-sky-500" /></div>
               <div className="mt-6 rounded-2xl border border-sky-100 bg-sky-50/60 p-5">
@@ -125,16 +108,16 @@ export default function SensibilisationPage() {
                 <p className="mt-3 text-xs leading-5 text-slate-600"><strong className="text-emerald-700">Bonne réponse.</strong> Le vrai domaine de votre fournisseur ne contient jamais « -secure » ajouté après coup.</p>
               </div>
               <div className="mt-5 flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-xs text-slate-400"><Hourglass size={13} aria-hidden />Lecture validée</span>
+                <span className="flex items-center gap-1.5 text-xs text-slate-600"><Hourglass size={13} aria-hidden />Lecture validée</span>
                 <span className="rounded-full bg-sky-600 px-4 py-2 text-xs font-semibold text-white">Continuer</span>
               </div>
-              <p className="mt-4 text-center text-[11px] text-slate-400">Exemple illustratif d’un module du studio Sensibilisation.</p>
+              <p className="mt-4 text-center text-xs text-slate-600">Exemple illustratif d’un module du studio Sensibilisation.</p>
             </div>
           </div>
         </section>
 
         {/* Problem */}
-        <section data-reveal aria-labelledby="probleme-titre" className="mx-auto max-w-6xl px-6 py-24">
+        <section data-reveal aria-labelledby="probleme-titre" className="mx-auto max-w-[76rem] px-6 py-24">
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-rose-600">Le problème</p>
           <h2 id="probleme-titre" className="mt-4 max-w-3xl text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">La formation annuelle générique ne change pas un comportement.</h2>
           <p className="mt-5 max-w-2xl text-lg leading-8 text-slate-600">Pour une PME sans équipe formation dédiée, administrer qui doit refaire quoi — et vérifier que ça a vraiment servi — devient vite une charge qu’on repousse.</p>
@@ -151,7 +134,7 @@ export default function SensibilisationPage() {
 
         {/* Studio demo */}
         <section data-reveal id="demo" aria-labelledby="demo-titre" className="scroll-mt-24 bg-sky-50/50">
-          <div className="mx-auto max-w-6xl px-6 py-24">
+          <div className="mx-auto max-w-[76rem] px-6 py-24">
             <p className="text-xs font-bold uppercase tracking-[0.18em] text-sky-600">Le studio</p>
             <h2 id="demo-titre" className="mt-4 max-w-3xl text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Trois formats de contenu, pas une leçon à lire en diagonale.</h2>
             <div className="mt-12 grid gap-5 md:grid-cols-3">
@@ -172,7 +155,7 @@ export default function SensibilisationPage() {
         </section>
 
         {/* AI */}
-        <section data-reveal aria-labelledby="ia-titre" className="mx-auto max-w-6xl px-6 py-24">
+        <section data-reveal aria-labelledby="ia-titre" className="mx-auto max-w-[76rem] px-6 py-24">
           <div className="grid gap-14 lg:grid-cols-2 lg:items-center">
             <div className="rounded-3xl border border-violet-100 bg-gradient-to-b from-violet-50 to-white p-7 shadow-xl shadow-violet-900/5 lg:order-2">
               <div className="flex items-center gap-2.5 text-violet-700"><Sparkles size={18} aria-hidden /><span className="text-xs font-bold uppercase tracking-wide">Assistant Humely</span></div>
@@ -189,7 +172,7 @@ export default function SensibilisationPage() {
 
         {/* Benefits — situation → valeur */}
         <section data-reveal aria-labelledby="benefices-titre" className="bg-slate-50">
-          <div className="mx-auto max-w-6xl px-6 py-24">
+          <div className="mx-auto max-w-[76rem] px-6 py-24">
             <p className="text-xs font-bold uppercase tracking-[0.18em] text-sky-600">Ce que ça change pour vous</p>
             <h2 id="benefices-titre" className="mt-4 max-w-3xl text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Cinq situations où Humely Sensibilisation fait la différence.</h2>
             <div className="mt-14 space-y-5">
@@ -198,7 +181,7 @@ export default function SensibilisationPage() {
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sm font-bold text-sky-700">{String(i + 1).padStart(2, '0')}</span>
                   <div>
                     <h3 className="text-lg font-semibold text-slate-900">{b.title}</h3>
-                    <p className="mt-2 text-xs font-semibold uppercase tracking-wide text-slate-400">{b.situation}</p>
+                    <p className="mt-2 text-xs font-semibold uppercase tracking-wide text-slate-600">{b.situation}</p>
                     <p className="mt-2 text-sm leading-6 text-slate-600">{b.value}</p>
                   </div>
                 </div>
@@ -208,7 +191,7 @@ export default function SensibilisationPage() {
         </section>
 
         {/* Automation grid */}
-        <section data-reveal aria-labelledby="auto-titre" className="mx-auto max-w-6xl px-6 py-24">
+        <section data-reveal aria-labelledby="auto-titre" className="mx-auto max-w-[76rem] px-6 py-24">
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-violet-600">Automatisation</p>
           <h2 id="auto-titre" className="mt-4 max-w-3xl text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Vous ne gérez pas des listes. Vous décidez une fois, Sensibilisation exécute.</h2>
           <div className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
@@ -224,7 +207,7 @@ export default function SensibilisationPage() {
 
         {/* Use cases */}
         <section data-reveal aria-labelledby="usages-titre" className="bg-sky-50/50">
-          <div className="mx-auto max-w-6xl px-6 py-24">
+          <div className="mx-auto max-w-[76rem] px-6 py-24">
             <p className="text-xs font-bold uppercase tracking-[0.18em] text-sky-600">Dans votre quotidien</p>
             <h2 id="usages-titre" className="mt-4 max-w-3xl text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Quatre façons de s’en servir au quotidien.</h2>
             <div className="mt-14 grid gap-5 md:grid-cols-2">
@@ -239,7 +222,7 @@ export default function SensibilisationPage() {
         </section>
 
         {/* Cross-module — différenciation explicite */}
-        <section data-reveal aria-labelledby="ecosysteme-titre" className="mx-auto max-w-6xl px-6 py-24">
+        <section data-reveal aria-labelledby="ecosysteme-titre" className="mx-auto max-w-[76rem] px-6 py-24">
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500">Dans l’écosystème Humely</p>
           <h2 id="ecosysteme-titre" className="mt-4 max-w-2xl text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Sensibilisation fait progresser. Elle ne teste pas, et ne pilote pas — deux modules complémentaires s’en chargent.</h2>
           <div className="mt-12 grid gap-5 md:grid-cols-2">
@@ -247,20 +230,20 @@ export default function SensibilisationPage() {
               <span className="flex h-10 w-10 items-center justify-center rounded-full bg-rose-100 text-rose-700"><Target size={18} aria-hidden /></span>
               <h3 className="mt-4 text-lg font-semibold text-slate-900">Humely Simulation</h3>
               <p className="mt-2 text-sm leading-6 text-slate-600">La source du signal : chaque simulation révèle qui a besoin de quel module.</p>
-              <span className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-rose-700 group-hover:gap-2.5">Découvrir Simulation <ArrowRight size={14} aria-hidden /></span>
+              <span className="mt-4 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-rose-700 group-hover:gap-2.5">Découvrir Simulation <ArrowRight size={14} aria-hidden /></span>
             </Link>
             <Link href="/produits/risques-humains" className="group marketing-card rounded-2xl border border-amber-200 bg-white p-7 shadow-sm">
               <span className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 text-amber-700"><Activity size={18} aria-hidden /></span>
               <h3 className="mt-4 text-lg font-semibold text-slate-900">Humely Risques Humains</h3>
               <p className="mt-2 text-sm leading-6 text-slate-600">Les formations terminées font partie des signaux qui construisent la vue d’ensemble.</p>
-              <span className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-amber-700 group-hover:gap-2.5">Découvrir Risques Humains <ArrowRight size={14} aria-hidden /></span>
+              <span className="mt-4 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-amber-700 group-hover:gap-2.5">Découvrir Risques Humains <ArrowRight size={14} aria-hidden /></span>
             </Link>
           </div>
         </section>
 
         {/* Reassurance */}
         <section data-reveal aria-labelledby="confiance-titre" className="bg-slate-50">
-          <div className="mx-auto max-w-6xl px-6 py-24">
+          <div className="mx-auto max-w-[76rem] px-6 py-24">
             <div className="flex items-center gap-3 text-emerald-700"><Award size={18} aria-hidden /><span className="text-xs font-bold uppercase tracking-[0.18em]">Pensé pour l’apprenant</span></div>
             <h2 id="confiance-titre" className="mt-4 max-w-3xl text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Une expérience qui accompagne, pas qui surveille.</h2>
             <div className="mt-12 grid gap-6 md:grid-cols-3">
@@ -289,7 +272,7 @@ export default function SensibilisationPage() {
             <h2 id="cta-titre" className="text-3xl font-bold tracking-tight text-white sm:text-5xl">Créez votre premier module aujourd’hui.</h2>
             <p className="mx-auto mt-6 max-w-xl text-lg text-sky-100">Un sujet, un brouillon généré par l’IA ou construit à la main, et une assignation qui se fera ensuite toute seule.</p>
             <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
-              <Link href="/signup" className="inline-flex items-center gap-2 rounded-full bg-white px-8 py-3.5 font-semibold text-sky-700 shadow-lg hover:bg-sky-50">Lancer mon pilote <ArrowRight size={16} aria-hidden /></Link>
+              <Link href="/signup" className="inline-flex items-center gap-2 rounded-full bg-white px-8 py-3.5 font-semibold text-sky-700 shadow-lg hover:bg-sky-50">Essayer 14 jours <ArrowRight size={16} aria-hidden /></Link>
               <Link href="/tarification" className="inline-flex items-center rounded-full border border-white/40 px-8 py-3.5 font-semibold text-white hover:bg-white/10">Voir les tarifs</Link>
             </div>
           </div>

@@ -1,18 +1,21 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, CheckCircle2, Download, Home, RotateCcw } from 'lucide-react';
+import { CheckCircle2, Download, Home, RotateCcw } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { RewardBanner } from '../../../components/gamification/RewardBanner';
 import { CourseItemView } from '../../../components/course-studio/CourseItemView';
+import { CourseFilesProvider, learnerFileUrlHook } from '../../../components/course-studio/course-files';
 import { CourseIntro } from '../../../components/course-player/CourseIntro';
 import { LearnerQuestion } from '../../../components/course-player/LearnerQuestion';
+import { PlayerFooter } from '../../../components/course-player/PlayerFooter';
 import { PlayerShell, playerButton, type PlayerSegment } from '../../../components/course-player/PlayerShell';
 import { useMinReadGate } from '../../../components/course-player/use-min-read-gate';
 import { publicApiFetch, publicApiUrl, PublicApiError } from '../../../lib/api';
 import type { AnsweredQuestion, CompletionResult, Correction, PlayerItem, PlayerQuestion, PublicCourse } from '../../../lib/course-learning';
 import { isImmersiveItem } from '../../../lib/course-content';
+import { blockedReason, navigationOf, nextBlocked, remainingRequired, tocEntries } from '../../../lib/course-flow';
 import { portalLinkApi } from '../../../lib/employee-portal';
 
 type Phase = 'intro' | 'playing' | 'done';
@@ -66,6 +69,8 @@ export default function CoursePlayerPage() {
   // INBOX_INVESTIGATION, SCENARIO or MATCHING_GAME screens have been genuinely solved, so "Suivant" can require it the same way a QUESTION
   // already requires an answer — see InboxInvestigationView's own `onSolved`.
   const [solvedInvestigations, setSolvedInvestigations] = useState<Set<string>>(new Set());
+  // Written commitments (ENGAGEMENT contents) already confirmed — held by the server, so they survive a reload.
+  const [acknowledged, setAcknowledged] = useState<Set<string>>(new Set());
   const [result, setResult] = useState<CompletionResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState(false);
@@ -74,6 +79,8 @@ export default function CoursePlayerPage() {
   // Bumped on every `start()` (first attempt or a retake) so a timed slide's dwell time is never skipped by landing
   // back on the very same first slide — the same "run" concept CoursePreview's own `position.run` already uses.
   const [runKey, setRunKey] = useState(0);
+  // The number of the attempt being played: it seeds the order of shuffled answers, so it stays the same across a reload.
+  const [attemptNumber, setAttemptNumber] = useState(1);
 
   const goToPortal = useCallback(async (finished = false) => {
     setPortalBusy(true);
@@ -109,10 +116,13 @@ export default function CoursePlayerPage() {
       .then((data) => {
         if (cancelled) return;
         setCourse(data);
+        setAcknowledged(new Set(data.acknowledged ?? []));
         if (data.attempt) {
           const list = data.course.sections.flatMap((s) => s.items);
-          const firstOpen = list.findIndex((item) => item.type === 'QUESTION' && !data.attempt!.answered[item.id]);
+          // A question with tries left is still open: resume there, not past it.
+          const firstOpen = list.findIndex((item) => item.type === 'QUESTION' && !data.attempt!.answered[item.id]?.final);
           setAnswered(data.attempt.answered);
+          setAttemptNumber(data.attempt.attemptNumber);
           setIndex(firstOpen === -1 ? Math.max(list.length - 1, 0) : firstOpen);
           setPhase('playing');
         }
@@ -123,12 +133,21 @@ export default function CoursePlayerPage() {
 
   useEffect(() => { if (course?.title) document.title = course.title; }, [course?.title]);
 
+  // Tell the server which content is open (its id, nothing else) so an unfinished attempt shows where people stop. Best effort: it must never
+  // disturb the learner, so a failure is ignored.
+  const openItemId = phase === 'playing' ? current?.item.id : undefined;
+  useEffect(() => {
+    if (!openItemId) return;
+    void publicApiFetch(`${base}/progress`, { method: 'POST', body: JSON.stringify({ itemId: openItemId }) }).catch(() => undefined);
+  }, [base, openItemId]);
+
   const start = async () => {
     setBusy(true);
     setActionError(false);
     try {
       const attempt = await publicApiFetch<{ attemptNumber: number; answered: Record<string, AnsweredQuestion> }>(`${base}/start`, { method: 'POST' });
       setAnswered(attempt.answered);
+      setAttemptNumber(attempt.attemptNumber);
       setSolvedInvestigations(new Set());
       setIndex(0);
       setResult(null);
@@ -141,6 +160,11 @@ export default function CoursePlayerPage() {
     const correction = await publicApiFetch<Correction>(`${base}/answer`, { method: 'POST', body: JSON.stringify({ questionId: question.id, optionIds }) });
     setAnswered((a) => ({ ...a, [question.id]: { ...correction, optionIds } }));
     return correction;
+  }, [base]);
+
+  const acknowledge = useCallback(async (itemId: string) => {
+    await publicApiFetch(`${base}/acknowledge`, { method: 'POST', body: JSON.stringify({ itemId }) });
+    setAcknowledged((s) => new Set(s).add(itemId));
   }, [base]);
 
   const finish = async () => {
@@ -225,7 +249,7 @@ export default function CoursePlayerPage() {
           )}
           {result.reward && <div className="mx-auto max-w-md text-left"><RewardBanner reward={result.reward} /></div>}
           <div className="flex flex-wrap items-center justify-center gap-2.5">
-            <a href={publicApiUrl(`${base}/certificate.pdf`)} className={playerButton.reset}><Download size={15} aria-hidden />Télécharger mon certificat</a>
+            {course.course.settings?.certificate !== false && <a href={publicApiUrl(`${base}/certificate.pdf`)} className={playerButton.reset}><Download size={15} aria-hidden />Télécharger mon certificat</a>}
             <button type="button" onClick={() => void start()} disabled={busy} className={playerButton.back}><RotateCcw size={15} aria-hidden />{busy ? 'Chargement…' : 'Recommencer le cours'}</button>
             <button type="button" onClick={() => void goToPortal()} disabled={portalBusy} className={playerButton.back}><Home size={15} aria-hidden />{portalBusy ? 'Chargement…' : 'Mon espace'}</button>
           </div>
@@ -236,7 +260,13 @@ export default function CoursePlayerPage() {
   }
 
   const last = index === items.length - 1;
-  const mustAnswer = (current?.item.type === 'QUESTION' && !answered[current.item.id]) || ((current?.item.type === 'INBOX_INVESTIGATION' || current?.item.type === 'SCENARIO' || current?.item.type === 'MATCHING_GAME') && !solvedInvestigations.has(current.item.id));
+  // What the course's own settings say about moving around (see lib/course-flow.ts, shared with the studio's preview).
+  const nav = navigationOf(course.course.settings);
+  const isDone = (item: { id: string; type: string }) => (item.type === 'QUESTION' ? answered[item.id]?.final === true : item.type === 'ENGAGEMENT' ? acknowledged.has(item.id) : solvedInvestigations.has(item.id));
+  const blocked = nextBlocked(current?.item, current ? isDone(current.item) : true, timeLocked, nav.free);
+  const remaining = remainingRequired(items.map((f) => f.item), isDone);
+  // In free navigation the end of the course is what is gated: every required content must be done before "Terminer".
+  const finishBlocked = last && nav.free && remaining > 0;
   // One segment per section, each filled by how far through IT we are — a single bar that still carries chapter
   // structure, rather than a chapter-dots row stacked on top of a separate overall-progress bar.
   const segments: PlayerSegment[] = Array.from({ length: Math.max(sectionCount, 1) }, (_, i) => {
@@ -247,16 +277,27 @@ export default function CoursePlayerPage() {
     return { title: sectionItems[0]?.sectionTitle ?? '', fill: done / total };
   });
   const footer = (
-    <>
-      <button type="button" onClick={() => setIndex((i) => Math.max(i - 1, 0))} disabled={index <= 0} className={playerButton.back}><ChevronLeft size={16} aria-hidden />Retourner en arrière</button>
-      <span className="whitespace-nowrap text-xs font-medium text-slate-400">{index + 1} / {items.length}</span>
-      <button type="button" onClick={() => (last ? void finish() : setIndex((i) => i + 1))} disabled={busy || mustAnswer || timeLocked} title={mustAnswer ? (current?.item.type === 'INBOX_INVESTIGATION' ? 'Terminez l’enquête pour continuer' : current?.item.type === 'SCENARIO' ? 'Menez le scénario à son terme pour continuer' : 'Répondez à la question pour continuer') : timeLocked ? 'Patientez encore un peu avant de continuer' : undefined} className={playerButton.next}>{timeLocked ? `Patientez ${timeRemaining}s` : last ? (busy ? 'Enregistrement…' : 'Terminer') : 'Suivant'}{last || timeLocked ? null : <ChevronRight size={16} aria-hidden />}</button>
-    </>
+    <PlayerFooter
+      index={index}
+      total={items.length}
+      canGoBack={nav.canGoBack}
+      free={nav.free}
+      onBack={() => setIndex((i) => Math.max(i - 1, 0))}
+      onNext={() => (last ? void finish() : setIndex((i) => i + 1))}
+      nextDisabled={busy || blocked || finishBlocked}
+      nextTitle={finishBlocked ? `Il reste ${remaining} contenu${remaining > 1 ? 's' : ''} à terminer : ouvrez le sommaire` : blockedReason(current?.item, timeLocked) && blocked ? blockedReason(current?.item, timeLocked) : undefined}
+      nextLabel={timeLocked ? `Patientez ${timeRemaining}s` : last ? (busy ? 'Enregistrement…' : 'Terminer') : 'Suivant'}
+      isLast={last}
+      entries={tocEntries(items.map((f) => f.item), isDone).map((e) => ({ ...e, title: (items[e.index].item as { title?: string; prompt?: string }).title || (items[e.index].item as { prompt?: string }).prompt || '' }))}
+      remaining={remaining}
+      onGo={setIndex}
+    />
   );
 
   // The mailbox owns the whole window (see PlayerShell's `immersive`).
   const immersive = isImmersiveItem(current?.item);
   return (
+    <CourseFilesProvider value={learnerFileUrlHook(base)}>
     <PlayerShell
       branding={course.branding}
       title={course.title}
@@ -268,9 +309,10 @@ export default function CoursePlayerPage() {
       banner={immersive && actionError ? <p role="alert" className="shrink-0 bg-rose-50 px-4 py-2 text-sm text-rose-700">Votre progression n’a pas pu être enregistrée. Réessayez.</p> : undefined}
     >
       {current && (current.item.type === 'QUESTION'
-        ? <LearnerQuestion key={current.item.id} question={current.item} answered={answered[current.item.id]} onAnswer={(ids) => answer(current.item as PlayerQuestion, ids)} />
-        : <CourseItemView key={current.item.id} item={current.item} player onItemCompleted={() => setSolvedInvestigations((s) => new Set(s).add(current.item.id))} />)}
+        ? <LearnerQuestion key={current.item.id} question={current.item} answered={answered[current.item.id]} seed={String(attemptNumber)} onAnswer={(ids) => answer(current.item as PlayerQuestion, ids)} />
+        : <CourseItemView key={current.item.id} item={current.item} player onItemCompleted={() => setSolvedInvestigations((s) => new Set(s).add(current.item.id))} onAcknowledge={acknowledge} acknowledged={acknowledged.has(current.item.id)} />)}
       {actionError && !immersive && <p role="alert" className="mt-6 text-sm text-rose-600">Votre progression n’a pas pu être enregistrée. Réessayez.</p>}
     </PlayerShell>
+    </CourseFilesProvider>
   );
 }

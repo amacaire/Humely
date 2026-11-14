@@ -34,11 +34,15 @@ import {
   generateRecommendations,
   type DatedEvent,
   type AggregateRiskResult,
+  type DimensionScores,
   type EmployeeRiskResult,
   type RecentFeatures,
   type RiskFactor,
 } from './engine';
 import { RiskRecommendationService } from './risk-recommendation.service';
+import { BAND_LABELS, BEHAVIOR_ACTIONS, BEHAVIOR_KEYS, bandOf, behaviorToWorkOn, behaviorsFromDimensions, describeObservations, maturityOf, type BehaviorKey } from './engine/behaviors';
+import { ORGANIZATION_ID, countIsRevealing, evaluateSuppression, type SuppressionVerdict } from './privacy-guard';
+import { EVOLUTION_LABELS, SUPPORT_LABELS, buildBehaviorCards, buildCoverageBlock, buildEffectsBlock, buildMaturityBlock, supportNeedOf, type Evolution } from './risk-presentation';
 
 export const RISK_PERIODS = { '30d': 30, '90d': 90, '180d': 180, '1y': 365 } as const;
 export type RiskPeriodKey = keyof typeof RISK_PERIODS;
@@ -46,6 +50,15 @@ export type RiskPeriodKey = keyof typeof RISK_PERIODS;
 const DAY_MS = 86_400_000;
 const CACHE_TTL_SECONDS = 300;
 const MODEL = CURRENT_MODEL.version;
+
+export type PrivacyEntry = { measured: number; verdict: SuppressionVerdict; measuredBy: Record<BehaviorKey, number>; lastExposureDays: number | null };
+export type PrivacyContext = { day: string | null; minGroupSize: number; org: PrivacyEntry; groups: Record<string, PrivacyEntry> };
+const zeroBehaviors = (): Record<BehaviorKey, number> => ({ recognize: 0, credentials: 0, report: 0, learn: 0 });
+const TREND_TO_EVOLUTION: Record<string, Evolution> = { IMPROVING: 'IMPROVING', STABLE: 'STEADY', DETERIORATING: 'DECLINING', INSUFFICIENT_DATA: 'INSUFFICIENT_DATA' };
+const SUPPRESSED_TEXT = {
+  TOO_FEW: (min: number) => `Données insuffisantes pour établir une mesure fiable : moins de ${min} personnes mesurées. Rien n’est affiché pour ne pas désigner quelqu’un.`,
+  COMPLEMENT: () => 'Ce groupe n’est pas affiché : avec les autres chiffres visibles, il permettrait de retrouver les résultats d’un petit nombre de personnes.',
+};
 
 type AggRow = typeof riskAggregateSnapshots.$inferSelect;
 type SnapRow = typeof riskSnapshots.$inferSelect;
@@ -129,6 +142,10 @@ export interface EmployeeListFilters {
   trend?: string;
   groupId?: string;
   dimension?: string;
+  /** A behaviour to work on (« recognize », « credentials », « report », « learn »): the people for whom it reads « À renforcer ». */
+  behavior?: string;
+  /** A need of support (PRIORITY, ADVISED, FOLLOW, ON_TRACK, NOT_MEASURED). */
+  support?: string;
   sort?: 'priority' | 'score' | 'name' | 'lastAssessment';
   /** Restrict to these people (resolved server-side from an Action Center rule; never taken from the client). */
   ids?: string[];
@@ -171,58 +188,165 @@ export class RiskQueryService {
     return row?.day ?? null;
   }
 
+  // ---- confidentiality (decided here, on the server, from the people actually measured) ------------------------
+
+  /**
+   * Who is measured, where, and which aggregates may be shown: the organisation, then each group, through the rules of privacy-guard.ts (too few people, deduction
+   * by difference). Cached with the overview (cleared with it when the threshold changes or scores are recalculated).
+   */
+  async privacyContext(organizationId: string): Promise<PrivacyContext> {
+    const key = `risk:organization:${organizationId}:privacy-v1`;
+    const cached = await this.cache.get<PrivacyContext>(key);
+    if (cached) return cached;
+    const minGroupSize = await this.privacy.minGroupSize(organizationId);
+    const day = await this.latestEmployeeDay(organizationId);
+    if (!day) return { day, minGroupSize, org: { measured: 0, verdict: { suppressed: true, reason: 'TOO_FEW' }, measuredBy: zeroBehaviors(), lastExposureDays: null }, groups: {} };
+
+    const rows = await this.database.client
+      .select({ employeeId: riskSnapshots.employeeId, score: riskSnapshots.score, dimensions: riskSnapshots.dimensions, lastExposureAt: riskSnapshots.lastExposureAt })
+      .from(riskSnapshots)
+      .innerJoin(employees, and(eq(employees.id, riskSnapshots.employeeId), eq(employees.organizationId, organizationId), isNull(employees.deletedAt)))
+      .where(and(eq(riskSnapshots.organizationId, organizationId), eq(riskSnapshots.calculationVersion, MODEL), eq(riskSnapshots.calculatedOn, day), isNotNull(riskSnapshots.score)));
+    const memberships = await this.database.client
+      .select({ employeeId: employeeGroups.employeeId, groupId: employeeGroups.groupId })
+      .from(employeeGroups)
+      .innerJoin(groups, and(eq(groups.id, employeeGroups.groupId), eq(groups.organizationId, organizationId)));
+
+    const byEmployee = new Map(rows.map((r) => [r.employeeId, r]));
+    const orgMembers = new Set(byEmployee.keys());
+    const groupMembers = new Map<string, Set<string>>();
+    for (const m of memberships) {
+      if (!byEmployee.has(m.employeeId)) continue;
+      const set = groupMembers.get(m.groupId) ?? new Set<string>();
+      set.add(m.employeeId);
+      groupMembers.set(m.groupId, set);
+    }
+    // A group with nobody measured is still a group: it is decided (and hidden) like any other.
+    const allGroups = await this.database.client.select({ id: groups.id }).from(groups).where(eq(groups.organizationId, organizationId));
+    for (const g of allGroups) if (!groupMembers.has(g.id)) groupMembers.set(g.id, new Set());
+
+    const verdicts = evaluateSuppression({ id: ORGANIZATION_ID, members: orgMembers }, [...groupMembers].map(([id, members]) => ({ id, members })), minGroupSize);
+    const describe = (ids: Iterable<string>) => {
+      const measuredBy = zeroBehaviors();
+      let last: Date | null = null;
+      for (const id of ids) {
+        const row = byEmployee.get(id)!;
+        const dims = row.dimensions as DimensionScores;
+        if (dims.phishing != null) measuredBy.recognize += 1;
+        if (dims.credential != null) measuredBy.credentials += 1;
+        if (dims.reporting != null) measuredBy.report += 1;
+        if (dims.trainingEngagement != null || dims.improvement != null) measuredBy.learn += 1;
+        if (row.lastExposureAt && (!last || row.lastExposureAt > last)) last = row.lastExposureAt;
+      }
+      return { measuredBy, lastExposureDays: last ? Math.max(0, Math.floor((Date.now() - last.getTime()) / DAY_MS)) : null };
+    };
+    const context: PrivacyContext = {
+      day,
+      minGroupSize,
+      org: { measured: orgMembers.size, verdict: verdicts.get(ORGANIZATION_ID)!, ...describe(orgMembers) },
+      groups: Object.fromEntries([...groupMembers].map(([id, members]) => [id, { measured: members.size, verdict: verdicts.get(id)!, ...describe(members) }])),
+    };
+    await this.cache.set(key, context, CACHE_TTL_SECONDS);
+    return context;
+  }
+
   // ---- overview -----------------------------------------------------------------------------------------
 
-  /** One aggregated payload for the whole dashboard. Cached in full, redacted per caller on the way out. */
+  /** One aggregated payload for the whole dashboard. Cached in full — the confidentiality rules are applied when it is built, so every reader gets the same protected figures. */
   async getOverview(organizationId: string, options: { period: RiskPeriodKey; groupId?: string | null; canSeeIndividuals: boolean }): Promise<OverviewPayload> {
     const groupId = options.groupId ?? null;
     if (groupId) await this.assertGroup(organizationId, groupId);
-    const key = `risk:organization:${organizationId}:overview:${options.period}:${groupId ?? 'all'}`;
+    const key = `risk:organization:${organizationId}:overview-v2:${options.period}:${groupId ?? 'all'}`;
     const cached = await this.cache.get<OverviewPayload>(key);
     const payload: OverviewPayload = cached ?? (await this.buildOverview(organizationId, options.period, groupId));
     if (!cached) await this.cache.set(key, payload, CACHE_TTL_SECONDS);
-    return options.canSeeIndividuals ? { ...payload, individualAccess: true } : { ...payload, attentionEmployees: null, individualAccess: false };
+    // `individualAccess` only tells the screen whether to offer the way to the people list: no individual figure is part of this payload, for anybody.
+    return { ...payload, individualAccess: options.canSeeIndividuals };
   }
 
   private async buildOverview(organizationId: string, period: RiskPeriodKey, groupId: string | null): Promise<OverviewPayload> {
     const days = RISK_PERIODS[period];
     const latest = await this.latestAggregate(organizationId, groupId);
     const model = { version: MODEL, name: 'Modèle HRM v1' };
+    const privacy = await this.privacyContext(organizationId);
+    const min = privacy.minGroupSize;
+    const scope = groupId ? 'GROUP' : 'ORGANIZATION';
+    const entry = groupId ? privacy.groups[groupId] : privacy.org;
+    const verdict: SuppressionVerdict = entry?.verdict ?? { suppressed: true, reason: 'TOO_FEW' };
+    const base = { schema: 2, period, scope, model, minGroupSize: min, individualAccess: false };
+    const nothing = { hero: null, maturity: null, behaviors: null, kpis: null, series: [], markers: [], distribution: null, dimensions: null, topRiskDrivers: [], positiveSignals: [], recommendations: [], priorityActions: [], groups: [], interventions: null };
+
     if (!latest) {
-      return { state: 'NO_DATA', period, model, hero: null, kpis: null, series: [], markers: [], distribution: null, dimensions: null, topRiskDrivers: [], positiveSignals: [], recommendations: [], groups: [], attentionEmployees: [], executiveSummary: buildExecutiveSummary({ current: aggregateFromRow(this.emptyRow(organizationId)), change30: null }), interventions: null, scope: groupId ? 'GROUP' : 'ORGANIZATION', calculatedAt: null };
+      return { ...base, ...nothing, state: 'NO_DATA', suppressed: false, suppressedReason: null, coverage: buildCoverageBlock({ total: 0, measured: 0, measuredBy: zeroBehaviors(), minGroupSize: min, confidence: 0, daysSinceLastExposure: null }), executiveSummary: buildExecutiveSummary({ current: aggregateFromRow(this.emptyRow(organizationId)), change30: null }), calculatedAt: null };
     }
 
     const agg = aggregateFromRow(latest);
+    // Below the threshold — or deducible by difference from what else is shown — NOTHING collective leaves here: not a score, a curve, a count of people per level.
+    if (verdict.suppressed) {
+      return {
+        ...base, ...nothing,
+        state: 'SUPPRESSED',
+        suppressed: true,
+        suppressedReason: verdict.reason,
+        calculatedAt: latest.calculatedAt,
+        calculatedOn: latest.calculatedOn,
+        coverage: buildCoverageBlock({ total: agg.totalEmployees, measured: entry?.measured ?? 0, measuredBy: entry?.measuredBy ?? zeroBehaviors(), minGroupSize: min, confidence: 0, daysSinceLastExposure: null }),
+        executiveSummary: verdict.reason === 'COMPLEMENT' ? SUPPRESSED_TEXT.COMPLEMENT() : SUPPRESSED_TEXT.TOO_FEW(min),
+      };
+    }
+
     const from = shiftDay(latest.calculatedOn, -days);
-    const series = await this.database.client
-      .select({ date: riskAggregateSnapshots.calculatedOn, score: riskAggregateSnapshots.score, confidence: riskAggregateSnapshots.confidence })
+    const seriesRows = await this.database.client
+      .select({ date: riskAggregateSnapshots.calculatedOn, score: riskAggregateSnapshots.score, confidence: riskAggregateSnapshots.confidence, measured: riskAggregateSnapshots.measuredCount })
       .from(riskAggregateSnapshots)
       .where(and(this.aggScope(organizationId, groupId), gte(riskAggregateSnapshots.calculatedOn, from), isNotNull(riskAggregateSnapshots.score)))
       .orderBy(asc(riskAggregateSnapshots.calculatedOn));
+    // A past day measured on fewer people than the threshold is not shown either (the curve would be those people).
+    const series = seriesRows.filter((p) => p.measured >= min).map((p) => ({ date: p.date, score: p.score, maturity: maturityOf(p.score), confidence: p.confidence }));
 
-    const [previous] = await this.database.client
+    const [previousRow] = await this.database.client
       .select()
       .from(riskAggregateSnapshots)
       .where(and(this.aggScope(organizationId, groupId), lte(riskAggregateSnapshots.calculatedOn, from)))
       .orderBy(desc(riskAggregateSnapshots.calculatedOn))
       .limit(1);
+    const previous = previousRow && !previousRow.suppressed && previousRow.measuredCount >= min ? previousRow : null;
     const prev = previous ? aggregateFromRow(previous) : null;
+    const minConfidence = CURRENT_MODEL.trend.minConfidence;
     const delta = (a: number | null | undefined, b: number | null | undefined) => (a !== null && a !== undefined && b !== null && b !== undefined ? Math.round(a - b) : null);
-    const rateDelta = (a: number | null, b: number | null | undefined) => (a !== null && b !== null && b !== undefined ? Math.round((a - b) * 100) : null);
 
-    const recs = await this.recommendations.listOpen(organizationId, groupId, 8);
+    const recs = (await this.recommendations.listOpen(organizationId, groupId, 8)).filter((r) => r.ruleCode !== 'EXPAND_MEASUREMENT');
     const interventions = groupId ? null : await this.interventionSummary(organizationId, days);
+    const lastExposureDays = entry?.lastExposureDays ?? null;
+    const measuredBy = entry?.measuredBy ?? zeroBehaviors();
+
+    const maturity = buildMaturityBlock({ riskIndex: agg.score, previousRiskIndex: prev?.score ?? null, confidence: agg.confidence, previousConfidence: prev?.confidence ?? null, dataState: agg.dataState });
+    const behaviors = buildBehaviorCards({
+      dimensions: agg.dimensions,
+      previousDimensions: prev?.dimensions ?? null,
+      previousReliable: Boolean(prev && prev.confidence >= minConfidence),
+      currentReliable: agg.confidence >= minConfidence,
+      rates: agg.rates,
+      total: agg.totalEmployees,
+      measuredBy,
+      minGroupSize: min,
+    });
+    const drivers = (list: Array<{ type: string; employeesAffected: number }>) => list.filter((d) => !countIsRevealing(d.employeesAffected, agg.measuredEmployees, min));
+    // A level held by fewer people than the threshold is not counted: « 1 personne au niveau très élevé » is one person.
+    const levelCounts = Object.fromEntries(Object.entries(agg.distribution).map(([level, n]) => [level, level === 'unmeasured' || n === 0 || n >= min ? n : null]));
+    const levelPercent = Object.fromEntries(Object.entries(agg.distributionPercent).map(([level, n]) => [level, (agg.distribution as Record<string, number>)[level] === 0 || (agg.distribution as Record<string, number>)[level] >= min ? n : null]));
 
     return {
+      ...base,
       state: agg.dataState,
-      // The organisation's confidentiality threshold (Paramètres → Human Risk): pages and exports quote it, never a fixed 5.
-      minGroupSize: await this.privacy.minGroupSize(organizationId),
-      period,
-      scope: groupId ? 'GROUP' : 'ORGANIZATION',
-      model,
+      suppressed: false,
+      suppressedReason: null,
       calculatedAt: latest.calculatedAt,
       calculatedOn: latest.calculatedOn,
-      suppressed: agg.suppressed,
+      // The headline, from the maturity (100 − risk index). The risk index stays available in `hero` for the detail views, the exports and the assistant.
+      maturity,
+      behaviors,
+      coverage: buildCoverageBlock({ total: agg.totalEmployees, measured: agg.measuredEmployees, measuredBy, minGroupSize: min, confidence: agg.confidence, daysSinceLastExposure: lastExposureDays }),
       hero: {
         score: agg.score,
         riskLevel: agg.riskLevel,
@@ -237,30 +361,17 @@ export class RiskQueryService {
         users: agg.totalEmployees,
         measured: agg.measuredEmployees,
       },
-      kpis: {
-        humanRisk: { value: agg.score, delta: delta(agg.score, prev?.score) },
-        phishing: { value: agg.dimensions.phishing, delta: delta(agg.dimensions.phishing, prev?.dimensions.phishing) },
-        reportingRate: { value: agg.rates.reportRate90 === null ? null : Math.round(agg.rates.reportRate90 * 100), delta: rateDelta(agg.rates.reportRate90, prev?.rates.reportRate90) },
-        trainingEffectiveness: interventions ? { averageReduction: interventions.averageReduction, measured: interventions.measured, improved: interventions.improved } : null,
-        coverage: { value: latest.coveragePercent, delta: previous && previous.measuredCount > 0 ? latest.coveragePercent - previous.coveragePercent : null },
-      },
       series,
       markers: await this.markers(organizationId, from),
-      distribution: { counts: agg.distribution, percent: agg.distributionPercent },
-      // `configDependent`: "Non mesurée" on `credential` can mean "no simulation this period included
-      // a fake login page" (a campaign-configuration fact) rather than a real lack of data — unlike
-      // every other dimension, where null really does mean nobody has been tested on it at all. Reuses
-      // the same predicate the scoring fix (docs/audits/risque-humain-audit.md §11.4) relies on, so the
-      // UI note and the engine's own treatment of this dimension can never drift apart.
+      distribution: { counts: levelCounts, percent: levelPercent },
       dimensions: DIMENSION_KEYS.map((k) => ({ key: k, label: DIMENSION_LABELS[k], value: agg.dimensions[k], configDependent: k === 'credential' && creditsCredentialAtPrior(agg.dimensions) })),
-      topRiskDrivers: agg.topRiskDrivers.map((d) => ({ ...d, label: factorLabel(d.type) })),
-      positiveSignals: agg.positiveDrivers.map((d) => ({ ...d, label: factorLabel(d.type) })),
+      topRiskDrivers: drivers(agg.topRiskDrivers).map((d) => ({ ...d, label: factorLabel(d.type) })),
+      positiveSignals: drivers(agg.positiveDrivers).map((d) => ({ ...d, label: factorLabel(d.type) })),
       recommendations: recs.map(recView),
       priorityActions: recs.slice(0, 3).map(recView),
-      groups: groupId ? [] : await this.groupRows(organizationId, latest.calculatedOn),
-      attentionEmployees: await this.attentionEmployees(organizationId, groupId),
-      executiveSummary: buildExecutiveSummary({ current: agg, change30: latest.change30d }),
-      interventions,
+      groups: groupId ? [] : await this.groupRows(organizationId, latest.calculatedOn, privacy),
+      executiveSummary: buildExecutiveSummary({ current: agg, change30: previous ? latest.change30d : null }),
+      interventions: interventions && interventions.measured >= min ? interventions : interventions ? { ...interventions, improved: null, averageReduction: null } : null,
     };
   }
 
@@ -288,7 +399,8 @@ export class RiskQueryService {
     ];
   }
 
-  private async groupRows(organizationId: string, day: string) {
+  private async groupRows(organizationId: string, day: string, privacy?: PrivacyContext) {
+    const context = privacy ?? (await this.privacyContext(organizationId));
     const rows = await this.database.client
       .select({ row: riskAggregateSnapshots, name: groups.name })
       .from(riskAggregateSnapshots)
@@ -297,43 +409,45 @@ export class RiskQueryService {
     return rows
       .map(({ row, name }) => {
         const rates = row.rates as AggregateRiskResult['rates'];
+        const entry = context.groups[row.groupId!];
+        // Hidden for everybody — whatever their permissions — when too few people are measured or when it could be rebuilt by difference with other figures shown.
+        const verdict: SuppressionVerdict = entry?.verdict ?? { suppressed: true, reason: 'TOO_FEW' };
+        const hidden = verdict.suppressed || row.suppressed || row.measuredCount < context.minGroupSize;
+        const maturity = hidden ? null : maturityOf(row.score);
+        const workOn = hidden ? null : behaviorToWorkOn(row.dimensions as DimensionScores);
         return {
           groupId: row.groupId,
           name,
           users: row.userCount,
-          measured: row.measuredCount,
-          suppressed: row.suppressed,
-          score: row.suppressed ? null : row.score,
-          riskLevel: row.suppressed ? null : row.riskLevel,
-          trend: row.suppressed ? 'INSUFFICIENT_DATA' : row.trend,
-          confidence: row.suppressed ? null : row.confidence,
-          clickRate: row.suppressed || rates.clickRate90 === null || rates.clickRate90 === undefined ? null : Math.round(rates.clickRate90 * 100),
-          reportingRate: row.suppressed || rates.reportRate90 === null || rates.reportRate90 === undefined ? null : Math.round(rates.reportRate90 * 100),
-          coverage: row.coveragePercent,
+          measured: hidden ? null : row.measuredCount,
+          suppressed: hidden,
+          suppressedReason: hidden ? (verdict.suppressed ? verdict.reason : 'TOO_FEW') : null,
+          maturity,
+          band: bandOf(maturity),
+          // Risk index (internal): kept for the readers that still use it (dashboard « teams », exports).
+          score: hidden ? null : row.score,
+          riskLevel: hidden ? null : row.riskLevel,
+          trend: hidden ? 'INSUFFICIENT_DATA' : row.trend,
+          evolution: hidden ? 'INSUFFICIENT_DATA' : TREND_TO_EVOLUTION[row.trend] ?? 'INSUFFICIENT_DATA',
+          confidence: hidden ? null : row.confidence,
+          clickRate: hidden || rates.clickRate90 === null || rates.clickRate90 === undefined ? null : Math.round(rates.clickRate90 * 100),
+          reportingRate: hidden || rates.reportRate90 === null || rates.reportRate90 === undefined ? null : Math.round(rates.reportRate90 * 100),
+          coverage: hidden ? null : row.coveragePercent,
+          workOn: workOn ? { key: workOn.key, label: workOn.label, band: workOn.band } : null,
         };
       })
-      .sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
-  }
-
-  private async attentionEmployees(organizationId: string, groupId: string | null) {
-    const day = await this.latestEmployeeDay(organizationId);
-    if (!day) return [];
-    const conditions: SQL[] = [eq(riskSnapshots.organizationId, organizationId), eq(riskSnapshots.calculationVersion, MODEL), eq(riskSnapshots.calculatedOn, day), isNotNull(riskSnapshots.score), isNull(employees.deletedAt), gte(riskSnapshots.priority, 25)];
-    if (groupId) conditions.push(inArray(riskSnapshots.employeeId, this.database.client.select({ id: employeeGroups.employeeId }).from(employeeGroups).where(eq(employeeGroups.groupId, groupId))));
-    const rows = await this.database.client
-      .select({ snap: riskSnapshots, firstName: employees.firstName, lastName: employees.lastName })
-      .from(riskSnapshots)
-      .innerJoin(employees, and(eq(employees.id, riskSnapshots.employeeId), eq(employees.organizationId, organizationId)))
-      .where(and(...conditions))
-      .orderBy(desc(riskSnapshots.priority))
-      .limit(8);
-    return rows.map(({ snap, firstName, lastName }) => this.employeeListItem(snap, `${firstName} ${lastName}`.trim(), undefined));
+      // Where to act first (lowest maturity), never a ranking of people; hidden groups last.
+      .sort((a, b) => (a.maturity ?? 1000) - (b.maturity ?? 1000) || a.name.localeCompare(b.name, 'fr'));
   }
 
   // ---- employees ----------------------------------------------------------------------------------------
 
+  /** One person of the list: the model's readings, then what a supporter needs — how urgent, which behaviour to work on, and the way to act. Facts and needs, never a verdict. */
   private employeeListItem(snap: SnapRow, name: string, email: string | undefined) {
     const factors = (snap.factors as RiskFactor[]).filter((f) => f.direction === 'RISK_INCREASING');
+    const dimensions = snap.dimensions as DimensionScores;
+    const need = supportNeedOf(snap.priority, snap.score);
+    const workOn = behaviorToWorkOn(dimensions);
     return {
       employeeId: snap.employeeId,
       name,
@@ -341,17 +455,44 @@ export class RiskQueryService {
       score: snap.score,
       riskLevel: snap.riskLevel,
       riskLevelLabel: snap.riskLevel ? RISK_LEVEL_LABELS[snap.riskLevel] : null,
+      maturity: maturityOf(snap.score),
       confidence: snap.confidence,
       dataState: snap.dataState,
       trend: snap.trend,
+      evolution: TREND_TO_EVOLUTION[snap.trend] ?? 'INSUFFICIENT_DATA',
       trendChange: snap.trendChange,
       trendWindowDays: snap.trendWindowDays,
       momentum: snap.momentum,
       priority: snap.priority,
+      support: { need, label: SUPPORT_LABELS[need] },
+      workOn: workOn ? { key: workOn.key, label: workOn.label, band: workOn.band } : null,
+      action: workOn && workOn.band !== 'SOLID' ? BEHAVIOR_ACTIONS[workOn.key] : null,
       topFactor: factors[0] ? { type: factors[0].type, label: factorLabel(factors[0].type) } : null,
       lastAssessmentAt: snap.lastExposureAt,
       nextAction: snap.nextAction,
     };
+  }
+
+  /** SQL: the people for whom this behaviour reads « À renforcer » (maturity below 50) — the same reading as the cards, over the same dimensions and weights. */
+  private behaviorToReinforce(key: BehaviorKey): SQL {
+    const dim = (k: string) => sql`(${riskSnapshots.dimensions} ->> ${k})::numeric`;
+    if (key === 'recognize') return sql`${dim('phishing')} > 50`;
+    if (key === 'credentials') return sql`${dim('credential')} > 50`;
+    if (key === 'report') return sql`${dim('reporting')} > 50`;
+    const w = CURRENT_MODEL.dimensionWeights;
+    return sql`(coalesce((100 - ${dim('trainingEngagement')}) * ${w.trainingEngagement}, 0) + coalesce((100 - ${dim('improvement')}) * ${w.improvement}, 0)) / nullif((case when ${dim('trainingEngagement')} is null then 0 else ${w.trainingEngagement} end) + (case when ${dim('improvement')} is null then 0 else ${w.improvement} end), 0) < 50`;
+  }
+
+  private supportCondition(need: string): SQL | null {
+    const measured = sql`${riskSnapshots.score} is not null`;
+    switch (need) {
+      case 'PRIORITY': return sql`${measured} and ${riskSnapshots.priority} >= 60`;
+      case 'ADVISED': return sql`${measured} and ${riskSnapshots.priority} >= 40 and ${riskSnapshots.priority} < 60`;
+      case 'FOLLOW': return sql`${measured} and ${riskSnapshots.priority} >= 22 and ${riskSnapshots.priority} < 40`;
+      case 'ON_TRACK': return sql`${measured} and ${riskSnapshots.priority} < 22`;
+      case 'NOT_MEASURED': return sql`${riskSnapshots.score} is null`;
+      default: return null;
+    }
   }
 
   async listEmployees(organizationId: string, filters: EmployeeListFilters) {
@@ -373,6 +514,9 @@ export class RiskQueryService {
     if (filters.dimension && (DIMENSION_KEYS as readonly string[]).includes(filters.dimension)) {
       conditions.push(sql`(${riskSnapshots.dimensions} ->> ${filters.dimension})::int >= ${CURRENT_MODEL.recommendation.highDimension}`);
     }
+    if (filters.behavior && (BEHAVIOR_KEYS as readonly string[]).includes(filters.behavior)) conditions.push(this.behaviorToReinforce(filters.behavior as BehaviorKey));
+    const supportCondition = filters.support ? this.supportCondition(filters.support) : null;
+    if (supportCondition) conditions.push(supportCondition);
     const search = filters.search?.trim();
     if (search) {
       const term = escapeLike(search);
@@ -387,7 +531,23 @@ export class RiskQueryService {
       base.where(where).orderBy(...order).limit(limit).offset((page - 1) * limit),
       this.database.client.select({ value: count() }).from(riskSnapshots).innerJoin(employees, and(eq(employees.id, riskSnapshots.employeeId), eq(employees.organizationId, organizationId))).where(where),
     ]);
-    return { items: rows.map((r) => this.employeeListItem(r.snap, `${r.firstName} ${r.lastName}`.trim(), r.email)), total: Number(totals[0]?.value ?? 0), page, limit, calculatedOn: day };
+    // The shape of the whole population (not of the current search): how many people are in each need of support, for the filters at the top of the page.
+    const scope: SQL[] = [eq(riskSnapshots.organizationId, organizationId), eq(riskSnapshots.calculationVersion, MODEL), eq(riskSnapshots.calculatedOn, day), isNull(employees.deletedAt)];
+    if (filters.scopedIds) scope.push(filters.scopedIds.length ? inArray(riskSnapshots.employeeId, filters.scopedIds) : sql`false`);
+    const [counts] = await this.database.client
+      .select({
+        total: count(),
+        priority: sql<number>`count(*) filter (where ${riskSnapshots.score} is not null and ${riskSnapshots.priority} >= 60)`,
+        advised: sql<number>`count(*) filter (where ${riskSnapshots.score} is not null and ${riskSnapshots.priority} >= 40 and ${riskSnapshots.priority} < 60)`,
+        follow: sql<number>`count(*) filter (where ${riskSnapshots.score} is not null and ${riskSnapshots.priority} >= 22 and ${riskSnapshots.priority} < 40)`,
+        onTrack: sql<number>`count(*) filter (where ${riskSnapshots.score} is not null and ${riskSnapshots.priority} < 22)`,
+        notMeasured: sql<number>`count(*) filter (where ${riskSnapshots.score} is null)`,
+      })
+      .from(riskSnapshots)
+      .innerJoin(employees, and(eq(employees.id, riskSnapshots.employeeId), eq(employees.organizationId, organizationId)))
+      .where(and(...scope));
+    const summary = { total: Number(counts?.total ?? 0), PRIORITY: Number(counts?.priority ?? 0), ADVISED: Number(counts?.advised ?? 0), FOLLOW: Number(counts?.follow ?? 0), ON_TRACK: Number(counts?.onTrack ?? 0), NOT_MEASURED: Number(counts?.notMeasured ?? 0) };
+    return { items: rows.map((r) => this.employeeListItem(r.snap, `${r.firstName} ${r.lastName}`.trim(), r.email)), total: Number(totals[0]?.value ?? 0), page, limit, calculatedOn: day, summary };
   }
 
   async getEmployee(organizationId: string, employeeId: string, scopedIds: string[] | null = null) {
@@ -399,7 +559,7 @@ export class RiskQueryService {
       .where(and(eq(employees.id, employeeId), eq(employees.organizationId, organizationId)));
     if (!employee || employee.deletedAt) throw new NotFoundException('Employé introuvable.');
 
-    const key = `risk:employee:${organizationId}:${employeeId}`;
+    const key = `risk:employee:${organizationId}:v2:${employeeId}`;
     const cached = await this.cache.get<Record<string, unknown>>(key);
     if (cached) return cached;
 
@@ -414,7 +574,7 @@ export class RiskQueryService {
 
     const base = { employee: { id: employee.id, name: `${employee.firstName} ${employee.lastName}`.trim(), email: employee.email, groups: groupRows }, model: { version: MODEL, name: 'Modèle HRM v1' } };
     if (!latest) {
-      const empty = { ...base, state: 'NO_DATA', current: null, history: [], dimensions: null, riskDrivers: [], positiveSignals: [], recommendations: [], combinations: [], movements: [], timeline: await this.timeline(organizationId, employeeId), interventions: [] };
+      const empty = { ...base, state: 'NO_DATA', current: null, history: [], behaviors: null, observations: [], support: null, workOn: null, suggestedActions: [], riskDrivers: [], positiveSignals: [], recommendations: [], combinations: [], movements: [], timeline: await this.timeline(organizationId, employeeId), interventions: [] };
       await this.cache.set(key, empty, CACHE_TTL_SECONDS);
       return empty;
     }
@@ -430,6 +590,8 @@ export class RiskQueryService {
       calculatedOn: latest.calculatedOn,
       current: {
         score: result.score,
+        maturity: maturityOf(result.score),
+        evolution: TREND_TO_EVOLUTION[result.trend] ?? 'INSUFFICIENT_DATA',
         riskLevel: result.riskLevel,
         riskLevelLabel: result.riskLevel ? RISK_LEVEL_LABELS[result.riskLevel] : null,
         confidence: result.confidence,
@@ -444,8 +606,13 @@ export class RiskQueryService {
         lastAssessmentAt: result.lastExposureAt,
         exposureCount: result.exposureCount,
       },
-      history: [...history].reverse().filter((h) => h.score !== null).map((h) => ({ date: h.calculatedOn, score: h.score, confidence: h.confidence })),
-      dimensions: DIMENSION_KEYS.map((k) => ({ key: k, label: DIMENSION_LABELS[k], value: result.dimensions[k], configDependent: k === 'credential' && creditsCredentialAtPrior(result.dimensions) })),
+      history: [...history].reverse().filter((h) => h.score !== null).map((h) => ({ date: h.calculatedOn, score: h.score, maturity: maturityOf(h.score), confidence: h.confidence })),
+      support: { need: supportNeedOf(result.priority, result.score), label: SUPPORT_LABELS[supportNeedOf(result.priority, result.score)] },
+      // The four behaviours, as the dashboard shows them (same bands), with what was observed — counts, never a judgement. A behaviour not measured is not a weak one.
+      behaviors: behaviorsFromDimensions(result.dimensions).map((b) => ({ ...b, bandLabel: BAND_LABELS[b.band], finding: this.behaviorFinding(b.key, result.features, b.band), configDependent: b.key === 'credentials' && creditsCredentialAtPrior(result.dimensions) })),
+      observations: describeObservations(result.features),
+      workOn: this.workOn(result),
+      suggestedActions: this.suggestedActions(result, employeeId),
       riskDrivers: increasing.slice(0, 3),
       allFactors: [...increasing, ...reducing],
       positiveSignals: [...reducing.slice(0, 3), ...result.positiveSignals.map((p) => ({ ...p, label: factorLabel(p.type) }))],
@@ -457,6 +624,36 @@ export class RiskQueryService {
     };
     await this.cache.set(key, payload, CACHE_TTL_SECONDS);
     return payload;
+  }
+
+  /** The behaviour to start with for this person, or null when nothing is measured / everything is solid. */
+  private workOn(result: EmployeeRiskResult) {
+    const behavior = behaviorToWorkOn(result.dimensions);
+    return behavior && behavior.band !== 'SOLID' ? { key: behavior.key, label: behavior.label, band: behavior.band } : null;
+  }
+
+  /** What the person in charge can do next, through the screens that already exist (assign a course, a new simulation, a programme). Nothing is sent from here. */
+  private suggestedActions(result: EmployeeRiskResult, employeeId: string) {
+    const actions: Array<{ code: string; label: string; href: string | null }> = [];
+    const need = supportNeedOf(result.priority, result.score);
+    const work = this.workOn(result);
+    if (result.score !== null && need !== 'ON_TRACK') actions.push({ code: 'ASSIGN_TRAINING', label: 'Proposer une formation', href: null });
+    if (work && work.key !== 'learn') actions.push({ code: 'NEW_SIMULATION', label: 'Prévoir une nouvelle simulation', href: '/campaigns?create=1' });
+    if (work) actions.push({ code: 'PROGRAM', label: 'Inclure dans un programme de formation', href: `/programs?create=1&preset=${work.key}&employee=${employeeId}` });
+    if (result.score === null) actions.push({ code: 'NEW_SIMULATION', label: 'Inclure dans une prochaine simulation', href: '/campaigns?create=1' });
+    return actions;
+  }
+
+  /** One factual sentence per behaviour, from the counts the model holds (90 days). */
+  private behaviorFinding(key: BehaviorKey, f: RecentFeatures, band: string): string {
+    if (band === 'NOT_MEASURED') return key === 'credentials' ? 'Aucune simulation avec fausse page de connexion reçue : rien à mesurer.' : key === 'learn' ? 'Aucune formation assignée ou terminée sur la période.' : 'Pas encore mesuré.';
+    const n = f.exposures90;
+    switch (key) {
+      case 'recognize': return `Interaction avec le lien dans ${f.clicks90} simulation${f.clicks90 > 1 ? 's' : ''} sur ${n} (90 jours).`;
+      case 'credentials': return f.credential90 === 0 ? `Aucune saisie sur une page de connexion simulée (${n} simulation${n > 1 ? 's' : ''}, 90 jours).` : `Saisie sur une page de connexion simulée dans ${f.credential90} simulation${f.credential90 > 1 ? 's' : ''} sur ${n} (90 jours).`;
+      case 'report': return `${f.reported90} simulation${f.reported90 > 1 ? 's' : ''} signalée${f.reported90 > 1 ? 's' : ''} sur ${n} (90 jours).`;
+      case 'learn': return f.trainingAssigned > 0 ? `${f.trainingCompleted} formation${f.trainingCompleted > 1 ? 's' : ''} terminée${f.trainingCompleted > 1 ? 's' : ''} sur ${f.trainingAssigned} assignée${f.trainingAssigned > 1 ? 's' : ''}.` : 'Aucune formation assignée.';
+    }
   }
 
   private async timeline(organizationId: string, employeeId: string) {

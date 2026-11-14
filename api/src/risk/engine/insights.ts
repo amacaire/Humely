@@ -1,14 +1,13 @@
-import { CURRENT_MODEL, levelForScore, type RiskModelConfig } from './config';
-import { aggregateRisk } from './aggregation';
-import type { AggregateRiskResult, BehavioralSignal, CoreRiskResult, DimensionKey, EmployeeRiskResult, RiskSeverity } from './types';
+import { CURRENT_MODEL, type RiskModelConfig } from './config';
+import type { CoreRiskResult, DimensionKey, RiskSeverity } from './types';
 
 /**
  * Human Risk "insights": what to DO with the score. Everything here is a pure read of what the model already computed — none of it
  * changes a score, so HRM_V1 stays untouched and the history stays comparable. Parameters live in RISK_INSIGHTS_V1 (never scattered),
  * and every rule carries its written justification so it can be audited and explained on screen.
  *
- * Contents: risk COMBINATIONS (3 documented rules), ACTION PRIORITY (bounded factors → a band), the WHAT-IF helpers (a deterministic
- * re-run of the model on modified inputs) and the ATTRIBUTION of a score movement to the events that explain it.
+ * Contents: risk COMBINATIONS (3 documented rules), ACTION PRIORITY (bounded factors → a band) and the ATTRIBUTION of a score movement to the events that explain it.
+ * (The « Et si… ? » simulator was removed: it applied an average to people who had not followed the intervention. Effects are now only READ, after the fact.)
  */
 export const RISK_INSIGHTS_V1 = {
   version: 'INSIGHTS_V1',
@@ -26,10 +25,6 @@ export const RISK_INSIGHTS_V1 = {
     floors: { impact: 0.4, confidence: 0.5, reach: 0.3 },
     /** Minimum score of each band (0-100). */
     bands: { CRITICAL: 60, HIGH: 40, MEDIUM: 22 },
-  },
-  simulator: {
-    /** A "train these people" estimate is only made from at least this many MEASURED interventions of the organisation. */
-    minMeasuredInterventions: 5,
   },
   attribution: { minDelta: 3, maxItems: 5, maxEventsPerItem: 3 },
 } as const;
@@ -178,6 +173,21 @@ export const ACTION_PROFILES: Record<string, { severity: RiskSeverity; impact: I
   NO_REMEDIATION_AFTER_FAILURE: { severity: COMBINATION_CATALOG.NO_REMEDIATION_AFTER_FAILURE.severity, impact: { kind: 'DIMENSION', dimension: 'phishing' } },
 };
 
+/** How we will know a finding was dealt with — what to look at, and when it resolves by itself. Plain words, no internal index. */
+export const HOW_TO_KNOW: Record<string, string> = {
+  HIGH_CREDENTIAL_RISK: 'Au prochain test avec une fausse page de connexion : moins de saisies. Le constat se résout quand ces personnes ne le justifient plus.',
+  REPEATED_CREDENTIAL_EXPOSURE: 'Au prochain test avec une fausse page de connexion : aucune nouvelle saisie. Le constat se résout quand les chiffres ne le justifient plus.',
+  REPEATED_PHISHING_FAILURE: 'Au prochain test : moins de clics. Le constat se résout quand ces personnes repassent sous deux interactions sur 90 jours.',
+  LOW_REPORTING_RATE: 'Le taux de signalement des prochaines simulations augmente. Le constat se résout quand ces personnes signalent davantage.',
+  INTERACTION_WITHOUT_REPORTING: 'Les prochaines simulations sont davantage signalées. Le constat se résout quand le réflexe de signalement s’installe.',
+  TRAINING_NOT_COMPLETED: 'Les formations en attente passent à « terminées » (suivi dans le rapport de formation).',
+  NO_REMEDIATION_AFTER_FAILURE: 'Une formation est terminée après la dernière interaction ; son effet se lit au retest suivant.',
+  NO_RECENT_DATA: 'Une simulation est reçue dans les 90 jours : le constat disparaît à la prochaine mesure.',
+  GOOD_PROGRESS: 'Constat positif : il disparaît si la progression ne se confirme plus.',
+  SUCCESSFUL_RETEST: 'Constat positif : il disparaît si les retests réussis sortent de la fenêtre de mesure.',
+  BREACHED_ACCOUNTS: 'Les personnes concernées renouvellent leurs mots de passe ; l’analyse suivante ne les liste plus.',
+};
+
 /** 0..1: how much of the score is at stake for this person and this finding (a dimension's own value, or a documented constant). */
 export function impactFor(code: string, dimensions: CoreRiskResult['dimensions']): number {
   const profile = ACTION_PROFILES[code];
@@ -196,8 +206,8 @@ export function populationReason(code: string, affected: number, population: num
   const r = model.recommendation;
   switch (code) {
     case 'NO_RECENT_DATA': return `${n} sur ${population} ${many ? 'n’ont' : 'n’a'} reçu aucune simulation, ou aucune depuis plus de ${r.staleDataDays} jours.`;
-    case 'HIGH_CREDENTIAL_RISK': return `${n} ${have} une dimension « identifiants » d’au moins ${r.highDimension}/100.`;
-    case 'LOW_REPORTING_RATE': return `${n} ${many ? 'signalent' : 'signale'} rarement (dimension « signalement » d’au moins ${r.lowReportingDimension}/100 sur au moins 3 simulations).`;
+    case 'HIGH_CREDENTIAL_RISK': return `${n} ${have} une note de risque « identifiants » d’au moins ${r.highDimension}/100 (soit une maîtrise d’au plus ${100 - r.highDimension}/100).`;
+    case 'LOW_REPORTING_RATE': return `${n} ${many ? 'signalent' : 'signale'} rarement : note de risque « signalement » d’au moins ${r.lowReportingDimension}/100 (soit une maîtrise d’au plus ${100 - r.lowReportingDimension}/100), sur au moins 3 simulations.`;
     case 'REPEATED_PHISHING_FAILURE': return `${n} ${have} interagi au moins 2 fois avec des simulations de phishing sur 90 jours.`;
     case 'TRAINING_NOT_COMPLETED': return `${n} ${have} des formations assignées qui ne sont pas terminées.`;
     case 'GOOD_PROGRESS': return `${n} ${have} un risque en baisse, avec un niveau de confiance d’au moins ${r.goodProgressMinConfidence} %.`;
@@ -228,72 +238,6 @@ export function explainInsights(insights: InsightsConfig = RISK_INSIGHTS_V1) {
         { band: 'LOW', from: 0 },
       ],
     },
-    simulator: {
-      text: 'Le simulateur relance le modèle sur des données modifiées. Il calcule ce que le modèle sait calculer (engagement en formation) ; l’effet d’une formation sur le comportement n’est estimé qu’à partir des réductions mesurées chez vous, et seulement si elles sont assez nombreuses.',
-      minMeasuredInterventions: insights.simulator.minMeasuredInterventions,
-    },
-  };
-}
-
-// ---------------------------------------------------------------------------------------------
-// What-if (a deterministic re-run of the model on modified inputs — never a promise)
-// ---------------------------------------------------------------------------------------------
-
-/**
- * The assignments still open become completed "now". Marked `hypothetical`: it exists only inside the simulation. The model then
- * recomputes what it can really compute from this (engagement + completion credit); it cannot know whether behaviour will change.
- */
-export function withPendingTrainingsCompleted(signals: BehavioralSignal[], at: Date, model: RiskModelConfig = CURRENT_MODEL): BehavioralSignal[] {
-  const completed = new Set(signals.filter((s) => s.eventType === 'TRAINING_COMPLETED' && s.assignmentId).map((s) => s.assignmentId!));
-  const weight = model.weights.TRAINING_COMPLETED;
-  const added: BehavioralSignal[] = [];
-  for (const signal of signals) {
-    if (signal.eventType !== 'TRAINING_ASSIGNED' || !signal.assignmentId || completed.has(signal.assignmentId)) continue;
-    completed.add(signal.assignmentId);
-    added.push({
-      organizationId: signal.organizationId,
-      employeeId: signal.employeeId,
-      campaignId: signal.campaignId,
-      eventId: `${signal.assignmentId}:hypothetical-completed`,
-      assignmentId: signal.assignmentId,
-      eventType: 'TRAINING_COMPLETED',
-      category: weight.category,
-      weight: weight.baseWeight,
-      severity: weight.defaultSeverity,
-      occurredAt: at,
-      source: 'SIMULATION_SCENARIO',
-      metadata: { hypothetical: true },
-    });
-  }
-  return [...signals, ...added];
-}
-
-/** Lowers a person's score by an OBSERVED average reduction (never below 0), keeping everything else of the result as it was. */
-export function withMeasuredReduction(result: EmployeeRiskResult, reduction: number, model: RiskModelConfig = CURRENT_MODEL): EmployeeRiskResult {
-  if (result.score === null || reduction <= 0) return result;
-  const score = Math.max(0, Math.round(result.score - reduction));
-  return { ...result, score, riskLevel: levelForScore(score, model) };
-}
-
-export interface SimulationOutcome {
-  before: number | null;
-  after: number | null;
-  /** after − before, in points (negative = risk reduced). null when either side cannot be computed. */
-  change: number | null;
-  confidence: number;
-  dataState: AggregateRiskResult['dataState'];
-}
-
-/** Organisation score before/after, through the SAME aggregator as the real score (tail, confidence weights, suppression included). */
-export function simulateOrganization(current: EmployeeRiskResult[], replacements: Map<string, EmployeeRiskResult>, model: RiskModelConfig = CURRENT_MODEL): SimulationOutcome {
-  const before = aggregateRisk(current, 'ORGANIZATION', model);
-  const after = aggregateRisk(current.map((r) => replacements.get(r.employeeId) ?? r), 'ORGANIZATION', model);
-  return {
-    before: before.score,
-    after: after.score,
-    change: before.score !== null && after.score !== null ? after.score - before.score : null,
-    confidence: after.confidence,
-    dataState: after.dataState,
   };
 }
 

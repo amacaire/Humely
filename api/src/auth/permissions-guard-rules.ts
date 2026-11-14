@@ -20,19 +20,23 @@ export type PermissionSession = {
 
 export type PermissionDecision =
   | { allowed: true }
-  | { allowed: false; missing: string[]; shouldLogDenial: boolean };
+  | { allowed: false; missing: string[]; shouldLogDenial: boolean; /** The route declared neither a permission nor an exemption: a mistake in the code, not in the caller's rights. */ undeclared?: boolean };
 
 /**
  * Mirrors `PermissionsGuard.canActivate`'s logic exactly: the platform-admin bypass wins over
  * everything (including an empty/absent `required` list), then a route with no `@RequirePermissions`
- * passes unconditionally, then the caller's effective permissions must cover every required key.
+ * passes only if it carries an explicit exemption (`exempt`: AnyMember / AuthorizedInHandler) — an undeclared
+ * route is refused, least privilege being the default — then the caller's effective permissions must cover every required key.
  * `shouldLogDenial` is true only for the `administration.*` family — a routine denial on an ordinary
  * business permission is expected RBAC friction, not a privilege-escalation signal worth auditing
  * (docs/audits/permissions-audit.md §C SEC-8).
  */
-export function decidePermissionAccess(required: string[] | undefined, session: PermissionSession): PermissionDecision {
+export function decidePermissionAccess(required: string[] | undefined, session: PermissionSession, exempt = false): PermissionDecision {
   if (session.isPlatformAdmin) return { allowed: true };
-  if (!required || required.length === 0) return { allowed: true };
+  if (!required || required.length === 0) {
+    // Deny by default: a route under this guard must name its permission, or say (AnyMember / AuthorizedInHandler) that it needs none.
+    return exempt ? { allowed: true } : { allowed: false, missing: [], shouldLogDenial: false, undeclared: true };
+  }
 
   const effective = effectivePermissions(session.role!, session.grants, session.revokes, session.customRolePermissions);
   const missing = required.filter((key) => !effective.includes(key));

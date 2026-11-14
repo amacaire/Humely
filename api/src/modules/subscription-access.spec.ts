@@ -11,8 +11,8 @@ describe('hasProductAccess', () => {
     expect(hasProductAccess({ subscriptionStatus: 'trialing', trialEndsAt: null }, now)).toBe(true);
   });
 
-  it('denies access for a past_due or canceled subscription once the grace period has lapsed', () => {
-    const past = new Date('2026-01-01T00:00:00Z');
+  it('denies access for a past_due or canceled subscription once the consultation period has lapsed too', () => {
+    const past = new Date('2025-10-01T00:00:00Z');
     expect(hasProductAccess({ subscriptionStatus: 'past_due', trialEndsAt: past }, now)).toBe(false);
     expect(hasProductAccess({ subscriptionStatus: 'canceled', trialEndsAt: past }, now)).toBe(false);
   });
@@ -27,13 +27,19 @@ describe('hasProductAccess', () => {
     expect(hasProductAccess({ subscriptionStatus: null, trialEndsAt: future }, now)).toBe(true);
   });
 
-  it('denies access to a new organization whose grace period has lapsed with no subscription', () => {
+  it('keeps the data consultable for 30 days after the trial (read-only: the guards refuse every write)', () => {
     const past = new Date('2026-01-10T00:00:00Z');
-    expect(hasProductAccess({ subscriptionStatus: null, trialEndsAt: past }, now)).toBe(false);
+    expect(hasProductAccess({ subscriptionStatus: null, trialEndsAt: past }, now)).toBe(true);
   });
 
-  it('treats the trialEndsAt boundary itself as expired, not still valid', () => {
-    expect(hasProductAccess({ subscriptionStatus: null, trialEndsAt: now }, now)).toBe(false);
+  it('denies access once the 30 days of consultation are over', () => {
+    expect(hasProductAccess({ subscriptionStatus: null, trialEndsAt: new Date('2025-12-10T00:00:00Z') }, now)).toBe(false);
+    expect(hasProductAccess({ subscriptionStatus: null, trialEndsAt: new Date('2025-12-16T00:00:00Z') }, now)).toBe(false); // exactly 30 days: over
+    expect(hasProductAccess({ subscriptionStatus: null, trialEndsAt: new Date('2025-12-17T00:00:00Z') }, now)).toBe(true);
+  });
+
+  it('treats the trialEndsAt boundary itself as the start of the consultation period, not as a still-open trial', () => {
+    expect(hasProductAccess({ subscriptionStatus: null, trialEndsAt: now }, now)).toBe(true);
   });
 });
 

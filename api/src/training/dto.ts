@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { IsArray, IsIn, IsInt, IsObject, IsOptional, IsString, IsUrl, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import { IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUrl, IsUUID, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 import { TRAINING_DIFFICULTIES, TRAINING_SCOPES, TRAINING_SORTS, TRAINING_STATUSES, MAX_LIMIT } from './library-query';
 
 const trimmed = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -50,7 +50,15 @@ export class CreateTrainingDraftDto {
   @IsOptional() @IsIn(TRAINING_DIFFICULTIES) difficulty?: (typeof TRAINING_DIFFICULTIES)[number];
   // http allowed alongside https for the same reason as the slide sanitizer (rich-text.ts): the studio's own upload
   // endpoint can return a same-origin http URL in local dev. Rendered in <img> for every member of the organization.
-  @IsOptional() @IsUrl({ protocols: ['http', 'https'], require_protocol: true }) @MaxLength(2000) thumbnailUrl?: string;
+  @IsOptional() @IsUrl({ protocols: ['http', 'https'], require_protocol: true, require_tld: false }) @MaxLength(2000) thumbnailUrl?: string;
+  /** Start with one empty Text content already in the course (the "page blanche" path of the creation flow). */
+  @IsOptional() @IsBoolean() withFirstText?: boolean;
+}
+
+/** Start a new course from one of Humely's published models: the title is the author's, everything else comes from the model. */
+export class CreateFromModelDto {
+  @IsUUID() modelId!: string;
+  @Transform(trimmed) @IsString() @MinLength(1) @MaxLength(160) title!: string;
 }
 
 export class UpdateTrainingMetadataDto {
@@ -60,7 +68,7 @@ export class UpdateTrainingMetadataDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(480) durationMinutes?: number;
   @ValidateIf((_, value) => value !== null) @IsOptional() @IsIn(TRAINING_DIFFICULTIES) difficulty?: (typeof TRAINING_DIFFICULTIES)[number] | null;
   // http allowed alongside https (see CreateTrainingDraftDto above) — never javascript:/data:. Rendered in <img> for every member.
-  @ValidateIf((_, value) => value !== null) @IsOptional() @IsUrl({ protocols: ['http', 'https'], require_protocol: true }) @MaxLength(2000) thumbnailUrl?: string | null;
+  @ValidateIf((_, value) => value !== null) @IsOptional() @IsUrl({ protocols: ['http', 'https'], require_protocol: true, require_tld: false }) @MaxLength(2000) thumbnailUrl?: string | null;
 }
 
 /**
@@ -78,4 +86,33 @@ export class UpdateTrainingContentDto {
 export class AdminListTrainingsQueryDto {
   @IsOptional() @Transform(trimmed) @IsString() @MaxLength(100) search?: string;
   @IsOptional() @IsIn(TRAINING_STATUSES) status?: (typeof TRAINING_STATUSES)[number];
+}
+
+/** Humely staff create an interactive-activity template from a content of a course (`item`) and name its customisable parameters (training/course-activity.ts). */
+export class ActivityTemplateCreateDto {
+  @IsObject() item!: Record<string, unknown>;
+  @Transform(trimmed) @IsString() @MinLength(1) @MaxLength(200) title!: string;
+  @IsOptional() @Transform(trimmed) @IsString() @MaxLength(500) description?: string;
+  @IsOptional() @Transform(trimmed) @IsString() @MaxLength(500) objective?: string;
+  @IsOptional() @Transform(trimmed) @IsString() @MinLength(1) @MaxLength(100) category?: string;
+  @IsOptional() @IsIn(TRAINING_DIFFICULTIES) difficulty?: (typeof TRAINING_DIFFICULTIES)[number];
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(480) durationMinutes?: number;
+  @IsOptional() @IsArray() parameters?: unknown[];
+}
+
+export class ActivityTemplateUpdateDto {
+  @IsOptional() @IsObject() item?: Record<string, unknown>;
+  @IsOptional() @Transform(trimmed) @IsString() @MinLength(1) @MaxLength(200) title?: string;
+  @IsOptional() @Transform(trimmed) @IsString() @MaxLength(500) description?: string;
+  @IsOptional() @Transform(trimmed) @IsString() @MaxLength(500) objective?: string;
+  @IsOptional() @Transform(trimmed) @IsString() @MinLength(1) @MaxLength(100) category?: string;
+  @ValidateIf((_, value) => value !== null) @IsOptional() @IsIn(TRAINING_DIFFICULTIES) difficulty?: (typeof TRAINING_DIFFICULTIES)[number] | null;
+  @ValidateIf((_, value) => value !== null) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(480) durationMinutes?: number | null;
+  @IsOptional() @IsArray() parameters?: unknown[];
+}
+
+/** An organisation adds an activity of the library to one of its courses: the template and the values typed for its parameters. */
+export class InstantiateActivityDto {
+  @IsUUID() templateId!: string;
+  @IsOptional() @IsObject() values?: Record<string, unknown>;
 }

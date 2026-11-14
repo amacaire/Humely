@@ -12,8 +12,8 @@ export function typeset(text: string): string {
     .replace(/[\u202f\u2007\u2009]/g, NBSP)
     .replace(/[\u200b-\u200d\u2060\ufeff]/g, '')
     .replace(/(\d)[ \u00a0]?%/g, `$1${NBSP}%`)
-    .replace(/« ?/g, `«${NBSP}`)
-    .replace(/ ?»/g, `${NBSP}»`)
+    .replace(/«[ \u00a0]?/g, `«${NBSP}`)
+    .replace(/[ \u00a0]?»/g, `${NBSP}»`)
     .replace(/([A-Za-z\u00c0-\u00ff])'([A-Za-z\u00c0-\u00ff])/g, '$1\u2019$2');
 }
 
@@ -64,7 +64,7 @@ export const STATUS_LABELS: Record<string, string> = {
   DRAFT: 'Brouillon', SCHEDULED: 'Planifiée', QUEUED: 'En file', RUNNING: 'En cours', PAUSED: 'En pause', COMPLETED: 'Terminée', CANCELLED: 'Annulée', FAILED: 'Échec',
 };
 
-/** Same labels as the web app (web/src/components/campaigns/campaign-utils.ts). */
-export const OBJECTIVE_LABELS: Record<string, string> = {
-  REDUCE_CLICKS: 'Réduire les clics', IMPROVE_REPORTING: 'Améliorer le signalement', TEST_TEAM: 'Tester une équipe', RAISE_AWARENESS: 'Sensibiliser',
-};
+/** ASCII slug of a name: accents stripped by normalisation (not dropped), anything else becomes a hyphen. */
+export function slug(text: string, max = 48): string {
+  return text.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’']/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, max).replace(/-+$/g, '') || 'rapport';
+}

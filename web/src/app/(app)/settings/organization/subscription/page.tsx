@@ -1,18 +1,27 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { AlertTriangle, Check, Clock, CreditCard, ExternalLink, Loader2 } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Check, Clock, CreditCard, ExternalLink, Info, Loader2, Minus, Users, X } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiFetch, isStripeNotConfigured } from '../../../../../lib/api';
+import { apiFetch, isStripeNotConfigured, HttpError } from '../../../../../lib/api';
 import { useToast } from '../../../../../lib/toast-context';
 import { useAuth } from '../../../../../lib/auth-context';
 import { SettingsPageHeader } from '../../../../../components/settings/SettingsPageHeader';
-import { PRICING_PLANS, type BillingPeriod, type PlanId } from '../../../../../lib/pricing';
+import { ENTERPRISE_PLAN, PRICING_PLANS, estimatePrice, ANNUAL_MONTHS_OFFERED, type BillingPeriod, type PlanId } from '../../../../../lib/pricing';
+import { ENTITLEMENTS_KEY, useEntitlements } from '../../../../../lib/entitlements';
+import { BETA_MODULES, FEATURES, MODULE_LABELS, PLAN_ENTITLEMENTS, PLAN_MARKETING } from '../../../../../lib/commercial/catalog';
+import { IncludeMark } from '../../../../../components/marketing/IncludeMark';
 
-type BillingStatus = { configured: boolean; hasCustomer: boolean; status: string | null; plan: PlanId | null; billing: BillingPeriod | null; currentPeriodEnd: string | null; trialEndsAt: string | null; hasProductAccess: boolean };
+type BillingStatus = {
+  configured: boolean; hasCustomer: boolean; status: string | null; plan: PlanId | null; billing: BillingPeriod | null; currentPeriodEnd: string | null; trialEndsAt: string | null;
+  hasProductAccess: boolean; phase: string; billingMode: string; cancelAtPeriodEnd: boolean; paidEmployees: number | null; catalogVersion: string | null; graceEndsAt: string | null;
+  pendingChange: { plan: PlanId; employees: number | null; billing: BillingPeriod | null; effectiveAt: string | null } | null;
+};
+type ChangePreview = { preview: true; scheduled?: boolean; effectiveAt?: string | null; quote: { chargeCents: number; baseMonthlyCents: number; floorApplied: boolean }; amountDueNowCents: number; prorationBehavior: 'create_prorations' | 'none'; nextRenewalChargeCents: number };
+type SeatImpact = { status: { billable: number; limit: number | null; available: number | null; overLimit: boolean; usedPercent: number | null }; impact: { targetEmployees: number; monthlyDeltaCents: number; chargeDeltaCents: number; toChargeCents: number; billing: BillingPeriod } | null };
 
-const ACTIVE_STATUSES = new Set(['active', 'trialing']);
 const STATUS_LABEL: Record<string, { label: string; tone: string }> = {
   active: { label: 'Actif', tone: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' },
   trialing: { label: 'Essai en cours', tone: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' },
@@ -24,47 +33,215 @@ const STATUS_LABEL: Record<string, { label: string; tone: string }> = {
   paused: { label: 'En pause', tone: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400' },
 };
 
-function PlanPicker({ onSubscribe, pending }: { onSubscribe: (input: { plan: PlanId; employees: number; billing: BillingPeriod }) => void; pending: boolean }) {
-  const [employees, setEmployees] = useState(25);
-  const [billing, setBilling] = useState<BillingPeriod>('monthly');
+const eur = (cents: number) => `${(cents / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+const eur0 = (v: number) => v.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: v % 1 === 0 ? 0 : 2 });
+const day = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+const card = 'rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6';
+
+/** What changes between two plans, in words: what is gained and what would close. */
+function planDiff(from: PlanId | null, to: PlanId) {
+  const a = from && from !== ('entreprise' as string) ? PLAN_ENTITLEMENTS[from] : null;
+  const b = PLAN_ENTITLEMENTS[to];
+  if (!a) return { gained: [] as string[], lost: [] as string[] };
+  // A module still in beta (Sentinel) is named as such: it is not sold as a finished function.
+  const labelOf = (k: string, kind: 'm' | 'f') => (kind === 'm' ? `${MODULE_LABELS[k as keyof typeof MODULE_LABELS]}${(BETA_MODULES as readonly string[]).includes(k) ? ' (bêta)' : ''}` : FEATURES[k as keyof typeof FEATURES].label);
+  return {
+    gained: [...b.modules.filter((m) => !a.modules.includes(m)).map((m) => labelOf(m, 'm')), ...b.features.filter((f) => !a.features.includes(f)).map((f) => labelOf(f, 'f'))],
+    lost: [...a.modules.filter((m) => !b.modules.includes(m)).map((m) => labelOf(m, 'm')), ...a.features.filter((f) => !b.features.includes(f)).map((f) => labelOf(f, 'f'))],
+  };
+}
+
+/** `daysLeft` is the SERVER's count (entitlements.trialDaysLeft): never recomputed from the browser's clock. */
+function StatusBanner({ status, daysLeft }: { status: BillingStatus; daysLeft: number | null }) {
+  if (status.billingMode === 'PARTNER') {
+    return <Banner tone="indigo" icon={<Info size={18} aria-hidden />}>Votre abonnement est géré et facturé par votre prestataire. Les offres et les prix se règlent avec lui : il n’y a rien à payer ici.</Banner>;
+  }
+  if (status.billingMode === 'CONTRACT') {
+    return <Banner tone="indigo" icon={<Info size={18} aria-hidden />}>Votre organisation est sous contrat Entreprise{status.currentPeriodEnd ? ` jusqu’au ${day(status.currentPeriodEnd)}` : ''}. Pour toute modification, contactez l’équipe Humely.</Banner>;
+  }
+  if (status.phase === 'TRIAL' && daysLeft !== null) {
+    return (
+      <Banner tone="indigo" icon={<Clock size={18} aria-hidden />}>
+        <strong className="font-semibold">Essai gratuit : {daysLeft === 0 ? 'dernier jour' : `encore ${daysLeft} jour${daysLeft > 1 ? 's' : ''}`}</strong> (jusqu’au {day(status.trialEndsAt!)}). Toutes les fonctions sont ouvertes.
+        {' '}Aucun paiement n’est déclenché automatiquement : sans abonnement, l’accès aux produits s’arrête à la fin de l’essai.
+      </Banner>
+    );
+  }
+  if (status.phase === 'READ_ONLY') return <Banner tone="amber" icon={<Info size={18} aria-hidden />}>Votre essai est terminé : vos données restent consultables, mais rien ne peut être créé ni envoyé. Choisissez une offre ci-dessous pour continuer ; rien n’est supprimé.</Banner>;
+  if (status.phase === 'EXPIRED') return <Banner tone="rose" icon={<AlertTriangle size={18} aria-hidden />}>Votre période d’essai est terminée. Choisissez une offre ci-dessous pour continuer à utiliser Humely.</Banner>;
+  if (status.phase === 'GRACE' && status.graceEndsAt) return <Banner tone="amber" icon={<AlertTriangle size={18} aria-hidden />}>Le dernier paiement a échoué. Mettez à jour votre moyen de paiement avant le {day(status.graceEndsAt)} pour éviter une interruption.</Banner>;
+  if (status.status === 'past_due') return <Banner tone="amber" icon={<AlertTriangle size={18} aria-hidden />}>Le dernier paiement a échoué : mettez à jour votre moyen de paiement depuis le portail de facturation.</Banner>;
+  if (status.cancelAtPeriodEnd && status.currentPeriodEnd) return <Banner tone="amber" icon={<Info size={18} aria-hidden />}>Votre abonnement se terminera le {day(status.currentPeriodEnd)}. D’ici là, tout reste disponible ; vous pouvez annuler cette résiliation.</Banner>;
+  return null;
+}
+
+function Banner({ tone, icon, children }: { tone: 'indigo' | 'rose' | 'amber'; icon: React.ReactNode; children: React.ReactNode }) {
+  const tones = {
+    indigo: 'border-indigo-200 bg-indigo-50 text-indigo-800 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-200',
+    rose: 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200',
+    amber: 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200',
+  };
+  return <div role="status" className={`flex items-start gap-3 rounded-2xl border px-5 py-4 text-sm leading-6 ${tones[tone]}`}><span className="mt-0.5 shrink-0">{icon}</span><p>{children}</p></div>;
+}
+
+function SeatsPanel({ isOwner, onRaise }: { isOwner: boolean; onRaise: (target: number) => void }) {
+  const [add, setAdd] = useState(5);
+  const { data } = useQuery<SeatImpact>({ queryKey: ['billing', 'seats', add], queryFn: () => apiFetch(`/billing/seats?add=${add}`), staleTime: 15_000 });
+  if (!data) return null;
+  const { status, impact } = data;
+  const percent = status.usedPercent ?? 0;
+  const tone = status.overLimit || percent >= 100 ? 'bg-rose-500' : percent >= 90 ? 'bg-amber-500' : 'bg-violet-500';
+  return (
+    <section aria-labelledby="seats-title" className={card}>
+      <div className="flex items-center gap-2.5">
+        <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300"><Users size={17} aria-hidden /></span>
+        <div>
+          <h4 id="seats-title" className="text-sm font-bold text-slate-900 dark:text-slate-100">Collaborateurs</h4>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Compte les collaborateurs actifs. Un collaborateur archivé, désactivé ou effacé n’est pas compté.</p>
+        </div>
+      </div>
+      <dl className="mt-5 grid grid-cols-3 gap-4 text-center">
+        <div><dd className="text-2xl font-bold text-slate-900 dark:text-slate-100">{status.billable}</dd><dt className="mt-1 text-xs text-slate-500 dark:text-slate-400">facturables</dt></div>
+        <div><dd className="text-2xl font-bold text-slate-900 dark:text-slate-100">{status.limit ?? '∞'}</dd><dt className="mt-1 text-xs text-slate-500 dark:text-slate-400">inclus dans l’abonnement</dt></div>
+        <div><dd className="text-2xl font-bold text-slate-900 dark:text-slate-100">{status.available ?? '∞'}</dd><dt className="mt-1 text-xs text-slate-500 dark:text-slate-400">places disponibles</dt></div>
+      </dl>
+      {status.limit !== null && (
+        <div className="mt-4" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label="Places utilisées">
+          <div className="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"><div className={`h-full rounded-full ${tone}`} style={{ width: `${percent}%` }} /></div>
+        </div>
+      )}
+      {status.limit !== null && status.available === 0 && <p className="mt-3 text-xs font-medium text-rose-700 dark:text-rose-300">La limite est atteinte : il n’est plus possible d’ajouter ou de réactiver un collaborateur avant d’augmenter l’effectif.</p>}
+      {impact && (
+        <div className="mt-5 rounded-xl bg-slate-50 p-4 text-sm dark:bg-slate-800/50">
+          <label className="flex flex-wrap items-center gap-2 text-slate-700 dark:text-slate-300">
+            Et si j’ajoutais
+            <input type="number" min={1} max={5000} value={add} onChange={(e) => setAdd(Math.max(1, Math.min(5000, Number(e.target.value) || 1)))} className="h-9 w-20 rounded-lg border border-slate-200 bg-white px-2 text-center dark:border-slate-700 dark:bg-slate-900" aria-label="Nombre de collaborateurs à ajouter" />
+            collaborateur{add > 1 ? 's' : ''} ?
+          </label>
+          <p className="mt-2 text-slate-600 dark:text-slate-400">
+            {impact.monthlyDeltaCents > 0
+              ? <>L’effectif passerait à <strong>{impact.targetEmployees}</strong> : <strong>+{eur(impact.monthlyDeltaCents)} par mois</strong> ({impact.billing === 'annual' ? `soit ${eur(impact.chargeDeltaCents)} de plus par an` : 'sur votre prochaine facture'}).</>
+              : <>Cela tient dans l’effectif déjà payé : aucun changement de prix.</>}
+          </p>
+          {isOwner && impact.monthlyDeltaCents > 0 && <button type="button" onClick={() => onRaise(impact.targetEmployees)} className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-full border border-violet-300 px-4 text-sm font-semibold text-violet-700 hover:bg-violet-50 dark:border-violet-500/40 dark:text-violet-300 dark:hover:bg-violet-500/10">Passer à {impact.targetEmployees} collaborateurs <ArrowRight size={14} aria-hidden /></button>}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function PlanPicker({ current, initialEmployees, minEmployees, onChoose, pending, mode }: { current: BillingStatus; initialEmployees: number; minEmployees: number; onChoose: (input: { plan: PlanId; employees: number; billing: BillingPeriod }) => void; pending: boolean; mode: 'subscribe' | 'change' }) {
+  const [employees, setEmployees] = useState(Math.max(initialEmployees, minEmployees));
+  const [billing, setBilling] = useState<BillingPeriod>(current.billing ?? 'monthly');
+  const clamped = Math.max(minEmployees, employees);
+  const belowMin = employees < minEmployees;
 
   return (
-    <div className="space-y-5">
+    <div id="offres" className="space-y-5 scroll-mt-24">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
-        <label className="flex items-center gap-3 text-sm font-semibold text-slate-700 dark:text-slate-300">
-          Collaborateurs
-          <input type="number" min={1} max={10_000} value={employees} onChange={(e) => setEmployees(Math.max(1, Math.min(10_000, Number(e.target.value) || 1)))} className="h-10 w-24 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 text-sm text-slate-900 dark:text-slate-100 outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-100 dark:focus:ring-violet-500/20" />
-        </label>
-        <div className="flex items-center gap-1 rounded-full border border-slate-200 dark:border-slate-800 p-1">
+        <div>
+          <label className="flex items-center gap-3 text-sm font-semibold text-slate-700 dark:text-slate-300">
+            Collaborateurs
+            <input type="number" min={minEmployees} max={10_000} value={employees} onChange={(e) => setEmployees(Math.max(1, Math.min(10_000, Number(e.target.value) || 1)))} className="h-10 w-24 rounded-lg border border-slate-200 bg-white px-2 text-center dark:border-slate-700 dark:bg-slate-950" />
+          </label>
+          {belowMin && <p role="alert" className="mt-1.5 text-xs text-amber-700 dark:text-amber-300">Vous comptez déjà {minEmployees} collaborateur{minEmployees > 1 ? 's' : ''} : l’abonnement doit en couvrir au moins autant.</p>}
+        </div>
+        <div className="flex items-center gap-1 rounded-full border border-slate-200 dark:border-slate-800 p-1" role="group" aria-label="Périodicité">
           {(['monthly', 'annual'] as const).map((b) => (
-            <button key={b} type="button" onClick={() => setBilling(b)} className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${billing === b ? 'bg-violet-600 text-white' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}`}>
-              {b === 'monthly' ? 'Mensuel' : 'Annuel (2 mois offerts)'}
+            <button key={b} type="button" aria-pressed={billing === b} onClick={() => setBilling(b)} className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${billing === b ? 'bg-violet-600 text-white' : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'}`}>
+              {b === 'monthly' ? 'Mensuel' : `Annuel (${ANNUAL_MONTHS_OFFERED} mois offerts)`}
             </button>
           ))}
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        {PRICING_PLANS.map((plan) => (
-          <div key={plan.id} className={`rounded-2xl border p-6 ${plan.highlight ? 'border-violet-300 bg-violet-50/40 dark:bg-violet-500/5' : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'}`}>
-            <p className="text-sm font-bold text-slate-900 dark:text-slate-100">{plan.name}</p>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{plan.tagline}</p>
-            <ul className="mt-4 space-y-2 text-xs text-slate-600 dark:text-slate-400">
-              {plan.includes.slice(0, 4).map((item) => (
-                <li key={item} className="flex gap-2"><Check size={14} aria-hidden className="mt-0.5 shrink-0 text-violet-600" />{item}</li>
-              ))}
-            </ul>
-            <button
-              type="button"
-              disabled={pending}
-              onClick={() => onSubscribe({ plan: plan.id, employees, billing })}
-              className={`mt-5 inline-flex w-full items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold outline-none disabled:cursor-not-allowed disabled:opacity-60 ${plan.highlight ? 'bg-violet-600 text-white hover:bg-violet-500' : 'border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:border-violet-300 hover:text-violet-700'}`}
-            >
-              {pending ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <CreditCard size={15} aria-hidden />}
-              S’abonner à {plan.name}
-            </button>
-          </div>
-        ))}
+      <div className="grid gap-4 md:grid-cols-3">
+        {PRICING_PLANS.map((plan) => {
+          const estimate = estimatePrice(plan.id, clamped, billing);
+          const isCurrent = mode === 'change' && current.plan === plan.id && current.billing === billing && current.paidEmployees === clamped;
+          const diff = mode === 'change' ? planDiff(current.plan, plan.id) : { gained: [], lost: [] };
+          return (
+            <div key={plan.id} className={`flex flex-col rounded-2xl border p-6 ${plan.highlight ? 'border-violet-300 bg-violet-50/40 dark:bg-violet-500/5' : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'}`}>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-bold text-slate-900 dark:text-slate-100">{plan.name}</p>
+                {plan.highlight && <span className="rounded-full bg-violet-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">Recommandée aux PME</span>}
+              </div>
+              <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">{plan.tagline}</p>
+              <p className="mt-4 text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">{eur0(estimate.displayMonthly)}<span className="text-sm font-medium text-slate-500"> / mois</span></p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                HT · {clamped} collaborateur{clamped > 1 ? 's' : ''}{estimate.minimumApplied ? ` · minimum mensuel de ${eur0(plan.minimum)} appliqué` : ''}
+                {billing === 'annual' ? ` · facturé ${eur0(estimate.chargePerCycle)} par an` : ''}
+              </p>
+              {estimate.lines.length > 1 && (
+                <ul className="mt-2 space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  {estimate.lines.map((l) => <li key={l.from}>{l.from}–{l.to} : {l.count} × {eur0(l.perEmployee)}</li>)}
+                </ul>
+              )}
+              <ul className="mt-4 flex-1 space-y-2 text-xs text-slate-600 dark:text-slate-400">
+                {plan.includes.slice(0, 5).map((item) => <li key={item} className="flex gap-2"><IncludeMark item={item} size={14} />{item}</li>)}
+              </ul>
+              {mode === 'change' && (diff.gained.length > 0 || diff.lost.length > 0) && !isCurrent && (
+                <div className="mt-4 space-y-1 rounded-lg bg-slate-50 p-3 text-xs dark:bg-slate-800/60">
+                  {diff.gained.length > 0 && <p className="text-emerald-700 dark:text-emerald-300"><strong className="font-semibold">Vous gagnez :</strong> {diff.gained.join(', ')}</p>}
+                  {diff.lost.length > 0 && <p className="text-amber-800 dark:text-amber-300"><strong className="font-semibold">Vous perdez l’accès à :</strong> {diff.lost.join(', ')}</p>}
+                </div>
+              )}
+              <button
+                type="button"
+                disabled={pending || belowMin || isCurrent}
+                onClick={() => onChoose({ plan: plan.id, employees: clamped, billing })}
+                className={`mt-5 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-violet-400 disabled:cursor-not-allowed disabled:opacity-60 ${plan.highlight ? 'bg-indigo-600 text-white hover:bg-indigo-500' : 'border border-slate-300 text-slate-800 hover:border-violet-300 dark:border-slate-700 dark:text-slate-200'}`}
+              >
+                {pending ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <CreditCard size={15} aria-hidden />}
+                {isCurrent ? 'Votre offre actuelle' : mode === 'change' ? `Passer à ${plan.name}` : `S’abonner à ${plan.name}`}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-slate-300 bg-white p-5 dark:border-slate-700 dark:bg-slate-900">
+        <div>
+          <p className="text-sm font-bold text-slate-900 dark:text-slate-100">{ENTERPRISE_PLAN.name} <span className="font-medium text-slate-500">· sur devis</span></p>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{ENTERPRISE_PLAN.tagline}</p>
+        </div>
+        <a href="/contact?sujet=devis" className="inline-flex min-h-10 items-center gap-2 rounded-full border border-slate-300 px-5 text-sm font-semibold text-slate-800 hover:border-violet-300 hover:text-violet-700 dark:border-slate-700 dark:text-slate-200">Demander un devis <ArrowRight size={14} aria-hidden /></a>
+      </div>
+      <p className="text-xs text-slate-500 dark:text-slate-400">Prix en euros hors taxes. Le montant affiché est celui qui sera demandé au paiement ; la TVA applicable est ajoutée sur la page de paiement.</p>
+    </div>
+  );
+}
+
+function ChangeDialog({ target, onClose, onConfirm, pending }: { target: { plan: PlanId; employees: number; billing: BillingPeriod }; onClose: () => void; onConfirm: () => void; pending: boolean }) {
+  const { data, isLoading, error } = useQuery<ChangePreview>({
+    queryKey: ['billing', 'preview', target],
+    queryFn: () => apiFetch('/billing/subscription', { method: 'POST', body: JSON.stringify({ ...target, preview: true }) }),
+    staleTime: 0, gcTime: 0, retry: false,
+  });
+  return (
+    <div role="dialog" aria-modal="true" aria-labelledby="change-title" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+      <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl dark:bg-slate-900">
+        <div className="flex items-start justify-between gap-4">
+          <h4 id="change-title" className="text-lg font-bold text-slate-900 dark:text-slate-100">Confirmer le changement</h4>
+          <button type="button" onClick={onClose} aria-label="Fermer" className="rounded-full p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"><X size={18} aria-hidden /></button>
+        </div>
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">{PLAN_MARKETING[target.plan].name} · {target.employees} collaborateur{target.employees > 1 ? 's' : ''} · {target.billing === 'annual' ? 'annuel' : 'mensuel'}</p>
+        <div className="mt-4 min-h-24 rounded-xl bg-slate-50 p-4 text-sm dark:bg-slate-800/60">
+          {isLoading ? <p className="flex items-center gap-2 text-slate-500"><Loader2 size={14} className="animate-spin" aria-hidden />Calcul du montant exact…</p>
+            : error ? <p role="alert" className="text-rose-700 dark:text-rose-300">{error instanceof Error ? error.message : 'Aperçu impossible.'}</p>
+            : data && (
+              <dl className="space-y-2">
+                {data.scheduled && <p className="rounded-lg bg-indigo-50 px-3 py-2 text-xs leading-5 text-indigo-900 dark:bg-indigo-500/10 dark:text-indigo-200"><strong className="font-semibold">Ce changement prend effet au renouvellement{data.effectiveAt ? `, le ${day(data.effectiveAt)}` : ''}.</strong> Jusqu’alors, vous gardez votre offre actuelle et tout ce qu’elle inclut. Aucun avoir n’est émis pour la période déjà payée.</p>}
+                <div className="flex justify-between gap-4"><dt className="text-slate-600 dark:text-slate-400">À régler maintenant</dt><dd className="font-bold text-slate-900 dark:text-slate-100">{eur(data.amountDueNowCents)}</dd></div>
+                <div className="flex justify-between gap-4"><dt className="text-slate-600 dark:text-slate-400">Puis, à chaque renouvellement</dt><dd className="font-semibold text-slate-900 dark:text-slate-100">{eur(data.nextRenewalChargeCents)} HT</dd></div>
+                <p className="pt-1 text-xs text-slate-500 dark:text-slate-400">{data.scheduled ? 'Le nouveau montant sera facturé à partir de ce renouvellement.' : data.prorationBehavior === 'create_prorations' ? 'Le montant à régler maintenant correspond au changement, au prorata de la période en cours : jamais une facturation rétroactive.' : 'Le changement s’applique dès maintenant.'} Montants hors taxes.</p>
+              </dl>
+            )}
+        </div>
+        <div className="mt-5 flex flex-wrap justify-end gap-3">
+          <button type="button" onClick={onClose} className="min-h-10 rounded-full border border-slate-300 px-5 text-sm font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-300">Annuler</button>
+          <button type="button" onClick={onConfirm} disabled={pending || isLoading || Boolean(error)} className="inline-flex min-h-10 items-center gap-2 rounded-full bg-indigo-600 px-5 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-60">{pending && <Loader2 size={14} className="animate-spin" aria-hidden />}Confirmer</button>
+        </div>
       </div>
     </div>
   );
@@ -72,25 +249,25 @@ function PlanPicker({ onSubscribe, pending }: { onSubscribe: (input: { plan: Pla
 
 export default function OrganizationSubscriptionPage() {
   const toast = useToast();
-  // Subscribing, changing plan, invoices and cancelling are the OWNER's (the API re-checks the role in the database on every call).
+  // Subscribing, changing the subscription, invoices and cancelling are the OWNER's (the API re-checks the role in the database on every call).
   const { user } = useAuth();
   const isOwner = user?.role === 'OWNER';
   const queryClient = useQueryClient();
   const params = useSearchParams();
   const checkoutResult = params.get('checkout');
+  const { data: entitlements } = useEntitlements();
 
   const { data: billingStatus, isLoading } = useQuery<BillingStatus>({ queryKey: ['billing', 'me'], queryFn: () => apiFetch('/billing/me') });
+  const refresh = () => { void queryClient.invalidateQueries({ queryKey: ['billing'] }); void queryClient.invalidateQueries({ queryKey: ENTITLEMENTS_KEY }); };
 
-  // Checkout completes asynchronously (the webhook, not this redirect, is what actually confirms payment — see
-  // billing.service.ts) — a short refetch window catches the normal case where it lands a second or two after
-  // the browser does, instead of showing "no subscription yet" right after a successful payment.
+  // Checkout completes asynchronously (the webhook, not this redirect, is what actually confirms payment): a short refetch window catches the normal case
+  // where it lands a second or two after the browser does.
   useEffect(() => {
     if (checkoutResult !== 'success') return;
     toast.success('Paiement reçu — activation en cours.');
-    const attempts = [1500, 3000, 5000];
-    const timers = attempts.map((ms) => setTimeout(() => void queryClient.invalidateQueries({ queryKey: ['billing', 'me'] }), ms));
+    const timers = [1500, 3000, 5000].map((ms) => setTimeout(refresh, ms));
     return () => timers.forEach(clearTimeout);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- fire once for this landing, not on every toast/queryClient identity change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fire once for this landing.
   }, [checkoutResult]);
 
   const checkout = useMutation({
@@ -98,45 +275,52 @@ export default function OrganizationSubscriptionPage() {
     onSuccess: (result) => { window.location.href = result.url; },
     onError: (cause) => toast.error(isStripeNotConfigured(cause) ? 'La facturation en ligne n’est pas encore configurée.' : cause instanceof Error ? cause.message : 'Impossible de démarrer le paiement.'),
   });
-
+  const [pendingChange, setPendingChange] = useState<{ plan: PlanId; employees: number; billing: BillingPeriod } | null>(null);
+  const change = useMutation<{ scheduled?: boolean; effectiveAt?: string | null }, Error, { plan: PlanId; employees: number; billing: BillingPeriod }>({
+    mutationFn: (input) => apiFetch<{ scheduled?: boolean; effectiveAt?: string | null }>('/billing/subscription', { method: 'POST', body: JSON.stringify(input) }),
+    onSuccess: (result) => { toast.success(result?.scheduled ? `Changement programmé${result.effectiveAt ? ` pour le ${day(result.effectiveAt)}` : ' pour le renouvellement'}.` : 'Abonnement mis à jour.'); setPendingChange(null); refresh(); },
+    onError: (cause) => { toast.error(cause instanceof HttpError ? cause.message : 'Le changement a échoué.'); setPendingChange(null); },
+  });
   const portal = useMutation({
     mutationFn: () => apiFetch<{ url: string }>('/billing/portal', { method: 'POST' }),
     onSuccess: (result) => { window.location.href = result.url; },
     onError: (cause) => toast.error(cause instanceof Error ? cause.message : 'Impossible d’ouvrir le portail de facturation.'),
   });
+  const dropPending = useMutation({
+    mutationFn: () => apiFetch('/billing/subscription/pending-change/cancel', { method: 'POST' }),
+    onSuccess: () => { toast.success('Changement annulé : votre offre actuelle continue.'); refresh(); },
+    onError: (cause) => toast.error(cause instanceof Error ? cause.message : 'Action impossible.'),
+  });
+  const cancel = useMutation({
+    mutationFn: (atPeriodEnd: boolean) => apiFetch('/billing/subscription/cancel', { method: 'POST', body: JSON.stringify({ atPeriodEnd }) }),
+    onSuccess: (_r, atPeriodEnd) => { toast.success(atPeriodEnd ? 'Résiliation programmée à la fin de la période.' : 'Résiliation annulée.'); refresh(); },
+    onError: (cause) => toast.error(cause instanceof Error ? cause.message : 'Action impossible.'),
+  });
 
-  const active = billingStatus && ACTIVE_STATUSES.has(billingStatus.status ?? '');
+  const subscribed = Boolean(billingStatus && billingStatus.plan && ['active', 'trialing', 'past_due'].includes(billingStatus.status ?? '') && billingStatus.billingMode === 'DIRECT');
+  const managedElsewhere = billingStatus?.billingMode === 'PARTNER' || billingStatus?.billingMode === 'CONTRACT';
   const statusInfo = billingStatus?.status ? STATUS_LABEL[billingStatus.status] : null;
-
-  // Frozen at mount, not read fresh at every render (an impure `Date.now()` call during render is a React
-  // purity violation) — a page sitting open for days doesn't need the countdown to tick live.
-  const [now] = useState(() => Date.now());
-  // Only meaningful for an organization with no active/trialing Stripe subscription yet — once `active` is
-  // true, trialEndsAt no longer matters (see api/src/modules/subscription-access.ts, the real enforcement).
-  // `trialEndsAt` is null for every organization grandfathered in before this column existed — nothing to show.
-  const trialEndsAt = !active && billingStatus?.trialEndsAt ? new Date(billingStatus.trialEndsAt) : null;
-  const daysLeft = trialEndsAt ? Math.max(0, Math.ceil((trialEndsAt.getTime() - now) / (24 * 60 * 60 * 1000))) : null;
+  const billable = entitlements?.seats.billable ?? 1;
+  const initialEmployees = useMemo(() => Math.max(billingStatus?.paidEmployees ?? 0, billable, 25), [billingStatus?.paidEmployees, billable]);
 
   return (
     <div className="space-y-6">
-      <SettingsPageHeader title="Abonnement & facturation" description="Votre formule, le moyen de paiement et les factures de l’organisation." />
+      <SettingsPageHeader title="Abonnement & facturation" description="Votre offre, le nombre de collaborateurs, le moyen de paiement et les factures de l’organisation." />
 
-      {!isOwner && (
-        <p role="note" className="rounded-xl bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">L’abonnement et la facturation sont réservés au propriétaire de l’organisation : vous pouvez les consulter, pas les modifier.</p>
-      )}
+      {!isOwner && <p role="note" className="rounded-xl bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">L’abonnement et la facturation sont réservés au propriétaire de l’organisation : vous pouvez les consulter, pas les modifier.</p>}
 
-      {trialEndsAt && (
-        billingStatus?.hasProductAccess ? (
-          <div className="flex items-center gap-3 rounded-2xl border border-indigo-200 dark:border-indigo-500/30 bg-indigo-50 dark:bg-indigo-500/10 px-5 py-4 text-sm text-indigo-800 dark:text-indigo-200">
-            <Clock size={18} aria-hidden className="shrink-0" />
-            <p>Essai gratuit — {daysLeft === 0 ? 'dernier jour' : `encore ${daysLeft} jour${daysLeft! > 1 ? 's' : ''}`} avant qu’un abonnement actif soit nécessaire pour continuer à utiliser Simulation, Sensibilisation et Risques Humains.</p>
-          </div>
-        ) : (
-          <div className="flex items-center gap-3 rounded-2xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 px-5 py-4 text-sm text-rose-800 dark:text-rose-200">
-            <AlertTriangle size={18} aria-hidden className="shrink-0" />
-            <p>Votre période d’essai est terminée. Choisissez une offre ci-dessous pour continuer à utiliser Humely.</p>
-          </div>
-        )
+      {billingStatus && <StatusBanner status={billingStatus} daysLeft={entitlements?.trialDaysLeft ?? null} />}
+
+      {billingStatus?.pendingChange && (
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-2xl border border-indigo-200 bg-indigo-50 px-5 py-4 text-sm leading-6 text-indigo-900 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-200">
+          <Info size={18} aria-hidden className="shrink-0" />
+          <p className="min-w-0 flex-1">
+            <strong className="font-semibold">Changement programmé{billingStatus.pendingChange.effectiveAt ? ` pour le ${day(billingStatus.pendingChange.effectiveAt)}` : ''} :</strong>{' '}
+            {PLAN_MARKETING[billingStatus.pendingChange.plan].name}{billingStatus.pendingChange.employees ? ` · ${billingStatus.pendingChange.employees} collaborateur${billingStatus.pendingChange.employees > 1 ? 's' : ''}` : ''}{billingStatus.pendingChange.billing ? ` · ${billingStatus.pendingChange.billing === 'annual' ? 'annuel' : 'mensuel'}` : ''}.
+            {' '}Jusqu’à cette date, vous gardez votre offre actuelle et tout ce qui est inclus.
+          </p>
+          {isOwner && <button type="button" onClick={() => dropPending.mutate()} disabled={dropPending.isPending} className="shrink-0 rounded-full border border-indigo-300 px-4 py-1.5 text-xs font-semibold hover:bg-indigo-100 disabled:opacity-60 dark:border-indigo-500/40 dark:hover:bg-indigo-500/20">Annuler ce changement</button>}
+        </div>
       )}
 
       {isLoading ? (
@@ -144,41 +328,62 @@ export default function OrganizationSubscriptionPage() {
       ) : !billingStatus?.configured ? (
         <section className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-6 py-14 text-center">
           <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500"><CreditCard size={20} aria-hidden /></span>
-          <p className="max-w-md text-sm text-slate-500 dark:text-slate-400">La facturation en ligne n’est pas encore activée côté serveur (clé Stripe manquante). Le mécanisme de paiement existe et fonctionne — il attend une configuration.</p>
-        </section>
-      ) : billingStatus.hasCustomer && billingStatus.status ? (
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2">
-                <p className="text-lg font-bold text-slate-900 dark:text-slate-100">{billingStatus.plan ? PRICING_PLANS.find((p) => p.id === billingStatus.plan)?.name ?? billingStatus.plan : 'Abonnement'}</p>
-                {statusInfo && <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${statusInfo.tone}`}>{statusInfo.label}</span>}
-              </div>
-              {billingStatus.currentPeriodEnd && (
-                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  {active ? 'Prochain renouvellement' : 'Fin de la période en cours'} : {new Date(billingStatus.currentPeriodEnd).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}
-                  {billingStatus.billing && ` · facturation ${billingStatus.billing === 'annual' ? 'annuelle' : 'mensuelle'}`}
-                </p>
-              )}
-            </div>
-            {isOwner && <button type="button" disabled={portal.isPending} onClick={() => portal.mutate()} className="inline-flex items-center gap-2 rounded-full border border-slate-300 dark:border-slate-700 px-4 py-2.5 text-sm font-semibold text-slate-800 dark:text-slate-200 outline-none hover:border-violet-300 hover:text-violet-700 disabled:cursor-not-allowed disabled:opacity-60">
-              {portal.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <ExternalLink size={15} aria-hidden />}
-              Gérer mon abonnement et mes factures
-            </button>}
-          </div>
-          <p className="mt-4 text-xs text-slate-400 dark:text-slate-500">Moyen de paiement, factures, changement de formule et résiliation se gèrent depuis le portail Stripe sécurisé — jamais stocké par Humely.</p>
+          <p className="max-w-md text-sm text-slate-500 dark:text-slate-400">La facturation en ligne n’est pas encore activée sur ce serveur. Le mécanisme de paiement est en place : il s’active dès que les clés du prestataire de paiement sont configurées.</p>
         </section>
       ) : (
         <>
-          {isOwner && <PlanPicker onSubscribe={(input) => checkout.mutate(input)} pending={checkout.isPending} />}
-          {isOwner && billingStatus.hasCustomer && (
-            <button type="button" disabled={portal.isPending} onClick={() => portal.mutate()} className="inline-flex items-center gap-2 text-sm font-semibold text-violet-700 hover:underline disabled:opacity-60 dark:text-violet-300">
-              <ExternalLink size={14} aria-hidden />Consulter mes factures et mon moyen de paiement
-            </button>
+          {subscribed && billingStatus && (
+            <section className={card}>
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <p className="text-lg font-bold text-slate-900 dark:text-slate-100">{billingStatus.plan ? PLAN_MARKETING[billingStatus.plan].name : 'Abonnement'}</p>
+                    {statusInfo && <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${statusInfo.tone}`}>{statusInfo.label}</span>}
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    {billingStatus.paidEmployees ? `${billingStatus.paidEmployees} collaborateurs` : ''}
+                    {billingStatus.billing ? ` · facturation ${billingStatus.billing === 'annual' ? 'annuelle' : 'mensuelle'}` : ''}
+                    {billingStatus.currentPeriodEnd ? ` · ${billingStatus.cancelAtPeriodEnd ? 'se termine le' : 'prochain renouvellement'} ${day(billingStatus.currentPeriodEnd)}` : ''}
+                  </p>
+                </div>
+                {isOwner && (
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" disabled={portal.isPending} onClick={() => portal.mutate()} className="inline-flex min-h-10 items-center gap-2 rounded-full border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:border-violet-300 disabled:opacity-60 dark:border-slate-700 dark:text-slate-300">
+                      {portal.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <ExternalLink size={15} aria-hidden />}Moyen de paiement et factures
+                    </button>
+                    {billingStatus.cancelAtPeriodEnd
+                      ? <button type="button" disabled={cancel.isPending} onClick={() => cancel.mutate(false)} className="inline-flex min-h-10 items-center gap-2 rounded-full border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:border-violet-300 dark:border-slate-700 dark:text-slate-300">Annuler la résiliation</button>
+                      : <button type="button" disabled={cancel.isPending} onClick={() => { if (window.confirm('Résilier à la fin de la période payée ? Tout reste disponible jusque-là.')) cancel.mutate(true); }} className="inline-flex min-h-10 items-center gap-2 rounded-full px-4 text-sm font-semibold text-slate-600 hover:text-rose-700 dark:text-slate-400"><Minus size={14} aria-hidden />Résilier à la fin de la période</button>}
+                  </div>
+                )}
+              </div>
+            </section>
           )}
-          {!isOwner && <p className="text-sm text-slate-500 dark:text-slate-400">Aucun abonnement actif pour le moment. Le propriétaire de l’organisation peut choisir une formule.</p>}
+
+          {!managedElsewhere && <SeatsPanel isOwner={isOwner && subscribed} onRaise={(target) => billingStatus?.plan && setPendingChange({ plan: billingStatus.plan, employees: target, billing: billingStatus.billing ?? 'monthly' })} />}
+
+          {!managedElsewhere && isOwner && billingStatus && (
+            <>
+              <h4 className="pt-2 text-sm font-bold text-slate-900 dark:text-slate-100">{subscribed ? 'Changer d’offre, d’effectif ou de périodicité' : 'Choisir une offre'}</h4>
+              <PlanPicker
+                current={billingStatus}
+                initialEmployees={initialEmployees}
+                minEmployees={Math.max(1, billable)}
+                mode={subscribed ? 'change' : 'subscribe'}
+                pending={checkout.isPending}
+                onChoose={(input) => (subscribed ? setPendingChange(input) : checkout.mutate(input))}
+              />
+            </>
+          )}
+          {!managedElsewhere && !isOwner && !subscribed && <p className="text-sm text-slate-500 dark:text-slate-400">Aucun abonnement actif pour le moment. Le propriétaire de l’organisation peut choisir une offre.</p>}
+          {!managedElsewhere && !subscribed && isOwner && billingStatus?.hasCustomer && (
+            <button type="button" disabled={portal.isPending} onClick={() => portal.mutate()} className="inline-flex items-center gap-2 text-sm font-semibold text-violet-700 hover:underline disabled:opacity-60 dark:text-violet-300"><ExternalLink size={14} aria-hidden />Consulter mes factures et mon moyen de paiement</button>
+          )}
+          <p className="text-xs text-slate-400 dark:text-slate-500">Le moyen de paiement n’est jamais stocké par Humely : il est géré par le prestataire de paiement sécurisé. <Link href="/rgpd" className="underline">Politique de confidentialité</Link>.</p>
         </>
       )}
+
+      {pendingChange && <ChangeDialog target={pendingChange} onClose={() => setPendingChange(null)} onConfirm={() => change.mutate(pendingChange)} pending={change.isPending} />}
     </div>
   );
 }

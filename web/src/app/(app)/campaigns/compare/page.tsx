@@ -8,7 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../../../../lib/api';
 import { useAuth } from '../../../../lib/auth-context';
 import { EmptyState } from '../../../../components/analytics/EmptyState';
-import { OBJECTIVE_LABEL, STATUS_LABEL } from '../../../../components/campaigns/campaign-utils';
+import { STATUS_LABEL } from '../../../../components/campaigns/campaign-utils';
 import { BEHAVIOR_LABELS } from '../../../../lib/report-overview';
 import type { FunnelStep } from '../../../../components/analytics/FunnelChart';
 import { TrendLineChart } from '../../../../components/analytics/TrendLineChart';
@@ -242,7 +242,7 @@ export default function CompareCampaignsPage() {
                       <Link href={`/campaigns/${c.campaignId}/report`} className="block truncate text-sm font-semibold text-slate-900 dark:text-slate-100 hover:text-violet-700">{c.name}</Link>
                     </div>
                     <p className="mt-0.5 truncate text-[11px] text-slate-400 dark:text-slate-500">
-                      {STATUS_LABEL[c.status] ?? c.status} · {OBJECTIVE_LABEL[c.objective] ?? c.objective}
+                      {STATUS_LABEL[c.status] ?? c.status}
                       {c.scenario && <> · {c.scenario.name}</>}
                     </p>
                   </div>

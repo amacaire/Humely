@@ -1,4 +1,4 @@
-import { AlertTriangle, BarChart3, BookOpen, Database, GraduationCap, HelpCircle, LayoutDashboard, Lock, Mail, MessageSquare, MonitorSmartphone, Repeat, ShieldHalf, SlidersHorizontal, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, BarChart3, BookOpen, CreditCard, Database, GraduationCap, HelpCircle, LayoutDashboard, Lock, Mail, MessageSquare, MonitorSmartphone, Repeat, ShieldHalf, SlidersHorizontal, Zap, type LucideIcon } from 'lucide-react';
 import { CONFIGURATION_ACCESS } from '../settings/settings-nav';
 
 export type NavItem = {
@@ -34,7 +34,9 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
   { label: 'Pages de simulation système', href: '/admin/page-templates', icon: MonitorSmartphone, tone: 'admin' },
   { label: 'Modèles d’e-mails système', href: '/admin/email-templates', icon: Mail, tone: 'admin' },
   { label: 'Formations Humely', href: '/admin/formations', icon: GraduationCap, tone: 'admin' },
+  { label: 'Activités interactives', href: '/admin/activites', icon: Zap, tone: 'admin' },
   { label: 'Modules par organisation', href: '/admin/organisations', icon: Lock, tone: 'admin' },
+  { label: 'Abonnements et droits', href: '/admin/commerce', icon: CreditCard, tone: 'admin' },
   { label: 'Base de connaissance', href: '/admin/knowledge-base', icon: BookOpen, tone: 'admin' },
   { label: 'Trafic & conversion', href: '/admin/analytics', icon: BarChart3, tone: 'admin' },
   { label: 'Messages de contact', href: '/admin/contacts', icon: MessageSquare, tone: 'admin' },

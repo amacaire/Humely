@@ -21,7 +21,9 @@ export class MfaSetupGuard implements CanActivate {
     }
 
     try {
-      request.user = await this.jwtService.verifyAsync(header.slice(7));
+      const payload = await this.jwtService.verifyAsync(header.slice(7));
+      if (payload.fileGrant) throw new UnauthorizedException(); // a course-file grant is not a session of any kind
+      request.user = payload;
       return true;
     } catch {
       throw new UnauthorizedException('Invalid or expired token');

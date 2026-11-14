@@ -19,6 +19,14 @@ Ce produit sert exclusivement des simulations de phishing **autorisées et péda
 
 Rôles `OWNER > ADMIN > ANALYST`, mais le contrôle réel porte sur un catalogue de permissions granulaires (`api/src/auth/permissions.ts`), appliqué via `@RequirePermissions(...)` + `PermissionsGuard` **côté backend uniquement**, qui relit le rôle/statut/permissions en base à chaque requête (jamais depuis le JWT signé, qui peut vivre 7 jours) — une désactivation ou une révocation de permission prend donc effet immédiatement, avec le même token. Le frontend masque des boutons pour l'ergonomie, mais ce n'est jamais la protection réelle — un ANALYST qui appelle directement `POST /api/v1/campaigns` reçoit `403 FORBIDDEN`, vérifié par `api/test/smoke.mjs`. Détail complet : [docs/architecture/multi-tenancy.md](architecture/multi-tenancy.md).
 
+### Refus par défaut, déclaré route par route (2026-11-14)
+
+- **Le serveur refuse tout ce qui n'est pas déclaré.** Une route placée sous `PermissionsGuard` doit porter `@RequirePermissions(clé)`, ou une exemption explicite et justifiée : `@AnyMember('raison')` (lecture utile à tout membre : nom de l'organisation, ce que l'offre inclut) ou `@AuthorizedInHandler('raison')` (le contrôle dépend de la cible, par exemple « modifier son propre modèle ou n'importe lequel » ; le gestionnaire appelle alors `loadEffectivePermissions`). Sans l'un des trois, la requête reçoit 403 et l'erreur est journalisée. Seul le personnel Humely passe outre.
+- **Un test statique le garantit** : `api/src/auth/route-authorization.spec.ts` lit tous les contrôleurs et échoue si une route authentifiée n'a aucune autorité déclarée, si une route publique n'est pas dans la liste `PUBLIC` (avec sa raison), si une clé n'existe pas dans le catalogue, ou si un `@RequirePermissions` est posé sur une route que le garde n'exécute pas. Les contrôleurs bornés par l'appelant et non par un droit (portefeuille cabinet, profil personnel…) sont listés `ACTOR_SCOPED`, avec leur raison.
+- **Vérification sur le serveur réel** : `api/test/rbac-smoke.mjs` sonde chaque route protégée avec un rôle « Formation Only » (`training.view` seul) et exige un 403 pour toutes les autres, puis vérifie qu'un changement de droit, de rôle ou un retrait prend effet à la requête suivante avec le même jeton, que changer d'organisation donne les droits de cette organisation, et que deux organisations ne se voient pas.
+- **Côté web, une seule règle** : `web/src/lib/route-access.ts` dérive des menus (`nav-groups.ts`, `settings-nav.ts`) ce que chaque adresse exige. Elle sert le menu, la recherche globale, les accès rapides (`useCanOpen`) et le garde de page du layout, qui affiche « Accès réservé » au lieu de charger une page interdite. `route-access.test.ts` liste toutes les pages de l'application et échoue si l'une n'a pas de règle. Les entrées interdites sont **masquées**, pas grisées ; seuls les modules absents de l'offre restent visibles avec un cadenas, car c'est un message commercial et non un droit.
+- **Fraîcheur** : le web relit `/auth/me` à l'ouverture, quand l'onglet redevient visible, toutes les deux minutes et après toute réponse 403 (au plus une fois par 10 s). Le serveur, lui, relit tout à chaque requête : un droit retiré cesse de fonctionner immédiatement, le menu suit dans les secondes qui suivent.
+
 ## MFA (authentification à deux facteurs)
 
 TOTP (RFC 6238, compatible Google/Microsoft Authenticator) + codes de secours, opt-in par
@@ -61,7 +69,7 @@ Actions journalisées dans `audit_logs` (organisation, acteur, action, ressource
 - Minimisation des données employé : email, prénom, nom, groupe. Rien d'autre n'est collecté.
 - `GET /employees/:id/export` : export complet et lisible de toutes les données détenues sur un employé (portabilité).
 - `POST /employees/:id/erase` : anonymise les identifiants personnels (email/nom remplacés, ligne conservée pour ne pas fausser les métriques agrégées historiques de l'organisation) — droit à l'effacement sans casser l'intégrité référentielle des campagnes passées.
-- Le dashboard privilégie systématiquement la progression collective ; aucun classement individuel humiliant des employés n'est exposé.
+- Le module Risque mesure collectivement ET individuellement : les évaluations par personne (`/risk/employees`, fiche) sont réservées aux utilisateurs titulaires de `risk.individual.view`, chaque consultation nominative (liste, fiche, export) est journalisée, le vocabulaire est celui de l'accompagnement (aucun palmarès, aucune stigmatisation). Les chiffres collectifs (organisation comprise) sont masqués sous le seuil de personnes mesurées et protégés contre la déduction par différence (`api/src/risk/privacy-guard.ts`).
 
 ## Limites connues de ce MVP
 

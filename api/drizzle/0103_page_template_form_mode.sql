@@ -1,0 +1,1 @@
+ALTER TABLE "page_templates" ADD COLUMN "form_mode" varchar(12) DEFAULT 'CLASSIC' NOT NULL;

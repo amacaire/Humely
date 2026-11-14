@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type OpenAI from 'openai';
 import { DatabaseService } from '../../db/database.service';
 import { ModulesService } from '../../modules/modules.service';
+import { EntitlementsService } from '../../commercial/entitlements.service';
 import { RiskInsightsService } from '../../risk/risk-insights.service';
 import { RiskQueryService } from '../../risk/risk-query.service';
 import { hasPermission, requirePermission } from '../ai-permission';
@@ -18,6 +19,7 @@ export class RiskSummaryTool implements AiTool {
   constructor(
     private readonly database: DatabaseService,
     private readonly modules: ModulesService,
+    private readonly entitlements: EntitlementsService,
     private readonly query: RiskQueryService,
     private readonly insights: RiskInsightsService,
   ) {}
@@ -27,10 +29,23 @@ export class RiskSummaryTool implements AiTool {
     function: {
       name: 'get_risk_summary',
       description:
-        "Récupère le score de risque humain de l'organisation (tendance sur 90 jours, résumé exécutif) et le centre d'actions prioritaires (recommandations classées par urgence, avec le nombre de personnes concernées quand c'est visible). Utilise cet outil pour toute question sur le niveau de risque de l'organisation, son évolution, ou ce qu'il faudrait prioriser.",
+        "Récupère la maturité cyber humaine de l'organisation (de 0 à 100, plus c'est haut mieux c'est ; niveaux Solide, À pratiquer, À renforcer), ses quatre comportements (reconnaître les leurres, protéger ses identifiants, signaler les menaces, se former et progresser), son évolution sur 90 jours, le résumé exécutif et le centre d'actions prioritaires (recommandations classées par urgence, avec le nombre de personnes concernées quand c'est visible). Utilise cet outil pour toute question sur le niveau de risque de l'organisation, son évolution, ou ce qu'il faudrait prioriser.",
       parameters: { type: 'object', properties: {}, required: [] },
     },
   };
+
+  /** What the assistant reads of the overview: the maturity and the four behaviours — in aggregate, already protected by the confidentiality rules (a suppressed organisation says so). */
+  private project(overview: Awaited<ReturnType<RiskQueryService['getOverview']>>) {
+    return {
+      state: overview.state,
+      suppressed: overview.suppressed ?? false,
+      maturity: overview.maturity ?? null,
+      behaviors: (overview.behaviors ?? []).map((b: { label: string; bandLabel: string; mastery: number | null; evolutionLabel: string; finding: string }) => ({ behavior: b.label, level: b.bandLabel, mastery: b.mastery, evolution: b.evolutionLabel, finding: b.finding })),
+      coverage: overview.coverage ?? null,
+      calculatedAt: overview.calculatedAt,
+      executiveSummary: overview.executiveSummary,
+    };
+  }
 
   async execute(ctx: ToolContext): Promise<unknown> {
     await this.modules.assertEnabled(ctx.organizationId, 'RISK');
@@ -38,10 +53,14 @@ export class RiskSummaryTool implements AiTool {
     const canSeeIndividuals = hasPermission(permissions, 'risk.individual.view');
 
     const overview = await this.query.getOverview(ctx.organizationId, { period: '90d', canSeeIndividuals });
+    // Without `risk.detail` (Essentiel) the assistant reads the global score and its trend only, exactly like the page.
+    if (!(await this.entitlements.can(ctx.organizationId, 'risk.detail'))) {
+      return { overview: { state: overview.state, suppressed: overview.suppressed ?? false, maturity: overview.maturity ?? null, calculatedAt: overview.calculatedAt, executiveSummary: overview.executiveSummary }, detailIncluded: false, note: 'Le détail (actions prioritaires, groupes) est inclus dans l’offre Pro.' };
+    }
     const actionCenter = await this.insights.actionCenter(ctx.organizationId, canSeeIndividuals);
 
     return {
-      overview: { state: overview.state, hero: overview.hero, calculatedAt: overview.calculatedAt, executiveSummary: overview.executiveSummary },
+      overview: this.project(overview),
       actionCenter: {
         population: actionCenter.population,
         measured: actionCenter.measured,
@@ -54,7 +73,10 @@ export class RiskSummaryTool implements AiTool {
           affected: item.affected,
           affectedHidden: item.affectedHidden,
           action: item.action,
+          howToKnow: item.howToKnow,
         })),
+        effects: actionCenter.effects,
+        dataQuality: actionCenter.dataQuality,
       },
     };
   }

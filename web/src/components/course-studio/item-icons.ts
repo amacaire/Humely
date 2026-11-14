@@ -1,4 +1,4 @@
-import { CheckSquare, GitBranch, HelpCircle, Inbox, KeyRound, LayoutTemplate, ListChecks, Mail, Puzzle, ShieldAlert, Sparkles, type LucideIcon } from 'lucide-react';
+import { CheckSquare, ClipboardCheck, FileText, PlayCircle, GitBranch, HelpCircle, Inbox, KeyRound, LayoutTemplate, ListChecks, Mail, Puzzle, ShieldAlert, Sparkles, type LucideIcon } from 'lucide-react';
 import type { CourseItemType } from '../../lib/course-content';
 
 // Indexed directly (never through a wrapper function) wherever this is rendered as a JSX tag — the react-hooks lint rule
@@ -15,4 +15,7 @@ export const ITEM_TYPE_ICON: Record<CourseItemType, LucideIcon> = {
   SCENARIO: GitBranch,
   MATCHING_GAME: Puzzle,
   PASSWORD_SIMULATOR: KeyRound,
+  ENGAGEMENT: ClipboardCheck,
+  DOCUMENT: FileText,
+  VIDEO: PlayCircle,
 };

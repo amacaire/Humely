@@ -5,6 +5,7 @@ import { PermissionsGuard } from '../auth/permissions.guard';
 import { RequirePermissions } from '../auth/require-permissions.decorator';
 import { MAX_COURSE_IMAGE_BYTES, validateCourseImage } from '../training/course-image';
 import { AiAssistantEnabledGuard } from './ai-assistant-enabled.guard';
+import { validateBlockDocument } from '../common/template-compiler/block-schema';
 import { TemplateGenerationService, type GenerationReferenceImage } from './template-generation.service';
 
 const MAX_BRIEF_LENGTH = 2000;
@@ -46,6 +47,25 @@ export class TemplateGenerationController {
     const referenceImage = parseReferenceImage(image);
     const { kind, brief } = parseBriefRequest(body, { requireBrief: !referenceImage });
     return this.generation.generate(kind, brief, referenceImage);
+  }
+
+  /**
+   * "Améliorer avec l'assistant": a SUGGESTION for a document the person is editing — nothing is saved. The document comes from the
+   * browser, so it is validated like any save before the model sees it, and the answer is validated again (template-proposal.ts).
+   */
+  @Post('suggest')
+  @RequirePermissions('templates.view')
+  async suggest(@Body() body: { kind?: unknown; instruction?: unknown; blocks?: unknown }) {
+    const instruction = typeof body.instruction === 'string' ? body.instruction.trim() : '';
+    if (!instruction) throw new BadRequestException('Dites ce que vous voulez améliorer.');
+    if (instruction.length > 500) throw new BadRequestException('La consigne est trop longue (500 caractères maximum).');
+    let doc;
+    try {
+      doc = validateBlockDocument(body.blocks);
+    } catch (error) {
+      throw new BadRequestException((error as Error).message);
+    }
+    return this.generation.suggest(body.kind === 'EMAIL' ? 'EMAIL' : 'LANDING_PAGE', instruction, doc);
   }
 
   /** "Optimiser le prompt" — expands a short, rough brief into a detailed one for the person to review

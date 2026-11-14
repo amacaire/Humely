@@ -18,6 +18,7 @@ import { ModulesService } from '../modules/modules.service';
 import { loadScopedGroupIds } from '../employees/employee-scope';
 import { isMeasured, measuredAt } from '../reports/measurement';
 import { rollingPeriod } from '../reports/report-period';
+import { EntitlementsService } from '../commercial/entitlements.service';
 
 const CACHE_TTL_SECONDS = 60;
 const COVERAGE_DAYS = 90;
@@ -37,6 +38,7 @@ export class DashboardController {
     private readonly privacy: PrivacySettingsService,
     private readonly risk: RiskQueryService,
     private readonly modules: ModulesService,
+    private readonly entitlements: EntitlementsService,
   ) {}
 
   /** "Voir le dashboard" (analytics.view) gets the headline KPI cards; the charts, trends and
@@ -142,20 +144,29 @@ export class DashboardController {
    * its own groups only, never the organisation's score. */
   private async humanRisk(organizationId: string, scopedGroupIds: string[] | null): Promise<DashboardHumanRisk | null> {
     try {
-      await this.modules.assertEnabled(organizationId, 'RISK');
+      await this.modules.assertEnabled(organizationId, 'RISK', { write: false });
     } catch {
       return null;
     }
     const overview = await this.risk.getOverview(organizationId, { period: '90d', canSeeIndividuals: false });
-    if (!overview.hero) return null;
+    // Too few measured people: the tile exists but shows no figure — « données insuffisantes » — for everybody.
+    if (overview.suppressed) {
+      return { suppressed: true, maturity: null, band: null, evolution: null, score: null, riskLevel: null, trend: null, measured: 0, users: overview.coverage?.total ?? 0, calculatedAt: null, teams: [] };
+    }
+    if (!overview.hero || !overview.maturity) return null;
     return {
+      suppressed: false,
+      maturity: scopedGroupIds ? null : overview.maturity.value,
+      band: scopedGroupIds ? null : overview.maturity.band,
+      evolution: scopedGroupIds ? null : overview.maturity.evolution,
       score: scopedGroupIds ? null : overview.hero.score,
       riskLevel: scopedGroupIds ? null : overview.hero.riskLevel,
       trend: scopedGroupIds ? null : overview.hero.trend,
       measured: scopedGroupIds ? 0 : overview.hero.measured,
       users: scopedGroupIds ? 0 : overview.hero.users,
       calculatedAt: overview.calculatedAt ? new Date(overview.calculatedAt).toISOString() : null,
-      teams: pickTeams(overview.groups as RiskGroupRow[], scopedGroupIds),
+      // The groups where the maturity is lowest are part of the detail (Pro): Essentiel sees the headline and its evolution only.
+      teams: (await this.entitlements.can(organizationId, 'risk.detail', { write: false })) ? pickTeams(overview.groups as RiskGroupRow[], scopedGroupIds) : [],
     };
   }
 

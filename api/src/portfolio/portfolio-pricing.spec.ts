@@ -1,4 +1,4 @@
-import { buildStatement, cleanTiers, nextTier, tierFor, type StatementClient } from './portfolio-pricing';
+import { buildStatement, cleanTiers, guardedDiscount, nextTier, partnerView, tierFor, type StatementClient } from './portfolio-pricing';
 
 describe('the partner grid', () => {
   it('accepts an increasing grid and sorts it', () => {
@@ -57,5 +57,32 @@ describe('the consolidated statement', () => {
     const s = buildStatement([client('a', { plan: 'platinum' as never })], []);
     expect(s.billableClients).toBe(0);
     expect(s.listCents).toBe(0);
+  });
+});
+
+describe('the margin guard on the grid', () => {
+  it('accepts a minimum net price per collaborator on a tier, in cents, and keeps it', () => {
+    expect(cleanTiers([{ minClients: 25, discountPercent: 20, minNetPerSeatCents: 120 }])).toEqual({ ok: true, tiers: [{ minClients: 25, discountPercent: 20, minNetPerSeatCents: 120 }] });
+  });
+  it('a missing, null or zero guard means no guard', () => {
+    expect(cleanTiers([{ minClients: 1, discountPercent: 20, minNetPerSeatCents: null }, { minClients: 2, discountPercent: 30, minNetPerSeatCents: 0 }])).toEqual({ ok: true, tiers: [{ minClients: 1, discountPercent: 20 }, { minClients: 2, discountPercent: 30 }] });
+  });
+  it('refuses a guard that is not a positive whole number of cents', () => {
+    for (const bad of [-1, 1.5, '120', 1_000_000, Number.NaN]) expect(cleanTiers([{ minClients: 1, discountPercent: 20, minNetPerSeatCents: bad }]).ok).toBe(false);
+  });
+  it('a partner sees the thresholds and the discounts, never the guard', () => {
+    const view = partnerView([{ minClients: 25, discountPercent: 20, minNetPerSeatCents: 120 }]);
+    expect(view).toEqual([{ minClients: 25, discountPercent: 20 }]);
+    expect(JSON.stringify(view)).not.toContain('minNet');
+  });
+  it('reduces a discount only as far as the guard requires', () => {
+    expect(guardedDiscount(10_000, 100, { minClients: 1, discountPercent: 40, minNetPerSeatCents: 80 })).toEqual({ discountCents: 2_000, netCents: 8_000, guarded: true });
+    expect(guardedDiscount(10_000, 100, { minClients: 1, discountPercent: 40, minNetPerSeatCents: 50 })).toEqual({ discountCents: 4_000, netCents: 6_000, guarded: false });
+    expect(guardedDiscount(10_000, 100, null)).toEqual({ discountCents: 0, netCents: 10_000, guarded: false });
+  });
+  it('the consolidated statement honours the guard too', () => {
+    const tiers = [{ minClients: 1, discountPercent: 40, minNetPerSeatCents: 160 }];
+    const s = buildStatement([{ id: 'a', name: 'A', plan: 'essentiel', employees: 100, billable: true }], tiers);
+    expect(s.lines[0]).toMatchObject({ listCents: 20_000, netCents: 16_000, guarded: true });
   });
 });

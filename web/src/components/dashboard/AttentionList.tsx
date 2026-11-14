@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { AlertTriangle, ArrowRight, CalendarClock, CheckCircle2, Lightbulb, Send, ShieldAlert } from 'lucide-react';
 import type { AttentionItem } from './dashboard-utils';
+import { useCanOpen } from '../../lib/use-can-open';
 
 const TONE = {
   alert: { icon: 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300', Icon: ShieldAlert },
@@ -14,8 +15,11 @@ const MAX_ITEMS = 4;
 
 /** "À faire maintenant": only what needs a decision now (already ordered by urgency), plus one piece of advice. An empty list says so. */
 export function AttentionList({ items, advice }: { items: AttentionItem[]; advice?: string }) {
-  const shown = items.slice(0, MAX_ITEMS);
-  const hidden = items.length - shown.length;
+  // An item whose page the member cannot open is not theirs to act on: it is not listed (and the API would refuse the page's data anyway).
+  const canOpen = useCanOpen();
+  const mine = items.filter((item) => canOpen(item.href));
+  const shown = mine.slice(0, MAX_ITEMS);
+  const hidden = mine.length - shown.length;
   return (
     <section data-tour="dash-todo" aria-labelledby="attention-title" className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_2px_10px_rgba(15,23,42,0.025)] dark:border-slate-800 dark:bg-slate-900 dark:shadow-none">
       <h3 id="attention-title" className="text-sm font-bold text-slate-950 dark:text-slate-100">À faire maintenant</h3>
@@ -43,7 +47,7 @@ export function AttentionList({ items, advice }: { items: AttentionItem[]; advic
           })}
         </ul>
       )}
-      {hidden > 0 && <p className="mt-1 text-[11px] text-slate-400 dark:text-slate-500">+ {hidden} autre{hidden > 1 ? 's' : ''} sur la page <Link href="/campaigns" className="font-semibold text-violet-700 hover:underline dark:text-violet-400">Campagnes</Link>.</p>}
+      {hidden > 0 && canOpen('/campaigns') && <p className="mt-1 text-[11px] text-slate-400 dark:text-slate-500">+ {hidden} autre{hidden > 1 ? 's' : ''} sur la page <Link href="/campaigns" className="font-semibold text-violet-700 hover:underline dark:text-violet-400">Campagnes</Link>.</p>}
 
       {advice && (
         <p className="mt-4 flex items-start gap-2.5 rounded-xl bg-violet-50/70 px-4 py-3 text-xs leading-5 text-violet-900 dark:bg-violet-500/10 dark:text-violet-200"><Lightbulb size={15} aria-hidden className="mt-0.5 shrink-0 text-violet-600 dark:text-violet-400" /><span><span className="font-semibold">Conseil : </span>{advice}</span></p>

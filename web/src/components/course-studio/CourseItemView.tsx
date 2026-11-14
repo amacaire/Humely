@@ -1,14 +1,22 @@
 "use client";
 
-import { CheckCircle2, ListChecks, Quote, Shield, Sparkles, Square, CheckSquare, Trophy, XCircle } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { AlertTriangle, ListChecks, Quote, Shield, Sparkles, Square, CheckSquare, Trophy } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
 import type { CourseItem, QuestionItem } from '../../lib/course-content';
+import type { Correction, PlayerQuestion } from '../../lib/course-learning';
+import { orderingStart } from '../../lib/course-flow';
+import { previewAnswer, type StoredAnswer } from '../../lib/question-grading';
+import { LearnerQuestion } from '../course-player/LearnerQuestion';
 import { EmailHotspotView } from './EmailHotspotView';
 import { InboxInvestigationView } from './InboxInvestigationView';
 import { MatchingGameView } from './matching-game/MatchingGameView';
+import { DocumentView } from './DocumentView';
+import { EngagementView } from './EngagementView';
+import { VideoView } from './VideoView';
 import { PasswordSimulatorView } from './password-simulator/PasswordSimulatorView';
 import { ScenarioView } from './ScenarioView';
 import { sanitizeRichTextForDisplay } from '../../lib/sanitize-rich-text';
+import { CALLOUT_STYLES } from './callout-styles';
 
 // The read-only render of one course item — the SAME component the studio's Preview uses and the real learner player
 // reuses (§33: never two renderers that can drift apart). Question is genuinely interactive here (select, submit, see the real
@@ -37,7 +45,7 @@ function SlideView({ item, player }: { item: Extract<CourseItem, { type: 'SLIDE'
       </div>
       {safeContent.trim() ? (
         <div
-          className={`max-w-none text-slate-600 dark:text-slate-400 ${player ? 'text-lg leading-8 text-slate-800 dark:text-slate-200' : 'text-[15px] leading-7'} [&_a]:text-violet-600 [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-violet-200 [&_blockquote]:pl-4 [&_blockquote]:italic [&_blockquote]:text-slate-500 dark:text-slate-400 [&_h2]:text-xl [&_h2]:font-bold [&_h2]:text-slate-950 dark:text-slate-100 [&_h3]:mt-5 [&_h3]:text-base [&_h3]:font-bold [&_h3]:tracking-tight [&_h3]:text-slate-900 dark:text-slate-100 [&_img]:my-2 [&_img]:max-w-full [&_img]:rounded-xl [&_li]:ml-4 [&_li]:my-1 [&_li]:marker:text-violet-400 [&_ol]:list-decimal [&_p]:my-3 [&_strong]:font-bold [&_strong]:text-slate-900 dark:text-slate-100 [&_ul]:list-disc`}
+          className={`max-w-none text-slate-600 dark:text-slate-400 ${player ? 'text-lg leading-8 text-slate-800 dark:text-slate-200' : 'text-[15px] leading-7'} [&_a]:text-violet-600 [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-violet-200 [&_blockquote]:pl-4 [&_blockquote]:italic [&_blockquote]:text-slate-500 dark:text-slate-400 [&_h2]:text-xl [&_h2]:font-bold [&_h2]:text-slate-950 dark:text-slate-100 [&_h3]:mt-5 [&_h3]:text-base [&_h3]:font-bold [&_h3]:tracking-tight [&_h3]:text-slate-900 dark:text-slate-100 [&_img]:my-2 [&_img]:max-w-full [&_img]:rounded-xl [&_li]:ml-4 [&_li]:my-1 [&_li]:marker:text-violet-400 [&_ol]:list-decimal [&_p]:my-3 [&_strong]:font-bold [&_strong]:text-slate-900 dark:text-slate-100 [&_ul]:list-disc ${CALLOUT_STYLES}`}
           dangerouslySetInnerHTML={{ __html: safeContent }}
         />
       ) : (
@@ -47,58 +55,24 @@ function SlideView({ item, player }: { item: Extract<CourseItem, { type: 'SLIDE'
   );
 }
 
-function QuestionView({ item, player, onAnswered }: { item: QuestionItem; player: boolean; onAnswered?: () => void }) {
-  const [selected, setSelected] = useState<string[]>([]);
-  const [submitted, setSubmitted] = useState(false);
-
-  const toggle = (optionId: string) => {
-    if (submitted) return;
-    if (item.kind === 'MULTIPLE') setSelected((s) => (s.includes(optionId) ? s.filter((id) => id !== optionId) : [...s, optionId]));
-    else setSelected([optionId]);
+/** The studio's preview of a question IS the learner's component, graded locally by the same rules as the server (lib/question-grading.ts):
+ * several tries, hints, per-option comments and shuffled options behave exactly as in a real course, and nothing is sent anywhere. */
+function PreviewQuestion({ item, onAnswered }: { item: QuestionItem; onAnswered?: () => void }) {
+  const previous = useRef<StoredAnswer | undefined>(undefined);
+  // Same shape a learner receives: no right answer, no explanation, no per-option comment in the question itself.
+  const question = useMemo<PlayerQuestion>(() => {
+    const { correctOptionIds: _c, explanationCorrect: _ec, explanationIncorrect: _ei, optionFeedback: _of, ...rest } = item;
+    void _c; void _ec; void _ei; void _of;
+    // An ordering question's options are stored in the right order: the learner receives them shuffled, so the preview does the same.
+    return item.kind === 'ORDERING' ? { ...rest, options: orderingStart(item.options, item.id) } : rest;
+  }, [item]);
+  const onAnswer = async (optionIds: string[]): Promise<Correction> => {
+    const { entry, correction } = previewAnswer(item, previous.current, optionIds);
+    previous.current = entry;
+    if (correction.final) onAnswered?.();
+    return correction;
   };
-
-  const isCorrect = submitted && [...selected].sort().join() === [...item.correctOptionIds].sort().join();
-
-  return (
-    <div className="space-y-4">
-      <div>
-        <Kicker icon={Sparkles} label="Question" className="bg-blue-50 text-blue-700" />
-        <h2 className={`font-bold text-slate-950 dark:text-slate-100 ${player ? 'text-2xl leading-tight sm:text-3xl' : 'text-xl'}`}>{item.prompt || 'Question sans intitulé'}</h2>
-        {item.description && <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">{item.description}</p>}
-      </div>
-
-      <div role={item.kind === 'MULTIPLE' ? 'group' : 'radiogroup'} aria-label="Réponses" className="space-y-2">
-        {item.options.map((option) => {
-          const checked = selected.includes(option.id);
-          const revealCorrect = submitted && item.correctOptionIds.includes(option.id);
-          const revealWrong = submitted && checked && !item.correctOptionIds.includes(option.id);
-          return (
-            <button
-              key={option.id}
-              type="button"
-              role={item.kind === 'MULTIPLE' ? 'checkbox' : 'radio'}
-              aria-checked={checked}
-              onClick={() => toggle(option.id)}
-              disabled={submitted}
-              className={`flex w-full items-center gap-3 rounded-2xl border px-4 py-3 text-left text-sm outline-none transition-colors motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-violet-400 ${revealCorrect ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : revealWrong ? 'border-rose-300 bg-rose-50 text-rose-800' : checked ? 'border-violet-300 bg-violet-50 text-violet-800' : 'border-slate-200 dark:border-slate-800 hover:border-violet-200 hover:bg-violet-50/30'}`}
-            >
-              <span aria-hidden className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 text-[11px] font-bold ${item.kind === 'MULTIPLE' ? 'rounded-md' : ''} ${checked || revealCorrect ? 'border-current' : 'border-slate-300 dark:border-slate-700'}`}>{revealCorrect ? <CheckCircle2 size={14} /> : revealWrong ? <XCircle size={14} /> : null}</span>
-              <span className="flex-1">{option.text || '—'}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {!submitted ? (
-        <button type="button" onClick={() => { setSubmitted(true); onAnswered?.(); }} disabled={selected.length === 0} className="inline-flex min-h-10 items-center rounded-full bg-slate-950 px-5 text-sm font-semibold text-white transition-opacity disabled:opacity-40">Valider</button>
-      ) : (
-        <div className={`lx-rise flex items-start gap-2.5 rounded-2xl p-4 text-sm leading-6 ${isCorrect ? 'bg-emerald-50 text-emerald-900' : 'bg-rose-50 text-rose-900'}`}>
-          {isCorrect ? <CheckCircle2 size={18} className="mt-0.5 shrink-0" aria-hidden /> : <XCircle size={18} className="mt-0.5 shrink-0" aria-hidden />}
-          <div><p className="font-semibold">{isCorrect ? 'Bonne réponse' : 'Ce n’est pas la bonne réponse'}</p><p className="mt-0.5">{(isCorrect ? item.explanationCorrect : item.explanationIncorrect) || 'Aucune explication fournie.'}</p></div>
-        </div>
-      )}
-    </div>
-  );
+  return <LearnerQuestion question={question} onAnswer={onAnswer} seed="preview" />;
 }
 
 function ChecklistView({ title, items }: { title: string; items: string[] }) {
@@ -145,6 +119,14 @@ const KEY_POINT_TONE: FactTone = {
   dividerBorder: 'border-violet-100 dark:border-violet-500/15',
 };
 
+const WARNING_TONE: FactTone = {
+  bar: 'from-rose-500 to-rose-700',
+  badgeBg: 'bg-rose-600',
+  eyebrow: 'text-rose-600 dark:text-rose-300',
+  quoteColor: 'text-rose-100 dark:text-rose-500/10',
+  dividerBorder: 'border-rose-100 dark:border-rose-500/15',
+};
+
 const SECURITY_TIP_TONE: FactTone = {
   bar: 'from-amber-500 to-orange-500',
   badgeBg: 'bg-amber-600',
@@ -188,7 +170,7 @@ function SummaryView({ item, player }: { item: { title: string; points: string[]
   return (
     <div>
       <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-violet-700 dark:text-violet-300">
-        <Trophy size={13} aria-hidden />Résumé
+        <Trophy size={13} aria-hidden />Récapitulatif
       </span>
       <h2 className={`mt-3 font-bold leading-tight tracking-tight text-slate-950 dark:text-slate-100 ${player ? 'text-3xl sm:text-4xl' : 'text-2xl sm:text-[26px]'}`}>{item.title || 'Ce qu’il faut retenir'}</h2>
 
@@ -212,17 +194,19 @@ function SummaryView({ item, player }: { item: { title: string; points: string[]
 /**
  * `player` = the full-screen learner-style presentation (larger type); the default is the compact studio/modal one.
  * `onItemCompleted` fires once an item that can gate "Suivant" has been genuinely done — answering a QUESTION, or
- * correctly solving an INBOX_INVESTIGATION, or reaching a SCENARIO's successful outcome (see their own `onSolved`). Every other item type ignores it;
+ * confirming an ENGAGEMENT (`onAcknowledge` records it on the server in the real course; none in the studio's preview), correctly solving an INBOX_INVESTIGATION, or reaching a SCENARIO's successful outcome (see their own `onSolved`). Every other item type ignores it;
  * nothing here persists anything, the caller (CoursePreview / the real learner player) decides what "done" unlocks.
  */
-export function CourseItemView({ item, player = false, onItemCompleted }: { item: CourseItem; player?: boolean; onItemCompleted?: () => void }) {
+export function CourseItemView({ item, player = false, onItemCompleted, onAcknowledge, acknowledged = false }: { item: CourseItem; player?: boolean; onItemCompleted?: () => void; onAcknowledge?: (itemId: string) => Promise<void>; acknowledged?: boolean }) {
   switch (item.type) {
     case 'SLIDE':
       return <SlideView item={item} player={player} />;
     case 'QUESTION':
-      return <QuestionView item={item} player={player} onAnswered={onItemCompleted} />;
+      return <PreviewQuestion item={item} onAnswered={onItemCompleted} />;
     case 'KEY_POINT':
-      return <FactCardView item={item} player={player} tone={KEY_POINT_TONE} icon={Sparkles} eyebrowLabel="Point clé" fallbackTitle="À retenir" />;
+      return item.tone === 'warning'
+        ? <FactCardView item={item} player={player} tone={WARNING_TONE} icon={AlertTriangle} eyebrowLabel="Point d’attention" fallbackTitle="Attention" />
+        : <FactCardView item={item} player={player} tone={KEY_POINT_TONE} icon={Sparkles} eyebrowLabel="Point à retenir" fallbackTitle="À retenir" />;
     case 'SECURITY_TIP':
       return <FactCardView item={item} player={player} tone={SECURITY_TIP_TONE} icon={Shield} eyebrowLabel="Conseil sécurité" fallbackTitle="Conseil sécurité" />;
     case 'CHECKLIST':
@@ -237,6 +221,12 @@ export function CourseItemView({ item, player = false, onItemCompleted }: { item
       return <MatchingGameView item={item} onSolved={onItemCompleted} />;
     case 'PASSWORD_SIMULATOR':
       return <PasswordSimulatorView item={item} />;
+    case 'DOCUMENT':
+      return <DocumentView item={item} player={player} />;
+    case 'VIDEO':
+      return <VideoView item={item} player={player} onWatched={onItemCompleted} />;
+    case 'ENGAGEMENT':
+      return <EngagementView item={item} player={player} confirmed={acknowledged} onConfirm={onAcknowledge ? () => onAcknowledge(item.id) : undefined} onConfirmed={onItemCompleted} />;
     case 'SUMMARY':
       return <SummaryView item={item} player={player} />;
   }

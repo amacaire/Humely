@@ -1,20 +1,21 @@
+import { MarketingHeader } from '../../../../components/marketing/MarketingHeader';
+import { OG_IMAGES } from '../../../../lib/marketing-og';
+import { SENTINEL_AVAILABILITY } from '../../../../lib/commercial/catalog';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { MarketingFooter } from '../../../../components/marketing/MarketingFooter';
 import { MarketingMotion } from '../../../../components/marketing/MarketingMotion';
-import { ProductsNavMenu } from '../../../../components/marketing/ProductsNavMenu';
-import { FeaturesNavMenu } from '../../../../components/marketing/FeaturesNavMenu';
 import {
   Activity, ArrowRight, BookOpenCheck, Check, Cloud, EyeOff, HelpCircle, KeyRound, Link2, Lock, Radar,
   Server, ShieldOff, Target,
 } from 'lucide-react';
-import { HumelyLogo } from '../../../../components/brand/HumelyLogo';
 
 export const metadata: Metadata = {
-  title: 'Humely Sentinel · Voyez les comptes que le phishing exploiterait, en lecture seule',
-  description: 'Sentinel observe la sécurité des comptes de votre Microsoft 365 et de votre Active Directory : double authentification, comptes inactifs, droits élevés. En lecture seule, avec des constats expliqués et jamais un faux « tout va bien ».',
+  title: "Humely Sentinel · Sécurité des comptes, en lecture seule",
+  description: "Sentinel observe Microsoft 365 et Active Directory en lecture seule et montre les comptes qu’un attaquant exploiterait en premier. Rien n’est modifié chez vous.",
   alternates: { canonical: '/produits/sentinel' },
   openGraph: {
+    images: OG_IMAGES,
     title: 'Humely Sentinel · Sécurité des comptes, en lecture seule',
     description: 'Un e-mail de phishing ne devient grave que si le compte visé est faible. Sentinel vous montre lesquels, sans rien modifier chez vous.',
     url: '/produits/sentinel',
@@ -65,33 +66,16 @@ export default function SentinelPage() {
     <main className="min-h-screen bg-white text-slate-900">
       <MarketingMotion />
       <a href="#contenu" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-indigo-600 focus:px-4 focus:py-2 focus:text-white">Aller au contenu</a>
-
-      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/90 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-4">
-          <Link href="/" aria-label="Humely, accueil"><HumelyLogo height={34} priority /></Link>
-          <nav aria-label="Principal" className="hidden items-center gap-6 md:flex">
-            <ProductsNavMenu />
-            <FeaturesNavMenu />
-            <Link href="/tarification" className="text-sm font-medium text-slate-600 hover:text-indigo-600">Tarifs</Link>
-            <Link href="/faq" className="text-sm font-medium text-slate-600 hover:text-indigo-600">FAQ</Link>
-            <Link href="/partenaire" className="text-sm font-medium text-slate-600 hover:text-indigo-600">Cabinets</Link>
-            <Link href="/contact" className="text-sm font-medium text-slate-600 hover:text-indigo-600">Contact</Link>
-          </nav>
-          <div className="flex items-center gap-3">
-            <Link href="/login" className="hidden rounded-full px-4 py-2 text-sm font-medium text-slate-700 hover:text-indigo-600 sm:inline-flex">Connexion</Link>
-            <Link href="/signup" className="rounded-full bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500">Démarrer</Link>
-          </div>
-        </div>
-      </header>
+      <MarketingHeader current="produits" />
 
       <div id="contenu">
         {/* Hero */}
         <section data-reveal aria-labelledby="hero-titre" className="relative overflow-hidden bg-gradient-to-b from-cyan-50 via-white to-white">
           <div aria-hidden className="marketing-blob pointer-events-none absolute -left-24 top-10 h-96 w-96 rounded-full bg-cyan-200/50 blur-3xl" />
           <div aria-hidden className="marketing-blob pointer-events-none absolute -right-20 top-40 h-96 w-96 rounded-full bg-indigo-200/50 blur-3xl" />
-          <div className="relative mx-auto grid max-w-6xl gap-14 px-6 pb-20 pt-16 lg:grid-cols-[1.05fr_1fr] lg:items-center lg:pt-24">
-            <div>
-              <p className="inline-flex items-center gap-2 rounded-full bg-cyan-700 px-3.5 py-1 text-xs font-semibold uppercase tracking-[0.18em] text-white"><Radar size={13} aria-hidden />Humely Sentinel · Nouveau · Pour RSSI et DSI</p>
+          <div className="relative mx-auto grid max-w-[76rem] grid-cols-1 gap-14 px-6 pb-20 pt-16 lg:grid-cols-[1.05fr_1fr] lg:items-center lg:pt-24">
+            <div className="min-w-0">
+              <p className="inline-flex items-center gap-2 rounded-full bg-cyan-700 px-3.5 py-1 text-xs font-semibold uppercase tracking-[0.18em] text-white"><Radar size={13} aria-hidden />Humely Sentinel · {SENTINEL_AVAILABILITY} · Pour RSSI et DSI</p>
               <h1 id="hero-titre" className="mt-6 text-4xl font-bold leading-[1.15] tracking-tight text-slate-900 sm:text-5xl">
                 Voyez les comptes que le phishing exploiterait — <span className="marketing-shimmer bg-gradient-to-r from-cyan-700 via-sky-600 to-indigo-600 bg-clip-text text-transparent">sans rien modifier chez vous.</span>
               </h1>
@@ -99,11 +83,12 @@ export default function SentinelPage() {
                 Humely Sentinel observe la sécurité des comptes de votre Microsoft 365 et de votre Active Directory : double authentification, comptes inactifs, droits d’administration. En lecture seule, avec des constats expliqués, et jamais un faux « tout va bien ».
               </p>
               <div className="mt-9 flex flex-col gap-3 sm:flex-row">
-                <Link href="/signup" className="inline-flex items-center justify-center gap-2 rounded-full bg-cyan-700 px-7 py-3.5 font-semibold text-white shadow-lg shadow-cyan-700/25 hover:bg-cyan-600">
-                  Essayer Sentinel <ArrowRight size={16} aria-hidden />
+                <Link href="/tarification" className="inline-flex items-center justify-center gap-2 rounded-full bg-cyan-700 px-7 py-3.5 font-semibold text-white shadow-lg shadow-cyan-700/25 hover:bg-cyan-600">
+                  Voir les offres <ArrowRight size={16} aria-hidden />
                 </Link>
                 <a href="#demo" className="inline-flex items-center justify-center rounded-full border border-slate-300 bg-white px-7 py-3.5 font-semibold text-slate-800 hover:border-cyan-300 hover:text-cyan-700">Voir un exemple de constats</a>
               </div>
+              <p className="mt-4 text-sm text-slate-600">Prévu dans les offres Pro et Entreprise, sans supplément. {SENTINEL_AVAILABILITY}.</p>
               <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-slate-600">
                 <li className="flex items-center gap-2"><Check size={15} aria-hidden className="text-emerald-600" />Lecture seule</li>
                 <li className="flex items-center gap-2"><Check size={15} aria-hidden className="text-emerald-600" />Aucun port entrant</li>
@@ -121,17 +106,17 @@ export default function SentinelPage() {
                 {FINDINGS.map((f) => (
                   <li key={f.label} className="flex items-start justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50 px-4 py-3 text-sm">
                     <span className="text-slate-700">{f.label}</span>
-                    <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${f.tone}`}>{f.severity}</span>
+                    <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${f.tone}`}>{f.severity}</span>
                   </li>
                 ))}
               </ul>
-              <p className="mt-5 text-center text-[11px] text-slate-400">Aperçu illustratif de l’espace Sentinel, données fictives.</p>
+              <p className="mt-5 text-center text-xs text-slate-600">Aperçu illustratif de l’espace Sentinel, données fictives.</p>
             </div>
           </div>
         </section>
 
         {/* Problem */}
-        <section data-reveal aria-labelledby="probleme-titre" className="mx-auto max-w-6xl px-6 py-24">
+        <section data-reveal aria-labelledby="probleme-titre" className="mx-auto max-w-[76rem] px-6 py-24">
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-rose-600">Le problème</p>
           <h2 id="probleme-titre" className="mt-4 max-w-3xl text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Former vos équipes ne suffit pas si les comptes qu’elles utilisent restent fragiles.</h2>
           <p className="mt-5 max-w-2xl text-lg leading-8 text-slate-600">Humely mesure déjà qui se laisse prendre. Sentinel regarde l’autre moitié de la question : ce qu’un attaquant obtiendrait une fois le compte compromis.</p>
@@ -148,7 +133,7 @@ export default function SentinelPage() {
 
         {/* Sources */}
         <section data-reveal aria-labelledby="sources-titre" className="bg-cyan-50/50">
-          <div className="mx-auto max-w-6xl px-6 py-24">
+          <div className="mx-auto max-w-[76rem] px-6 py-24">
             <p className="text-xs font-bold uppercase tracking-[0.18em] text-cyan-700">Comment ça fonctionne</p>
             <h2 id="sources-titre" className="mt-4 max-w-3xl text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Deux sources, une seule vue.</h2>
             <div className="mt-12 grid gap-6 md:grid-cols-2">
@@ -165,7 +150,7 @@ export default function SentinelPage() {
         </section>
 
         {/* What it looks at */}
-        <section data-reveal aria-labelledby="controles-titre" className="mx-auto max-w-6xl px-6 py-24">
+        <section data-reveal aria-labelledby="controles-titre" className="mx-auto max-w-[76rem] px-6 py-24">
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-cyan-700">Ce que Sentinel regarde</p>
           <h2 id="controles-titre" className="mt-4 max-w-3xl text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Quatre points qui font la différence quand un compte est visé.</h2>
           <div className="mt-12 grid gap-5 md:grid-cols-2">
@@ -183,7 +168,7 @@ export default function SentinelPage() {
 
         {/* Honesty */}
         <section data-reveal aria-labelledby="verite-titre" className="bg-gradient-to-br from-slate-50 via-white to-cyan-50">
-          <div className="mx-auto grid max-w-6xl gap-14 px-6 py-24 lg:grid-cols-2 lg:items-center">
+          <div className="mx-auto grid max-w-[76rem] gap-14 px-6 py-24 lg:grid-cols-2 lg:items-center">
             <div>
               <div className="flex items-center gap-3 text-cyan-700"><HelpCircle size={20} aria-hidden /><span className="text-xs font-bold uppercase tracking-[0.18em]">Honnêteté des résultats</span></div>
               <h2 id="verite-titre" className="mt-4 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">« Non vérifiable » est une réponse. « Tout va bien » ne l’est pas toujours.</h2>
@@ -215,7 +200,7 @@ export default function SentinelPage() {
         </section>
 
         {/* Benefits */}
-        <section data-reveal aria-labelledby="benefices-titre" className="mx-auto max-w-6xl px-6 py-24">
+        <section data-reveal aria-labelledby="benefices-titre" className="mx-auto max-w-[76rem] px-6 py-24">
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-cyan-700">Ce que ça change pour vous</p>
           <h2 id="benefices-titre" className="mt-4 max-w-3xl text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Quatre situations où Humely Sentinel fait la différence.</h2>
           <div className="mt-14 space-y-5">
@@ -224,7 +209,7 @@ export default function SentinelPage() {
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-cyan-100 text-sm font-bold text-cyan-700">{String(i + 1).padStart(2, '0')}</span>
                 <div>
                   <h3 className="text-lg font-semibold text-slate-900">{b.title}</h3>
-                  <p className="mt-2 text-xs font-semibold uppercase tracking-wide text-slate-400">{b.situation}</p>
+                  <p className="mt-2 text-xs font-semibold uppercase tracking-wide text-slate-600">{b.situation}</p>
                   <p className="mt-2 text-sm leading-6 text-slate-600">{b.value}</p>
                 </div>
               </div>
@@ -234,7 +219,7 @@ export default function SentinelPage() {
 
         {/* Hybrid */}
         <section data-reveal aria-labelledby="hybride-titre" className="bg-cyan-50/50">
-          <div className="mx-auto max-w-6xl px-6 py-24">
+          <div className="mx-auto max-w-[76rem] px-6 py-24">
             <div className="flex items-center gap-3 text-cyan-700"><Link2 size={20} aria-hidden /><span className="text-xs font-bold uppercase tracking-[0.18em]">Cloud et local</span></div>
             <h2 id="hybride-titre" className="mt-4 max-w-3xl text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Un même collaborateur, deux comptes : Sentinel ne les confond jamais sur un nom.</h2>
             <p className="mt-5 max-w-2xl text-lg leading-8 text-slate-600">Le rapprochement s’appuie sur les identifiants techniques que Microsoft conserve pour la synchronisation, pas sur le prénom ou l’adresse. Chaque lien a un niveau de certitude, et vous pouvez en corriger un.</p>
@@ -248,7 +233,7 @@ export default function SentinelPage() {
 
         {/* Guarantees */}
         <section data-reveal aria-labelledby="confiance-titre" className="bg-gradient-to-br from-emerald-50 via-white to-sky-50">
-          <div className="mx-auto max-w-6xl px-6 py-24">
+          <div className="mx-auto max-w-[76rem] px-6 py-24">
             <div className="flex items-center gap-3 text-emerald-700"><Lock size={20} aria-hidden /><span className="text-xs font-bold uppercase tracking-[0.18em]">Confiance</span></div>
             <h2 id="confiance-titre" className="mt-4 max-w-3xl text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Observer, jamais agir à votre place.</h2>
             <div className="mt-12 grid gap-6 md:grid-cols-3">
@@ -265,7 +250,7 @@ export default function SentinelPage() {
         </section>
 
         {/* Ecosystem */}
-        <section data-reveal aria-labelledby="ecosysteme-titre" className="mx-auto max-w-6xl px-6 py-24">
+        <section data-reveal aria-labelledby="ecosysteme-titre" className="mx-auto max-w-[76rem] px-6 py-24">
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500">Dans l’écosystème Humely</p>
           <h2 id="ecosysteme-titre" className="mt-4 max-w-2xl text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Sentinel regarde les comptes. Les autres modules agissent sur les comportements.</h2>
           <div className="mt-12 grid gap-5 md:grid-cols-3">
@@ -273,19 +258,19 @@ export default function SentinelPage() {
               <span className="flex h-10 w-10 items-center justify-center rounded-full bg-rose-100 text-rose-700"><Target size={18} aria-hidden /></span>
               <h3 className="mt-4 text-lg font-semibold text-slate-900">Humely Simulation</h3>
               <p className="mt-2 text-sm leading-6 text-slate-600">Mesure qui se laisse prendre par un faux e-mail.</p>
-              <span className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-rose-700 group-hover:gap-2.5">Découvrir Simulation <ArrowRight size={14} aria-hidden /></span>
+              <span className="mt-4 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-rose-700 group-hover:gap-2.5">Découvrir Simulation <ArrowRight size={14} aria-hidden /></span>
             </Link>
             <Link href="/produits/sensibilisation" className="group marketing-card rounded-2xl border border-sky-200 bg-white p-7 shadow-sm">
               <span className="flex h-10 w-10 items-center justify-center rounded-full bg-sky-100 text-sky-700"><BookOpenCheck size={18} aria-hidden /></span>
               <h3 className="mt-4 text-lg font-semibold text-slate-900">Humely Sensibilisation</h3>
               <p className="mt-2 text-sm leading-6 text-slate-600">Forme les personnes qui en ont besoin, au bon moment.</p>
-              <span className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-sky-700 group-hover:gap-2.5">Découvrir Sensibilisation <ArrowRight size={14} aria-hidden /></span>
+              <span className="mt-4 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-sky-700 group-hover:gap-2.5">Découvrir Sensibilisation <ArrowRight size={14} aria-hidden /></span>
             </Link>
             <Link href="/produits/risques-humains" className="group marketing-card rounded-2xl border border-amber-200 bg-white p-7 shadow-sm">
               <span className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 text-amber-700"><Activity size={18} aria-hidden /></span>
               <h3 className="mt-4 text-lg font-semibold text-slate-900">Humely Risques Humains</h3>
               <p className="mt-2 text-sm leading-6 text-slate-600">Dit qui progresse et quoi renforcer en priorité.</p>
-              <span className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-amber-700 group-hover:gap-2.5">Découvrir Risques Humains <ArrowRight size={14} aria-hidden /></span>
+              <span className="mt-4 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-amber-700 group-hover:gap-2.5">Découvrir Risques Humains <ArrowRight size={14} aria-hidden /></span>
             </Link>
           </div>
         </section>
@@ -296,7 +281,7 @@ export default function SentinelPage() {
             <h2 id="cta-titre" className="text-3xl font-bold tracking-tight text-white sm:text-5xl">Voyez ce qu’un attaquant verrait.</h2>
             <p className="mx-auto mt-6 max-w-xl text-lg text-cyan-50">Un accès en lecture seule, des constats expliqués, et rien de modifié chez vous.</p>
             <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
-              <Link href="/signup" className="inline-flex items-center gap-2 rounded-full bg-white px-8 py-3.5 font-semibold text-cyan-800 shadow-lg hover:bg-cyan-50">Lancer mon pilote <ArrowRight size={16} aria-hidden /></Link>
+              <Link href="/tarification" className="inline-flex items-center gap-2 rounded-full bg-white px-8 py-3.5 font-semibold text-cyan-800 shadow-lg hover:bg-cyan-50">Voir les offres <ArrowRight size={16} aria-hidden /></Link>
               <Link href="/contact" className="inline-flex items-center rounded-full border border-white/40 px-8 py-3.5 font-semibold text-white hover:bg-white/10">Poser une question</Link>
             </div>
           </div>

@@ -1,4 +1,4 @@
-import { IsBoolean, IsEmail, IsIn, IsObject, IsOptional, IsString, MinLength, ValidateIf } from 'class-validator';
+import { IsBoolean, IsEmail, IsIn, IsObject, IsOptional, IsString, MaxLength, MinLength, ValidateIf } from 'class-validator';
 import { TEMPLATE_LANGUAGES } from '../common/template-languages';
 
 export class CreateEmailTemplateDto {
@@ -41,7 +41,12 @@ export class CreateEmailTemplateDto {
   language?: string;
 }
 
-export class UpdateEmailTemplateDto extends CreateEmailTemplateDto {}
+export class UpdateEmailTemplateDto extends CreateEmailTemplateDto {
+  /** See UpdatePageTemplateDto.baseUpdatedAt. */
+  @IsOptional()
+  @IsString()
+  baseUpdatedAt?: string;
+}
 
 export class SetActiveDto {
   @IsBoolean()
@@ -54,6 +59,26 @@ export class TranslateTemplateDto {
 }
 
 export class SendTemplateTestDto {
+  @IsEmail()
+  to!: string;
+}
+
+/** The unsaved draft the Studio previews or sends as a test. The document is validated in depth by validateBlockDocument. */
+export class PreviewMessageDto {
+  @IsObject()
+  blocks!: Record<string, unknown>;
+
+  @IsString()
+  @MaxLength(255)
+  subject!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  language?: string;
+}
+
+export class SendStudioTestDto extends PreviewMessageDto {
   @IsEmail()
   to!: string;
 }

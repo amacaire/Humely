@@ -5,6 +5,8 @@ import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { BadRequestException, Logger, ValidationPipe } from '@nestjs/common';
 import helmet from 'helmet';
+import { json } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/http-exception.filter';
 import { flattenValidationErrors } from './common/validation-errors';
@@ -23,6 +25,13 @@ async function bootstrap() {
   const proxyHops = trustProxyHops(process.env.TRUST_PROXY);
   if (proxyHops !== null) app.set('trust proxy', proxyHops);
 
+  // A whole Course Studio course travels in one PATCH (autosave): it is the one JSON body that can legitimately be large (rich-text slides,
+  // transcripts), so its route gets its own, bigger limit. Registered BEFORE the general parser below, which then skips an already-parsed body.
+  // The content is still capped by what it may weigh once saved (MAX_COURSE_CONTENT_BYTES), checked by the service.
+  app.use(/^\/api\/v1\/(admin\/)?trainings\/[^/]+\/content\/?$/, (req: Request, res: Response, next: NextFunction) => (req.method === 'PATCH' ? json({ limit: '2mb' })(req, res, next) : next()));
+  // A CSV of 2 000 people travels as one JSON string (about 150-400 kB with long addresses and groups): the import and its preview get a bigger
+  // limit than the 200 kB default, nothing else does. The row cap (2 000) is enforced by the service, whatever the weight.
+  app.use(/^\/api\/v1\/employees\/import(\/preview)?\/?$/, (req: Request, res: Response, next: NextFunction) => (req.method === 'POST' ? json({ limit: '1mb' })(req, res, next) : next()));
   // Default JSON limit is 100 kB: leave room for the (already size-validated) organisation logo sent as a data URL.
   app.useBodyParser('json', { limit: '200kb' });
   // crossOriginResourcePolicy: helmet's 'same-origin' default would let the browser block the web app (a different
@@ -49,6 +58,10 @@ async function bootstrap() {
   // never makes a real employee's browser fetch anything from a third-party host.
   app.useStaticAssets(join(__dirname, '..', 'public', 'imported-templates', 'assets'), {
     prefix: '/imported-templates/assets',
+  });
+  // Social-network logos of the page/e-mail blocks (PNG, re-hosted: see api/public/social-assets). Same rule as the SSO logos.
+  app.useStaticAssets(join(__dirname, '..', 'public', 'social-assets'), {
+    prefix: '/social-assets',
   });
   // Images uploaded from the Course Studio (slide images, course cover) — written at runtime by
   // TrainingService, see common/storage-paths.ts for the single shared path definition.

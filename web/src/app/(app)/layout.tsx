@@ -25,6 +25,9 @@ import { SidebarNav } from '../../components/nav/SidebarNav';
 import { TopbarSearch } from '../../components/nav/TopbarSearch';
 import { UserMenu } from '../../components/nav/UserMenu';
 import { IS_ADMIN_SURFACE } from '../../lib/app-surface';
+import { canAccessPath } from '../../lib/route-access';
+import { AccessDenied } from '../../components/training/AccessDenied';
+import { ReadOnlyBanner } from '../../components/commercial/ReadOnlyBanner';
 
 type Organization = { id: string; name: string; logoUrl?: string | null; status?: 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED'; deletionScheduledAt?: string | null; aiAssistant?: { enabled?: boolean; showWidget?: boolean } };
 
@@ -38,6 +41,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   // The admin console build (lib/app-surface.ts) keeps this shell but none of the organisation's own chrome: no switcher, quick
   // start, notifications or assistant — those belong to the SaaS, and the console works across organisations.
   const admin = IS_ADMIN_SURFACE;
+  // One rule for every page (lib/route-access.ts), the same data that draws the menus: a member who types the address of a module they do not hold gets "Accès réservé",
+  // never the page. The API refuses the calls anyway; this is the clear answer, not the protection. Unknown session (still loading) is not a refusal.
+  const denied = !admin && Boolean(user) && !canAccessPath(pathname, hasPermission, Boolean(user?.isPlatformAdmin));
   const { data: organization } = useQuery<Organization>({
     queryKey: ['organization', 'me'],
     queryFn: () => apiFetch<Organization>('/organizations/me'),
@@ -141,9 +147,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <MobileNavDrawer open={menuOpen} onClose={() => setMenuOpen(false)}>{sidebar(() => setMenuOpen(false))}</MobileNavDrawer>
       <main className="min-w-0 lg:pl-[250px]">
         <header className="sticky top-0 z-20 flex h-[72px] items-center justify-between gap-3 border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur-xl md:px-8 dark:border-slate-800 dark:bg-slate-900/90">
-          <div className="flex min-w-0 flex-1 items-center gap-3">
+          <div className="flex min-w-0 shrink-0 items-center gap-3">
             <button type="button" onClick={() => setMenuOpen(true)} aria-label="Ouvrir le menu" aria-haspopup="dialog" aria-expanded={menuOpen} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-600 outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-violet-400 lg:hidden dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"><Menu size={18} aria-hidden /></button>
-            {!admin && <TopbarSearch />}
           </div>
           {admin ? (
             <div className="flex shrink-0 items-center gap-3">
@@ -152,7 +157,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               <button type="button" onClick={logout} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 px-3 text-sm font-semibold text-slate-700 outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-violet-400 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"><LogOut size={15} aria-hidden />Se déconnecter</button>
             </div>
           ) : (
-            <div className="flex shrink-0 items-center gap-3">
+            <div className="flex min-w-0 flex-1 items-center justify-end gap-3">
+              {/* The search takes the room the buttons leave (up to a wide field), right next to the quick start. */}
+              <TopbarSearch />
               {/* The quick start sets the organisation up: only for those who can (its completion needs organization.settings.manage). */}
               {hasPermission('organization.settings.manage') && <QuickStartButton onOpen={() => setWelcomeOpen(true)} />}
               <ThemeToggle />
@@ -184,7 +191,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             </span>
           </div>
         )}
-        <div id="contenu" tabIndex={-1} className={`mx-auto px-4 py-6 outline-none md:px-8 md:py-9 ${/^\/formations\/[^/]+\/edit$/.test(pathname) ? 'max-w-none' : 'max-w-[1450px]'}`}>{children}</div>
+        {!admin && <ReadOnlyBanner />}
+        <div id="contenu" tabIndex={-1} className={`mx-auto px-4 py-6 outline-none md:px-8 md:py-9 ${/^\/formations\/[^/]+\/edit$/.test(pathname) ? 'max-w-none' : 'max-w-[1450px]'}`}>{denied ? <AccessDenied /> : children}</div>
       </main>
       {/* Reopened from the quick-start button: closing it only hides the dialog, no setup state is changed. */}
       <QuickStartDialog open={!admin && welcomeOpen && hasPermission('organization.settings.manage')} onStart={() => setWelcomeOpen(false)} onClose={() => setWelcomeOpen(false)} starting={false} notice={returnState.connected ? 'Votre annuaire Microsoft 365 est relié. Vous pouvez maintenant importer vos collaborateurs.' : undefined} connectError={returnState.error} />

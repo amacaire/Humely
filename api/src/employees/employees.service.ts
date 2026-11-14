@@ -1,5 +1,9 @@
+import { SeatsService } from '../commercial/seats.service';
+import { isSeatLimitError } from '../commercial/seats';
+import { AppException } from '../common/app-exception';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { departmentKey } from '../groups/department-rules';
 import { CacheService } from '../common/cache.service';
 import { DatabaseService } from '../db/database.service';
 import { leaderboardCachePrefix } from '../gamification/gamification.service';
@@ -34,14 +38,17 @@ import {
   leagueRecapEmails,
   employeePortalLinks,
 } from '../db/schema';
-import { csvCell, detectDelimiter, parseCsv } from '../common/csv';
+import { csvCell } from '../common/csv';
 import { generateSecureToken, hashToken } from '../common/tokens';
 import { removeStoredAvatar } from './avatar-storage';
 import { GroupsService } from '../groups/groups.service';
 import { EmployeeHistoryService, type HistoryEntry } from './history/employee-history.service';
 import { diffFields, diffGroups, type HistoryChanges } from './history/employee-history-rules';
 import { normalizeDepartment } from '../groups/department-rules';
-import { MAX_EMAIL_LENGTH, MAX_NAME_LENGTH } from './dto';
+import { EmployeeLearningService } from './employee-learning.service';
+import { SEGMENT_IDS, TRAINING_SEGMENTS, overdueSortKey, segmentCondition, type SegmentId } from './learning-sql';
+import type { LearningSummary } from './learning-summary';
+import { ImportFileError, MAX_IMPORT_ROWS, MISSING_NAME, classifyImport, parseImportFile, summarizePlan } from './import-plan';
 
 /** Postgres unique violation, whether the driver error is surfaced directly or wrapped by Drizzle. */
 const isUniqueViolation = (error: unknown) =>
@@ -58,7 +65,6 @@ export type EmployeeCreateInput = {
   actorEmail?: string;
 };
 
-const MAX_IMPORT_ROWS = 2000;
 const MAX_PAGE_SIZE = 200;
 const DEFAULT_PAGE_SIZE = 25;
 
@@ -67,11 +73,17 @@ export type EmployeeListOptions = {
   /** 'ARCHIVED': deleted (archived) people instead of the current ones — never erased (GDPR) ones, which are gone for good. */
   status?: 'ACTIVE' | 'INACTIVE' | 'ARCHIVED';
   groupId?: string;
+  /** A department (compared without regard to case), or 'none' for people without one. */
+  department?: string;
+  /** A work-queue segment (learning-sql.ts). A segment only ever describes ACTIVE people: it overrides the status filter, and the archive has no segments. */
+  segment?: SegmentId;
   ids?: string[];
   page?: number;
   limit?: number;
-  /** 'name' (default: last name, first name) | 'recent' (newest first) | 'email'. */
-  sort?: 'name' | 'recent' | 'email';
+  /** 'name' (default: last name, first name) | 'name_desc' | 'recent' (newest first) | 'email' | 'department' | 'status' | 'overdue' (most overdue courses first). */
+  sort?: 'name' | 'name_desc' | 'recent' | 'email' | 'department' | 'status' | 'overdue';
+  /** Attach each person's training situation (the caller has checked `training.view`). */
+  withLearning?: boolean;
   /** Group-scoped access (docs/audits/permissions-audit.md §J action #17) — `undefined`/`null` is
    * unrestricted; an array (possibly empty) is the exact employee-id allowlist, intersected with
    * any other filter already in play (e.g. `ids`), never replacing it. Resolve via
@@ -83,6 +95,8 @@ export type EmployeeListOptions = {
  * (an id that can never exist) makes "scoped/filtered to an empty set" explicit and unambiguous,
  * the same trick `buildListWhere`'s own `groupId` branch already uses below. */
 const NONE_SENTINEL = '00000000-0000-0000-0000-000000000000';
+/** A person with nothing assigned: what the list shows when the caller reads training and the person has no summary row. */
+const NO_LEARNING: LearningSummary = { state: 'NONE', assigned: 0, completed: 0, notStarted: 0, overdue: 0, inviteFailed: 0, nextDueAt: null, lastActivityAt: null };
 /** An erased person (GDPR) keeps an anonymised row for the statistics; it is not "archived" and can never be restored. */
 const ERASED_EMAIL_SUFFIX = '@deleted.invalid';
 const NOT_ERASED = sql`${employees.email} not like ${`%${ERASED_EMAIL_SUFFIX}`}`;
@@ -97,6 +111,8 @@ export class EmployeesService {
     private readonly courseLearning: CourseLearningService,
     private readonly groups: GroupsService,
     private readonly history: EmployeeHistoryService,
+    private readonly seats: SeatsService,
+    private readonly learning: EmployeeLearningService,
   ) {}
 
   /** Group ids → names, for the history (names are kept as they are now). */
@@ -121,23 +137,30 @@ export class EmployeesService {
 
   /** Instant assignment of trainingSettings.mandatoryCourseIds (see /settings/training) to freshly created employees —
    * covers both a single `create()` and an `importCsv()` batch. Never blocks or fails the employee creation itself: a
-   * course that was unpublished or removed after being marked mandatory just gets logged and skipped. */
-  private async assignMandatoryCourses(organizationId: string, employeeIds: string[]) {
-    if (employeeIds.length === 0) return;
+   * course that was unpublished or removed after being marked mandatory just gets logged and skipped.
+   * Returns how many course assignments were created (each one is an invitation, when a sender is configured). */
+  private async assignMandatoryCourses(organizationId: string, employeeIds: string[]): Promise<number> {
+    if (employeeIds.length === 0) return 0;
     const [org] = await this.database.client.select({ settings: organizations.trainingSettings }).from(organizations).where(eq(organizations.id, organizationId));
     const { mandatoryCourseIds } = sanitizeTrainingSettings(org?.settings).settings;
+    let created = 0;
     for (const trainingId of mandatoryCourseIds) {
       try {
-        await this.courseLearning.assign(organizationId, { trainingId, employeeIds });
+        created += (await this.courseLearning.assign(organizationId, { trainingId, employeeIds })).created.length;
       } catch (cause) {
         this.logger.warn(`mandatory course ${trainingId} could not be assigned to new employee(s): ${cause instanceof Error ? cause.message : 'unknown'}`);
       }
     }
+    return created;
   }
 
-  private async buildListWhere(organizationId: string, options: EmployeeListOptions) {
+  private async buildListWhere(organizationId: string, options: EmployeeListOptions, now = new Date()) {
     const conditions: SQL[] = [eq(employees.organizationId, organizationId)];
-    if (options.status === 'ARCHIVED') {
+    if (options.segment) {
+      // A segment answers "who needs something": it is about people who are in the rotation — active, not archived, never erased.
+      if (options.status === 'ARCHIVED' || options.status === 'INACTIVE') return null;
+      conditions.push(isNull(employees.deletedAt), eq(employees.status, 'ACTIVE'), segmentCondition(this.database, organizationId, options.segment, { now, organizationUsesDepartments: options.segment === 'incomplete' ? await this.organizationUsesDepartments(organizationId) : false }));
+    } else if (options.status === 'ARCHIVED') {
       conditions.push(isNotNull(employees.deletedAt), NOT_ERASED);
     } else {
       conditions.push(isNull(employees.deletedAt));
@@ -156,16 +179,18 @@ export class EmployeesService {
       const clause = or(ilike(employees.firstName, term), ilike(employees.lastName, term), ilike(employees.email, term), ilike(employees.department, term));
       if (clause) conditions.push(clause);
     }
+    if (options.department) {
+      const key = options.department === 'none' ? null : departmentKey(options.department);
+      if (options.department !== 'none' && !key) return null;
+      conditions.push(key === null ? isNull(employees.department) : sql`lower(${employees.department}) = ${key}`);
+    }
     if (options.groupId === 'none') {
       // "Sans groupe": people who belong to no group at all (handy to place newcomers).
       conditions.push(sql`not exists (select 1 from employee_groups eg where eg.employee_id = ${employees.id})`);
     } else if (options.groupId) {
-      const members = await this.database.client
-        .select({ id: employeeGroups.employeeId })
-        .from(employeeGroups)
-        .where(eq(employeeGroups.groupId, options.groupId));
-      const memberIds = members.map((m) => m.id);
-      conditions.push(inArray(employees.id, memberIds.length > 0 ? memberIds : ['00000000-0000-0000-0000-000000000000']));
+      // A subquery, not a round trip with the member ids: a group of thousands costs one query. The employee's own organisation
+      // condition above is what keeps a group id of another organisation from matching anyone.
+      conditions.push(inArray(employees.id, this.database.client.select({ id: employeeGroups.employeeId }).from(employeeGroups).where(eq(employeeGroups.groupId, options.groupId))));
     }
     return and(...conditions)!;
   }
@@ -177,7 +202,8 @@ export class EmployeesService {
    * alphabetically (the natural order for a people directory), which is what makes the page usable
    * at thousands of employees instead of shipping the whole table on every load. */
   async list(organizationId: string, options: EmployeeListOptions = {}) {
-    const where = await this.buildListWhere(organizationId, options);
+    const now = new Date();
+    const where = await this.buildListWhere(organizationId, options, now);
     if (!where) return { items: [], total: 0 };
 
     const paginated = options.page !== undefined || options.limit !== undefined;
@@ -190,15 +216,63 @@ export class EmployeesService {
     const page = Math.max(1, options.page ?? 1);
     const limit = Math.min(MAX_PAGE_SIZE, Math.max(1, options.limit ?? DEFAULT_PAGE_SIZE));
     const [{ value: total }] = await this.database.client.select({ value: count() }).from(employees).where(where);
+    const byName = [asc(employees.lastName), asc(employees.firstName)];
+    const order = {
+      recent: [desc(employees.createdAt), asc(employees.lastName)],
+      email: [asc(employees.email)],
+      name_desc: [desc(employees.lastName), desc(employees.firstName)],
+      department: [sql`${employees.department} asc nulls last`, ...byName],
+      status: [asc(employees.status), ...byName],
+      overdue: [desc(overdueSortKey(organizationId, now)), ...byName],
+      name: byName,
+    }[options.sort ?? 'name'];
+    const rows = await this.database.client.select().from(employees).where(where).orderBy(...order).limit(limit).offset((page - 1) * limit);
+    const withGroups = await this.attachGroups(organizationId, rows);
+    if (!options.withLearning) return { items: withGroups, total: Number(total) };
+    // One grouped query for the people of THIS page — never one per person, never the whole organisation.
+    const summaries = await this.learning.summaries(organizationId, rows.map((r) => r.id), now);
+    return { items: withGroups.map((item) => ({ ...item, learning: summaries.get(item.id) ?? NO_LEARNING })), total: Number(total) };
+  }
+
+  /** Does the organisation use departments at all (an automatic department group exists)? Only then is a missing department "to complete". */
+  private async organizationUsesDepartments(organizationId: string): Promise<boolean> {
+    const [row] = await this.database.client.select({ id: groups.id }).from(groups).where(and(eq(groups.organizationId, organizationId), isNotNull(groups.departmentRule))).limit(1);
+    return Boolean(row);
+  }
+
+  /**
+   * The work-queue counters. They describe ACTIVE people only and follow the same search / group / department filters as the list, but never the
+   * status filter or another segment — a counter says how many people the segment WOULD show. Training counters are null when the caller may not
+   * read training (never a misleading zero). One count per segment, run together.
+   */
+  async segmentCounts(organizationId: string, filters: Pick<EmployeeListOptions, 'search' | 'groupId' | 'department' | 'scopedIds'>, includeTraining: boolean) {
+    const now = new Date();
+    const entries = await Promise.all(SEGMENT_IDS.map(async (segment) => {
+      if (!includeTraining && (TRAINING_SEGMENTS as readonly string[]).includes(segment)) return [segment, null] as const;
+      const where = await this.buildListWhere(organizationId, { ...filters, segment }, now);
+      if (!where) return [segment, 0] as const;
+      const [{ value }] = await this.database.client.select({ value: count() }).from(employees).where(where);
+      return [segment, Number(value)] as const;
+    }));
+    return Object.fromEntries(entries) as Record<SegmentId, number | null>;
+  }
+
+  /** The departments people carry (case-insensitively merged), with how many live people each has — the filter's choices. Scope-aware. */
+  async departments(organizationId: string, scopedIds: string[] | null = null) {
     const rows = await this.database.client
-      .select()
+      .select({ department: employees.department, n: count() })
       .from(employees)
-      .where(where)
-      .orderBy(...(options.sort === 'recent' ? [desc(employees.createdAt), asc(employees.lastName)] : options.sort === 'email' ? [asc(employees.email)] : [asc(employees.lastName), asc(employees.firstName)]))
-      .limit(limit)
-      .offset((page - 1) * limit);
-    const items = await this.attachGroups(organizationId, rows);
-    return { items, total: Number(total) };
+      .where(and(eq(employees.organizationId, organizationId), isNull(employees.deletedAt), isNotNull(employees.department), scopedIds === null ? undefined : inArray(employees.id, scopedIds.length > 0 ? scopedIds : [NONE_SENTINEL])))
+      .groupBy(employees.department);
+    const merged = new Map<string, { department: string; count: number }>();
+    for (const r of rows) {
+      const key = departmentKey(r.department);
+      if (!key || !r.department) continue;
+      const known = merged.get(key);
+      if (known) known.count += Number(r.n);
+      else merged.set(key, { department: r.department, count: Number(r.n) });
+    }
+    return [...merged.values()].sort((a, b) => a.department.localeCompare(b.department, 'fr'));
   }
 
   /** Ids only, unpaginated — backs "select all N employees matching these filters" in the UI,
@@ -254,10 +328,14 @@ export class EmployeesService {
     return withGroups;
   }
 
-  async getHistory(organizationId: string, id: string, scopedIds: string[] | null = null) {
+  /** Campaigns received and courses assigned. `include` is the part of it the caller may read (default: everything — the person's own GDPR
+   * export); a part that is not included is returned empty without being queried. */
+  async getHistory(organizationId: string, id: string, scopedIds: string[] | null = null, include: { campaigns?: boolean; trainings?: boolean } = {}) {
     await this.get(organizationId, id, scopedIds);
+    const withCampaigns = include.campaigns !== false;
+    const withTrainings = include.trainings !== false;
 
-    const campaignHistory = await this.database.client
+    const campaignHistory = !withCampaigns ? [] : await this.database.client
       .select({
         campaignId: campaigns.id,
         campaignName: campaigns.name,
@@ -269,7 +347,7 @@ export class EmployeesService {
       .where(and(eq(campaignRecipients.employeeId, id), eq(campaigns.organizationId, organizationId)))
       .orderBy(desc(campaigns.createdAt));
 
-    const trainingHistory = await this.database.client
+    const trainingHistory = !withTrainings ? [] : await this.database.client
       .select({
         trainingId: trainingModules.id,
         title: trainingModules.title,
@@ -344,8 +422,8 @@ export class EmployeesService {
         ...diffGroups(groupsBefore, groupsAfter, await this.groupNames(input.organizationId, [...groupsBefore, ...groupsAfter])),
       },
     }]);
-    // Their department may put them in an automatic group right away.
-    await this.groups.refreshDepartmentGroups(input.organizationId);
+    // Their department may put them in an automatic group right away (no department, no rule to apply: the full recompute is skipped).
+    if (row.department) await this.groups.refreshDepartmentGroups(input.organizationId);
 
     const [withGroups] = await this.attachGroups(input.organizationId, [row]);
     return { ...withGroups, restored: Boolean(archived) };
@@ -555,21 +633,31 @@ export class EmployeesService {
   /** Same escaping/shape as CampaignAnalyticsService.exportRecipientsCsv, so every CSV this
    * product produces looks and behaves the same way in Excel/Sheets. */
   async exportCsv(organizationId: string, options: EmployeeListOptions): Promise<string> {
-    const { items } = await this.list(organizationId, { ...options, page: undefined, limit: undefined });
-    const header = ['Prénom', 'Nom', 'Email', 'Département', 'Statut', 'Groupes', 'Ajouté le'];
+    const { items } = await this.list(organizationId, { ...options, page: undefined, limit: undefined, withLearning: false });
+    // Training columns only for a reader of training (the controller sets `withLearning`); the same definitions as the list and the segments.
+    const learning = new Map<string, LearningSummary>();
+    if (options.withLearning) {
+      for (let i = 0; i < items.length; i += 1000) {
+        for (const [id, summary] of await this.learning.summaries(organizationId, items.slice(i, i + 1000).map((p) => p.id))) learning.set(id, summary);
+      }
+    }
+    const header = ['Prénom', 'Nom', 'Email', 'Département', 'Statut', 'Groupes', 'Ajouté le', ...(options.withLearning ? ['Formations assignées', 'Formations terminées', 'Formations en retard', 'Prochaine échéance', 'Dernière activité'] : [])];
+    const day = (iso: string | null) => (iso ? iso.slice(0, 10) : '');
     // Names come from imports and directory syncs: every cell goes through the formula-injection guard.
-    const escape = (value: string) => csvCell(value);
+    const escape = (value: string | number) => csvCell(value);
     const lines = [header.map(escape).join(',')];
     for (const item of items) {
+      const l = learning.get(item.id) ?? NO_LEARNING;
       lines.push(
         [
           item.firstName,
           item.lastName,
           item.email,
           item.department ?? '',
-          item.status === 'ACTIVE' ? 'Actif' : 'Inactif',
+          item.deletedAt ? 'Archivé' : item.status === 'ACTIVE' ? 'Actif' : 'Inactif',
           item.groups.map((g) => g.name).join(' / '),
           item.createdAt.toISOString().slice(0, 10),
+          ...(options.withLearning ? [l.assigned, l.completed, l.overdue, day(l.nextDueAt), day(l.lastActivityAt)] : []),
         ]
           .map(escape)
           .join(','),
@@ -733,158 +821,189 @@ export class EmployeesService {
     return rows.map((row) => row.id);
   }
 
-  async importCsv(organizationId: string, createdBy: string, csvText: string, actorEmail?: string) {
-    const rows = parseCsv(csvText, detectDelimiter(csvText));
-    if (rows.length === 0) {
-      throw new ConflictException('Le fichier CSV est vide.');
+  /** What an import of this file would do, without writing anything: the same parsing and classification as importCsv(), plus the
+   * invitations that would leave and the effect on the subscription's headcount. A file the import would refuse is refused here too. */
+  async previewImport(organizationId: string, csvText: string) {
+    const parsed = this.parseImportOrThrow(csvText);
+    const context = await this.loadImportContext(organizationId);
+    const plan = classifyImport(parsed, context.existing, context.groups);
+    const [arrival, seat] = await Promise.all([this.invitationForecast(organizationId, plan), this.seats.status(organizationId)]);
+    const adding = plan.creates.length + plan.restores.length;
+    return {
+      fileRows: parsed.totalRows,
+      maxRows: MAX_IMPORT_ROWS,
+      columns: parsed.columns,
+      counts: summarizePlan(plan),
+      invitations: arrival,
+      seats: { billable: seat.billable, limit: seat.limit, adding, afterImport: seat.billable + adding, fits: seat.limit === null || seat.billable + adding <= seat.limit },
+      // Every line, in file order: the screen lists the notable ones, the downloadable report all of them.
+      rows: plan.rows,
+    };
+  }
+
+  private parseImportOrThrow(csvText: string) {
+    try {
+      return parseImportFile(csvText);
+    } catch (error) {
+      if (error instanceof ImportFileError) throw new AppException(`IMPORT_${error.code}`, error.message, error.code === 'TOO_MANY_ROWS' ? 413 : 400, error.details);
+      throw error;
     }
+  }
 
-    const header = rows[0].map((cell) => cell.trim().toLowerCase());
-    const emailIdx = header.indexOf('email');
-    const firstNameIdx = header.indexOf('first_name');
-    const lastNameIdx = header.indexOf('last_name');
-    // Optional column. When present, it fills the department of new and restored people, and updates it for people already here.
-    const departmentIdx = header.findIndex((h) => ['department', 'departement', 'département'].includes(h));
+  private async loadImportContext(organizationId: string) {
+    const [existing, orgGroups] = await Promise.all([
+      this.database.client
+        .select({ id: employees.id, email: employees.email, deletedAt: employees.deletedAt, externalId: employees.externalId, department: employees.department })
+        .from(employees)
+        .where(eq(employees.organizationId, organizationId)),
+      this.database.client.select({ id: groups.id, name: groups.name, departmentRule: groups.departmentRule }).from(groups).where(eq(groups.organizationId, organizationId)),
+    ]);
+    const manual = new Map(orgGroups.filter((g) => !g.departmentRule).map((g) => [g.name.trim().toLowerCase(), { id: g.id, name: g.name }]));
+    const automaticNames = new Set(orgGroups.filter((g) => g.departmentRule).map((g) => g.name.trim().toLowerCase()));
+    return { existing, groups: { manual, automaticNames } };
+  }
 
-    if (emailIdx === -1) {
-      throw new ConflictException('La colonne "email" est requise dans le CSV.');
+  /** The mandatory courses a newly added (or restored) person is handed, and the e-mails that therefore leave — counted exactly:
+   * a restored person who already holds a course does not get it twice. */
+  private async invitationForecast(organizationId: string, plan: { creates: unknown[]; restores: Array<{ id: string }> }) {
+    const { courses, canSendEmail } = await this.arrivalCourses(organizationId);
+    let assignments = plan.creates.length * courses.length;
+    if (courses.length > 0 && plan.restores.length > 0) {
+      const held = await this.database.client
+        .select({ n: count() })
+        .from(trainingAssignments)
+        .where(and(eq(trainingAssignments.organizationId, organizationId), isNotNull(trainingAssignments.versionId), inArray(trainingAssignments.employeeId, plan.restores.map((r) => r.id)), inArray(trainingAssignments.trainingId, courses.map((c) => c.id))));
+      assignments += plan.restores.length * courses.length - Number(held[0]?.n ?? 0);
     }
+    return { courses, assignments, emails: canSendEmail ? assignments : 0, canSendEmail };
+  }
 
-    const dataRows = rows.slice(1).slice(0, MAX_IMPORT_ROWS);
-    const errors: Array<{ row: number; message: string }> = [];
-    const validEntries: Array<{ row: number; email: string; firstName: string; lastName: string; hasNames: boolean; department: string | null }> = [];
-    const seenEmails = new Set<string>();
+  /** Published mandatory courses (Paramètres → Formation): handed to everyone added or restored, by e-mail when a sender is configured. */
+  async arrivalCourses(organizationId: string) {
+    const [org] = await this.database.client.select({ settings: organizations.trainingSettings }).from(organizations).where(eq(organizations.id, organizationId));
+    const { mandatoryCourseIds } = sanitizeTrainingSettings(org?.settings).settings;
+    if (mandatoryCourseIds.length === 0) return { courses: [] as Array<{ id: string; title: string }>, canSendEmail: false };
+    const [courses, email] = await Promise.all([this.courseLearning.assignableCourses(organizationId, mandatoryCourseIds), this.courseLearning.emailStatus(organizationId)]);
+    return { courses, canSendEmail: email.canSend };
+  }
 
-    dataRows.forEach((cells, index) => {
-      const email = (cells[emailIdx] ?? '').trim().toLowerCase();
-      const rawFirstName = (cells[firstNameIdx] ?? '').trim();
-      const rawLastName = (cells[lastNameIdx] ?? '').trim();
-      const rowNumber = index + 2;
-
-      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        errors.push({ row: rowNumber, message: `Email invalide: "${cells[emailIdx] ?? ''}"` });
-        return;
-      }
-      if (email.length > MAX_EMAIL_LENGTH) {
-        errors.push({ row: rowNumber, message: `Email trop long (${MAX_EMAIL_LENGTH} caractères maximum)` });
-        return;
-      }
-      if (rawFirstName.length > MAX_NAME_LENGTH || rawLastName.length > MAX_NAME_LENGTH) {
-        errors.push({ row: rowNumber, message: `Prénom ou nom trop long (${MAX_NAME_LENGTH} caractères maximum): ${email}` });
-        return;
-      }
-      if (seenEmails.has(email)) {
-        errors.push({ row: rowNumber, message: `Email en doublon dans le fichier: ${email}` });
-        return;
-      }
-      seenEmails.add(email);
-      const department = departmentIdx === -1 ? null : normalizeDepartment(cells[departmentIdx]);
-      validEntries.push({ row: rowNumber, email, firstName: rawFirstName || '—', lastName: rawLastName || '—', hasNames: Boolean(rawFirstName || rawLastName), department });
-    });
+  async importCsv(organizationId: string, createdBy: string, csvText: string, actorEmail?: string, options: { expectedInvitations?: number } = {}) {
+    const parsed = this.parseImportOrThrow(csvText);
+    // A second import started while one is running would race the first on the same addresses: wait for it.
+    const [running] = await this.database.client
+      .select({ id: importJobs.id })
+      .from(importJobs)
+      .where(and(eq(importJobs.organizationId, organizationId), eq(importJobs.type, 'EMPLOYEES_CSV'), eq(importJobs.status, 'PROCESSING'), sql`${importJobs.createdAt} > now() - interval '2 minutes'`))
+      .limit(1);
+    if (running) throw new ConflictException('Un import est déjà en cours pour votre organisation. Patientez quelques secondes puis relancez.');
 
     const [job] = await this.database.client
       .insert(importJobs)
-      .values({
-        organizationId,
-        type: 'EMPLOYEES_CSV',
-        status: 'PROCESSING',
-        totalCount: dataRows.length,
-        createdBy,
-      })
+      .values({ organizationId, type: 'EMPLOYEES_CSV', status: 'PROCESSING', totalCount: parsed.totalRows, createdBy })
       .returning();
 
     // Whatever happens below, the job is closed: a job left PROCESSING would spin forever in the UI.
     try {
       // Phase 1 — every row is classified from one read of the organisation's people. Nothing is written yet.
-      const sameOrganization = await this.database.client
-        .select({ id: employees.id, email: employees.email, deletedAt: employees.deletedAt, externalId: employees.externalId, department: employees.department })
-        .from(employees)
-        .where(eq(employees.organizationId, organizationId));
-      // Every non-deleted address, inactive ones included: an inactive person already exists.
-      const presentByEmail = new Map(sameOrganization.filter((e) => e.deletedAt === null).map((e) => [e.email, e]));
-      // Deleted people are brought back with their history, like a manual addition (see create()).
-      const archivedByEmail = new Map(sameOrganization.filter((e) => e.deletedAt !== null).map((e) => [e.email, e.id]));
+      const context = await this.loadImportContext(organizationId);
+      const plan = classifyImport(parsed, context.existing, context.groups);
 
-      const departmentUpdates: Array<{ id: string; department: string; previous: string | null }> = [];
-      const restores: Array<{ id: string; entry: (typeof validEntries)[number] }> = [];
-      const creates: Array<(typeof validEntries)[number]> = [];
-      for (const entry of validEntries) {
-        const present = presentByEmail.get(entry.email);
-        if (present) {
-          // Someone already here: the file may only set their department (the usual way to add departments to an existing list).
-          if (entry.department && entry.department !== present.department && !present.externalId) {
-            departmentUpdates.push({ id: present.id, department: entry.department, previous: present.department });
-            continue;
-          }
-          errors.push({ row: entry.row, message: present.externalId && entry.department && entry.department !== present.department ? `Déjà présent (département géré par Microsoft Entra): ${entry.email}` : `Déjà présent: ${entry.email}` });
-          continue;
+      // The person confirmed an import whose consequences they saw: if the invitations that would leave are not those any more
+      // (a course made mandatory, someone added meanwhile), nothing is written and they look again.
+      if (options.expectedInvitations !== undefined) {
+        const forecast = await this.invitationForecast(organizationId, plan);
+        if (forecast.assignments !== options.expectedInvitations) {
+          throw new AppException('IMPORT_CHANGED', `Le contenu de l'import a changé depuis l'aperçu (${forecast.assignments} formation${forecast.assignments > 1 ? 's' : ''} à envoyer au lieu de ${options.expectedInvitations}). Relancez l'aperçu avant de confirmer.`, 409);
         }
-        const archivedId = archivedByEmail.get(entry.email);
-        if (archivedId) restores.push({ id: archivedId, entry });
-        else creates.push(entry);
       }
+
+      // Seat cap: new and restored people become billable collaborators. The whole file is refused up front, with the exact shortfall and what to do,
+      // rather than letting the database trigger abort Phase 2 with a generic error. (The trigger stays the last line of defence.)
+      await this.seats.assertRoomFor(organizationId, plan.restores.length + plan.creates.length);
 
       // Phase 2 — every write in ONE transaction: the file is imported as a whole, or — if anything unexpected fails — not at all.
       // New people are inserted in batches (not one query per line); an address added elsewhere meanwhile is skipped, not a crash.
       const inserted = await this.database.client.transaction(async (tx) => {
-        for (const u of departmentUpdates) {
-          await tx.update(employees).set({ department: u.department }).where(and(eq(employees.id, u.id), eq(employees.organizationId, organizationId)));
+        for (const u of plan.updates) {
+          if (u.department) await tx.update(employees).set({ department: u.department.to }).where(and(eq(employees.id, u.id), eq(employees.organizationId, organizationId)));
         }
-        for (const r of restores) {
+        for (const r of plan.restores) {
           await tx
             .update(employees)
-            // Empty name cells keep the names the person had, rather than overwriting them with "—".
-            .set({ status: 'ACTIVE', deletedAt: null, ...(r.entry.hasNames ? { firstName: r.entry.firstName, lastName: r.entry.lastName } : {}), ...(r.entry.department ? { department: r.entry.department } : {}) })
+            // A name the file leaves empty keeps the one the person had, rather than being overwritten by the placeholder.
+            .set({
+              status: 'ACTIVE', deletedAt: null,
+              ...(r.entry.firstName !== MISSING_NAME ? { firstName: r.entry.firstName } : {}),
+              ...(r.entry.lastName !== MISSING_NAME ? { lastName: r.entry.lastName } : {}),
+              ...(r.entry.department ? { department: r.entry.department } : {}),
+            })
             .where(and(eq(employees.id, r.id), eq(employees.organizationId, organizationId)));
         }
         const rows: Array<{ id: string; email: string }> = [];
-        for (let i = 0; i < creates.length; i += 500) {
-          const batch = creates.slice(i, i + 500).map((e) => ({ organizationId, email: e.email, firstName: e.firstName, lastName: e.lastName, department: e.department }));
+        for (let i = 0; i < plan.creates.length; i += 500) {
+          const batch = plan.creates.slice(i, i + 500).map((e) => ({ organizationId, email: e.email, firstName: e.firstName, lastName: e.lastName, department: e.department }));
           rows.push(...(await tx.insert(employees).values(batch).onConflictDoNothing().returning({ id: employees.id, email: employees.email })));
         }
+        // Groups named in the file (hand-managed ones that exist; the plan already warned about the others).
+        const insertedByEmail = new Map(rows.map((r) => [r.email, r.id]));
+        const memberships = [
+          ...plan.updates.flatMap((u) => u.groupIds.map((groupId) => ({ employeeId: u.id, groupId }))),
+          ...plan.restores.flatMap((r) => r.entry.groupIds.map((groupId) => ({ employeeId: r.id, groupId }))),
+          ...plan.creates.flatMap((e) => (insertedByEmail.has(e.email) ? e.groupIds.map((groupId) => ({ employeeId: insertedByEmail.get(e.email)!, groupId })) : [])),
+        ];
+        for (let i = 0; i < memberships.length; i += 1000) await tx.insert(employeeGroups).values(memberships.slice(i, i + 1000)).onConflictDoNothing();
         return rows;
       });
       const insertedByEmail = new Map(inserted.map((r) => [r.email, r.id]));
-      for (const entry of creates) if (!insertedByEmail.has(entry.email)) errors.push({ row: entry.row, message: `Déjà présent: ${entry.email}` });
-      const successCount = departmentUpdates.length + restores.length + inserted.length;
+      // An address added elsewhere between the read and the write: skipped, said so.
+      const raced = plan.creates.filter((e) => !insertedByEmail.has(e.email));
+      const rowReports = plan.rows.map((r) => (raced.some((e) => e.row === r.row) ? { ...r, action: 'skip' as const, message: 'Déjà présent (ajouté entre-temps)' } : r));
 
       // Phase 3 — only once committed: course invitations (real e-mails), the people's history, the department groups.
       // A failure here never fails the import — the people are in.
+      let assignments = 0;
       try {
-        await this.assignMandatoryCourses(organizationId, [...restores.map((r) => r.id), ...inserted.map((r) => r.id)]);
+        assignments = await this.assignMandatoryCourses(organizationId, [...plan.restores.map((r) => r.id), ...inserted.map((r) => r.id)]);
         await this.history.record([
-          ...departmentUpdates.map((u): HistoryEntry => ({ organizationId, employeeId: u.id, action: 'UPDATED', source: 'IMPORT', actorEmail, changes: { fields: diffFields({ department: u.previous }, { department: u.department }) } })),
-          ...restores.map((r): HistoryEntry => ({ organizationId, employeeId: r.id, action: 'RESTORED', source: 'IMPORT', actorEmail, changes: { fields: { status: { from: 'INACTIVE', to: 'ACTIVE' }, ...(r.entry.department ? { department: { from: null, to: r.entry.department } } : {}) } } })),
-          ...creates.filter((e) => insertedByEmail.has(e.email)).map((e): HistoryEntry => ({ organizationId, employeeId: insertedByEmail.get(e.email)!, action: 'CREATED', source: 'IMPORT', actorEmail, changes: { fields: diffFields({}, { firstName: e.firstName, lastName: e.lastName, email: e.email, department: e.department }) } })),
+          ...plan.updates.map((u): HistoryEntry => ({ organizationId, employeeId: u.id, action: 'UPDATED', source: 'IMPORT', actorEmail, changes: { fields: u.department ? diffFields({ department: u.department.from }, { department: u.department.to }) : {}, ...diffGroups([], u.groupIds, new Map(u.groupIds.map((id) => [id, [...context.groups.manual.values()].find((g) => g.id === id)?.name ?? 'Groupe']))) } })),
+          ...plan.restores.map((r): HistoryEntry => ({ organizationId, employeeId: r.id, action: 'RESTORED', source: 'IMPORT', actorEmail, changes: { fields: { status: { from: 'INACTIVE', to: 'ACTIVE' }, ...(r.entry.department ? { department: { from: null, to: r.entry.department } } : {}) } } })),
+          ...plan.creates.filter((e) => insertedByEmail.has(e.email)).map((e): HistoryEntry => ({ organizationId, employeeId: insertedByEmail.get(e.email)!, action: 'CREATED', source: 'IMPORT', actorEmail, changes: { fields: diffFields({}, { firstName: e.firstName, lastName: e.lastName, email: e.email, department: e.department }), ...diffGroups([], e.groupIds, new Map(e.groupIds.map((id) => [id, [...context.groups.manual.values()].find((g) => g.id === id)?.name ?? 'Groupe']))) } })),
         ]);
         await this.groups.refreshDepartmentGroups(organizationId);
+        await this.cache.delByPrefix(leaderboardCachePrefix(organizationId));
       } catch (error) {
         this.logger.error(`CSV import ${job.id}: follow-up after commit failed`, error instanceof Error ? error.stack : String(error));
       }
 
-      const failureCount = dataRows.length - successCount;
-      const status = failureCount === 0 ? 'COMPLETED' : successCount === 0 ? 'FAILED' : 'PARTIAL_FAILURE';
-      errors.sort((a, b) => a.row - b.row);
+      const counts = { create: inserted.length, restore: plan.restores.length, update: plan.updates.length, skip: rowReports.filter((r) => r.action === 'skip').length, invalid: rowReports.filter((r) => r.action === 'invalid').length };
+      // "Skipped" (already here, duplicate in the file) is not a failure: only lines that could not be read count as failed.
+      const successCount = counts.create + counts.restore + counts.update;
+      const failureCount = counts.invalid;
+      // FAILED only when not a single line could be read; lines understood but needing nothing (already here) count as understood.
+      const status = failureCount === 0 ? 'COMPLETED' : successCount + counts.skip === 0 ? 'FAILED' : 'PARTIAL_FAILURE';
+      const notable = rowReports.filter((r) => r.action === 'invalid' || r.action === 'skip');
 
       const [updatedJob] = await this.database.client
         .update(importJobs)
         .set({
-          status,
-          successCount,
-          failureCount,
-          errors: errors.slice(0, 200),
+          status, successCount, failureCount,
+          errors: notable.slice(0, 200).map((r) => ({ row: r.row, message: r.message, kind: r.action === 'invalid' ? 'invalid' : 'skipped' })),
           completedAt: new Date(),
         })
         .where(eq(importJobs.id, job.id))
         .returning();
 
       // Breakdown for the audit log only (counts, no personal data).
-      return Object.assign(updatedJob, { breakdown: { created: inserted.length, restored: restores.length, departmentUpdated: departmentUpdates.length } });
+      return Object.assign(updatedJob, {
+        breakdown: { created: counts.create, restored: counts.restore, departmentUpdated: plan.updates.filter((u) => u.department).length, updated: counts.update, skipped: counts.skip, invalid: counts.invalid, courseAssignments: assignments },
+        result: { counts, toComplete: plan.counts.toComplete, courseAssignments: assignments, rows: rowReports },
+      });
     } catch (error) {
       // The transaction rolled back: nothing from this file was written, so it can simply be imported again.
+      const message = error instanceof AppException ? error.message : isSeatLimitError(error) ? "Le nombre de collaborateurs dépasse celui de votre abonnement : aucune ligne n'a été importée." : "L'import a été interrompu par une erreur inattendue : aucune ligne n'a été importée, vous pouvez le relancer.";
       await this.database.client
         .update(importJobs)
-        .set({ status: 'FAILED', successCount: 0, failureCount: dataRows.length, errors: [...errors, { row: 0, message: "L'import a été interrompu par une erreur inattendue : aucune ligne n'a été importée, vous pouvez le relancer." }].slice(0, 200), completedAt: new Date() })
+        .set({ status: 'FAILED', successCount: 0, failureCount: parsed.totalRows, errors: [{ row: 0, message, kind: 'invalid' }], completedAt: new Date() })
         .where(eq(importJobs.id, job.id));
       throw error;
     }

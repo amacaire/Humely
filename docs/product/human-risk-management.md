@@ -8,40 +8,45 @@ Passer de « qui a cliqué ? » à : **où en est le risque comportemental, pour
 Mesurer → Comprendre → Intervenir → Retester → Mesurer à nouveau → Réduire le risque
 ```
 
+## Promesse
+
+Humely **mesure le risque humain collectivement ET individuellement**, pour **comprendre et accompagner** — pas pour surveiller ni sanctionner. Les personnes habilitées (`risk.individual.view`) peuvent consulter l'évaluation de chaque collaborateur ; chaque collaborateur n'est jamais réduit à un score (comportements, faits observés, progrès, actions d'accompagnement). Les chiffres collectifs ne s'affichent qu'au-dessus d'un seuil de personnes mesurées, et les consultations nominatives sont journalisées. Les évaluations ne justifient pas à elles seules une décision à l'égard d'une personne.
+
 ## Personas
 
-- **Responsable sécurité / RSSI (OWNER, ADMIN)** : pilote le programme, décide des interventions, rend compte à la direction. Accède aux scores individuels.
-- **Analyste (ANALYST)** : suit les tendances et les groupes. Ne voit **pas** les scores individuels (permission `risk.individual.view`).
-- **Direction** : lit le résumé exécutif, la tendance et la réduction du risque.
+- **Responsable sécurité / RSSI (OWNER, ADMIN)** : pilote le programme, accompagne les personnes, rend compte à la direction. Accède aux évaluations individuelles.
+- **Analyste (ANALYST)** : suit la maturité, les comportements et les groupes. Ne voit **pas** les évaluations individuelles (permission `risk.individual.view` distincte) et ne peut pas les obtenir par l'API.
+- **Direction** : lit la maturité, l'évolution et le « Rapport direction » (PDF/CSV agrégé, sans donnée individuelle).
 
-## Le tableau de bord « Risque humain » (`/risk`) et ses pages
+Groupe de menu **Risque** : **Vue d'ensemble** (`/risk`), **Actions prioritaires** (`/risk/actions`), **Accompagnement individuel** (`/risk/employees` et `/risk/employees/[id]`, permission individuelle), **Groupes** (`/risk/groups`) et **Fuites de données** (`/risk/exposure`).
 
-La section a **son propre groupe dans le menu**, découpé par question pour qu'aucune page ne porte tout : **Vue d'ensemble** (`/risk`, ci-dessous), **Actions prioritaires** (`/risk/actions`), **Personnes à suivre** (`/risk/employees`, permission individuelle), **Groupes** (`/risk/groups`) et **Fuites de données** (`/risk/exposure`). La vue d'ensemble garde un résumé des actions (comptes par priorité et les trois premières) avec un lien vers la page complète.
+La vue d'ensemble répond en cinq secondes, dans cet ordre :
 
-Il répond en cinq secondes aux cinq questions, dans cet ordre de lecture :
+1. **Où en sommes-nous ?** — maturité /100 en trois bandes (**Solide** ≥ 75, **À pratiquer** 50–74, **À renforcer** < 50), fiabilité de la mesure. Maturité = 100 − indice de risque du modèle (HRM_V1, inchangé).
+2. **Ça progresse ?** — un indicateur d'évolution (« en progression / stable / en recul / pas encore comparable ») et la courbe de maturité.
+3. **Sur quels comportements ?** — quatre comportements : *Reconnaître les leurres*, *Protéger ses identifiants*, *Signaler les menaces*, *Se former et progresser*. Un comportement non mesuré est « Pas encore mesuré », jamais « mauvais ».
+4. **Avec quelle couverture ?** — un seul bloc : personnes mesurées, limites de la mesure.
+5. **Que faire ?** — trois premières actions (Programmes / formations / campagnes existants) et bouton **Rapport direction**.
 
-1. **Où en sommes‑nous ?** — score /100, niveau (icône + texte + couleur), confiance.
-2. **Ça monte ou ça baisse ?** — écart sur la période et sur 30 jours, tendance, momentum.
-3. **Pourquoi ?** — « Ce qui pèse sur le risque » et « Ce qui s'améliore » (contributions en points).
-4. **Qui / quels groupes ?** — distribution (cliquable), tableau des groupes, « employés nécessitant une attention » (classés par priorité d'intervention, pas par risque brut).
-5. **Que faire ?** — actions recommandées, chacune avec sa raison chiffrée et le résultat attendu.
+Filtres : période (30 j / 90 j / 180 j / 1 an) et groupe.
+Le bouton « Comment est calculée la maturité ? » ouvre le détail du modèle, généré depuis la configuration réelle.
 
-Filtres : période (30 j / 90 j / 180 j / 1 an) et groupe. Ils agissent sur des **agrégats précalculés** : aucun recalcul à la volée.
-Le bouton « Comment est calculé ce score ? » ouvre le détail du modèle, généré depuis la configuration réelle.
+## Lire correctement la mesure
 
-## Lire correctement un score
-
-- **Plus bas = mieux.** (Le « score de sensibilisation » historique, lui, est plus haut = mieux.)
-- **Un score n'a de sens qu'avec sa confiance.** Un 68 avec 21 % de confiance signifie « élevé, mais données insuffisantes ».
-- **0 ne veut pas dire « aucun risque »** : aucun comportement à risque *observé*.
-- **« Pas assez de données » ≠ 0** : sans simulation, aucun score n'est affiché.
+- **Plus haut = mieux** pour la maturité et les comportements (0–100). L'indice de risque du modèle (plus bas = mieux) reste affiché sur l'accompagnement individuel avec cette mention.
+- **Une mesure n'a de sens qu'avec sa fiabilité.**
+- **0 ne veut pas dire « aucun risque »**, et **« pas assez de données » ≠ 0** : sans simulation, rien n'est affiché.
 - Un seul clic n'est jamais interprété comme un risque élevé (lissage statistique + confiance faible).
-- **Non stigmatisant** : le vocabulaire est « risque observé », « à renforcer », « en amélioration » ; l'interface ne propose ni classement des « pires » employés ni gamification côté admin.
+- **Non stigmatisant** : vocabulaire d'accompagnement (« Accompagnement prioritaire / conseillé », « À suivre », « Sur la bonne voie »), faits observés (« a interagi avec le lien dans 2 simulations sur 4 »), pas de classement des « pires ».
+- Les quatre comportements remplacent les sept anciennes compétences ; `attachment` et `socialEngineering` n'étaient alimentées par aucune donnée (retirées, poids renormalisés, notes identiques — vérifié sur 400 profils).
 
-## Confidentialité
+## Confidentialité et gouvernance
 
-Les scores reposent sur les comportements observés dans les simulations et formations autorisées. Les groupes de moins de 5 personnes mesurées ne sont pas détaillés. Les données d'un employé effacé (RGPD) sont supprimées, y compris ses scores.
-L'accès aux données individuelles est une permission distincte, désactivable par utilisateur.
+- **Seuil** (3–50, 5 par défaut) appliqué par le serveur à **l'organisation comme aux groupes**, à toutes les sorties (écrans, exports, assistant, tableau de bord, portefeuille partenaire) : en dessous, « Données insuffisantes pour établir une mesure fiable ».
+- **Suppression complémentaire** (`api/src/risk/privacy-guard.ts`) : un groupe est masqué si, par différence avec un autre chiffre affiché (groupe emboîté, deux groupes qui reconstituent un troisième), il permettrait de retrouver moins de personnes que le seuil.
+- **Journal d'audit** des consultations nominatives : `RISK_INDIVIDUAL_LIST_VIEWED`, `RISK_INDIVIDUAL_SCORE_VIEWED`, `RISK_INDIVIDUAL_INTERVENTIONS_VIEWED`, `EXPOSURE_INDIVIDUAL_LIST_VIEWED` ; exports agrégés `RISK_REPORT_EXPORTED`. Aucune donnée sensible n'est stockée dans le journal.
+- L'accès aux données individuelles est une permission distincte, désactivable par utilisateur. Les données d'un employé effacé (RGPD) sont supprimées, y compris ses scores.
+- Limite connue : plusieurs chiffres sans lien entre eux, combinés à une connaissance externe de l'appartenance aux groupes, ne sont pas couverts.
 
 ## Interventions et retest
 
@@ -60,7 +65,7 @@ Une recommandation ignorée n'est pas re‑proposée avant 30 jours ; une règle
 - Backfill historique : `POST /api/v1/admin/risk/backfill` (équipe Humely) — hebdomadaire sur 26 semaines, idempotent.
 - Suivi : `GET /api/v1/admin/risk/runs?organizationId=…` (durée, employés traités / en échec / sans donnée).
 
-## Action Center, combinaisons, simulateur, « Mon Cyber Health » (extension de HRM_V1)
+## Action Center, combinaisons, effets observés, « Mon Cyber Health » (extension de HRM_V1)
 
 Tout ce qui suit **se lit sur les sorties du modèle** : aucun score, aucune migration, aucune version de modèle nouvelle. `HRM_V1` et l'historique des snapshots restent strictement comparables. Le code est dans `api/src/risk/engine/insights.ts` et `cyber-health.ts` (moteur pur, testé), la configuration dans `RISK_INSIGHTS_V1`.
 
@@ -68,7 +73,7 @@ Tout ce qui suit **se lit sur les sorties du modèle** : aucun score, aucune mig
 Les recommandations existantes, regroupées par **constat** avec le **nombre de personnes** concernées (règles employé évaluées sur les derniers snapshots), une **bande de priorité** (Critique / Élevée / Moyenne / Faible), la raison chiffrée, l'effet attendu (jamais promis), la date de détection, le statut (ignorer / « résolues récemment ») et un lien « Voir les personnes » (`/risk/employees?rule=CODE`, résolu **côté serveur** ; la permission `risk.individual.view` est requise).
 
 Priorité = `100 × gravité × (plancher + (1−plancher)·impact) × (… confiance) × (… portée)`, chaque facteur borné entre 0 et 1. Gravité : faible 0,25 · moyenne 0,5 · élevée 0,75 · critique 1. Impact : valeur de la dimension concernée chez les personnes touchées. Confiance : moyenne des confiances (aucune pénalité quand le constat est une absence de données). Portée : `ln(1+concernés) / ln(1+population)`. Les planchers (0,4 / 0,5 / 0,3) empêchent un facteur faible d'annuler les autres. Bandes : ≥ 60 critique, ≥ 40 élevée, ≥ 22 moyenne. Ties : l'ordre est stable (score puis code).
-Confidentialité : sans la permission individuelle, un effectif de moins de 5 personnes est affiché « Moins de 5 personnes » (un « 2 » pointerait quelqu'un).
+Confidentialité : un effectif qui désignerait quelques personnes (moins que le seuil, ou dont le reste de la population serait sous le seuil) n'est pas affiché, même avec la permission individuelle (la fiche nominative reste accessible via l'accompagnement individuel). La règle « EXPAND_MEASUREMENT » (peu de personnes testées) est un point de qualité des données, hors classement.
 
 ### Combinaisons de risque (3, documentées dans `COMBINATION_CATALOG`)
 Une combinaison **n'ajoute aucun point** : elle signale une situation à traiter en priorité. Chacune a sa justification, ses données, sa limite et son action, affichées dans « Comment est calculé ce score ? ».
@@ -77,11 +82,8 @@ Une combinaison **n'ajoute aucun point** : elle signale une situation à traiter
 3. **Aucune formation terminée depuis la dernière interaction** (dernière interaction ≤ 90 jours, aucune formation terminée après elle).
 Aucune règle « critique » automatique : la gravité d'une combinaison est celle du catalogue, jamais amplifiée par un cumul.
 
-### Simulateur « Et si ? » (`GET /risk/simulator`, `POST /risk/simulate`)
-Relance le **même moteur pur** puis le **même agrégateur** sur des signaux modifiés, et compare avec les mêmes personnes recalculées aujourd'hui sans changement (le temps écoulé depuis le dernier snapshot n'est jamais crédité à l'action). Deux scénarios :
-- **Terminer les formations en attente** : les assignations ouvertes deviennent terminées (signal marqué `hypothetical`, jamais persisté). Le modèle recalcule ce qu'il sait calculer (engagement + crédit de complétion) ; les dimensions de comportement ne bougent pas.
-- **Former les N personnes prioritaires** : appliqué **uniquement** avec la réduction moyenne **mesurée chez l'organisation** (résultats d'interventions significatifs), et seulement si au moins 5 interventions sont mesurées ; sinon « Estimation indisponible » et aucun effet n'est supposé.
-Toujours affiché comme « Estimation du modèle » avec une mention de non-garantie. Entrées validées (aucune organisation, aucun score, `trainPriorityPeople` ≤ 200), 10 requêtes/minute.
+### Effets observés (remplace le simulateur « Et si ? », supprimé)
+Le simulateur appliquait une moyenne à des personnes qui n'avaient pas suivi l'intervention : il a été retiré. À la place, l'Action Center et le rapport direction affichent les **effets observés** : pour les personnes ayant terminé une formation, nombre de cas, période, évolution moyenne de maturité (points), méthode et limites ; masqués sous le seuil de cas. Jamais une projection.
 
 ### Profil individuel
 Ajoute les **combinaisons** de la personne et « **Ce qui a fait bouger la courbe** » : les plus grandes variations entre deux snapshots avec les événements datés dans l'intervalle. C'est une corrélation dans le temps, pas une part de responsabilité calculée ; sans événement, le texte l'indique (« le score évolue parce que les événements plus anciens pèsent de moins en moins »).

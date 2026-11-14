@@ -95,3 +95,10 @@ export function decideTraining(input: DecisionInput): TrainingDecision {
   const pool = others.length > 0 ? others : fresh;
   return { trainingId: pool[input.pickIndex(pool.length)].trainingId, reasonCode: 'RANDOM_PICK' };
 }
+
+/** Whether a person planned for a course earlier (a proposal waiting for approval) may still receive it now: the same rules as decideTraining,
+ * re-applied at the moment of approval to what has happened since — a course finished or started meanwhile, or the weekly ceiling reached. */
+export function stillEligible(input: { trainingId: string; history: HistoryEntry[]; now: Date; cooldownDays: number; weeklyCap: number; assignmentsInLast7Days: number }): boolean {
+  if (input.assignmentsInLast7Days >= input.weeklyCap) return false;
+  return eligibilityOf(input.trainingId, input.history, input.now, input.cooldownDays).eligible;
+}

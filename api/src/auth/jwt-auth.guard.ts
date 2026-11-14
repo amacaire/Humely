@@ -29,7 +29,8 @@ export class JwtAuthGuard implements CanActivate {
       // structurally a valid JWT signed with the same secret, but must never work as a real
       // session — checked here, once, centrally, rather than trusting every route individually to
       // reject it. The only routes that accept this token type use MfaSetupGuard instead.
-      if (payload.mfaPending) {
+      // Same for a course-file grant (training/course-file.service.ts): signed with the same key, valid only to open one file.
+      if (payload.mfaPending || payload.fileGrant) {
         throw new UnauthorizedException();
       }
     } catch {

@@ -1,18 +1,18 @@
+import { MarketingHeader } from '../../../components/marketing/MarketingHeader';
+import { OG_IMAGES } from '../../../lib/marketing-og';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowRight, ChevronDown } from 'lucide-react';
 import { MarketingFooter } from '../../../components/marketing/MarketingFooter';
 import { MarketingMotion } from '../../../components/marketing/MarketingMotion';
-import { ProductsNavMenu } from '../../../components/marketing/ProductsNavMenu';
-import { FeaturesNavMenu } from '../../../components/marketing/FeaturesNavMenu';
-import { HumelyLogo } from '../../../components/brand/HumelyLogo';
 import { FAQ_CATEGORIES } from '../../../lib/faq';
 
 export const metadata: Metadata = {
-  title: 'FAQ Humely · Questions fréquentes sur le produit, la tarification et la sécurité',
+  title: "FAQ Humely · Produit, tarifs et sécurité",
   description: 'Les réponses aux questions les plus courantes sur Humely : fonctionnement des trois modules, calcul du prix, sécurité et confidentialité, mise en route.',
   alternates: { canonical: '/faq' },
   openGraph: {
+    images: OG_IMAGES,
     title: 'FAQ Humely · Questions fréquentes',
     description: 'Fonctionnement du produit, tarification, sécurité, mise en route : les réponses aux questions les plus courantes.',
     url: '/faq',
@@ -48,24 +48,7 @@ export default function FaqPage() {
       <a href="#contenu" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-indigo-600 focus:px-4 focus:py-2 focus:text-white">Aller au contenu</a>
       {/* Static, server-authored JSON (FAQ_CATEGORIES) — never user input. */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
-
-      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/90 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-4">
-          <Link href="/" aria-label="Humely, accueil"><HumelyLogo height={34} priority /></Link>
-          <nav aria-label="Principal" className="hidden items-center gap-6 text-sm font-medium text-slate-600 md:flex">
-            <ProductsNavMenu />
-            <FeaturesNavMenu />
-            <Link href="/tarification" className="hover:text-indigo-600">Tarifs</Link>
-            <Link href="/faq" aria-current="page" className="text-indigo-600">FAQ</Link>
-            <Link href="/partenaire" className="hover:text-indigo-600">Cabinets</Link>
-            <Link href="/contact" className="hover:text-indigo-600">Contact</Link>
-          </nav>
-          <div className="flex items-center gap-3">
-            <Link href="/login" className="hidden rounded-full px-4 py-2 text-sm font-medium text-slate-700 hover:text-indigo-600 sm:inline-flex">Connexion</Link>
-            <Link href="/signup" className="rounded-full bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500">Démarrer</Link>
-          </div>
-        </div>
-      </header>
+      <MarketingHeader current="faq" />
 
       <div id="contenu">
         <section data-reveal aria-labelledby="faq-titre" className="bg-gradient-to-b from-indigo-50 via-white to-white">
@@ -86,7 +69,7 @@ export default function FaqPage() {
                     <details key={entry.q} className="group">
                       <summary className="flex cursor-pointer list-none items-start justify-between gap-4 px-5 py-4 text-left text-sm font-semibold text-slate-900 outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-400 sm:text-base">
                         {entry.q}
-                        <ChevronDown size={18} aria-hidden className="mt-0.5 shrink-0 text-slate-400 transition-transform group-open:rotate-180" />
+                        <ChevronDown size={18} aria-hidden className="mt-0.5 shrink-0 text-slate-600 transition-transform group-open:rotate-180" />
                       </summary>
                       <div className="border-t border-slate-100 bg-slate-50/40 px-5 py-4 text-sm leading-6 text-slate-600">{entry.a}</div>
                     </details>
@@ -101,7 +84,7 @@ export default function FaqPage() {
           <div className="mx-auto max-w-2xl px-6 py-20 text-center">
             <h2 id="faq-cta-titre" className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">Toujours une question ?</h2>
             <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-slate-600">Créez votre espace, sans carte bancaire — c’est aujourd’hui le moyen le plus rapide de joindre l’équipe Humely.</p>
-            <Link href="/signup" className="mt-7 inline-flex items-center gap-2 rounded-full bg-indigo-600 px-7 py-3.5 font-semibold text-white shadow-lg shadow-indigo-600/25 hover:bg-indigo-500">Lancer mon pilote<ArrowRight size={16} aria-hidden /></Link>
+            <Link href="/signup" className="mt-7 inline-flex items-center gap-2 rounded-full bg-indigo-600 px-7 py-3.5 font-semibold text-white shadow-lg shadow-indigo-600/25 hover:bg-indigo-500">Essayer 14 jours<ArrowRight size={16} aria-hidden /></Link>
           </div>
         </section>
       </div>

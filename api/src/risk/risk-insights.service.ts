@@ -5,13 +5,12 @@ import { CacheService } from '../common/cache.service';
 import { DatabaseService } from '../db/database.service';
 import { employees, riskRecommendations, riskSnapshots } from '../db/schema';
 import {
-  ACTION_PROFILES, COMBINATION_CATALOG, CURRENT_MODEL, RISK_INSIGHTS_V1, actionPriority, computeEmployeeRisk, contextFromEmployee, detectCombinations, generateRecommendations, impactFor, populationReason,
-  simulateOrganization, withMeasuredReduction, withPendingTrainingsCompleted,
-  type ActionPriority, type BehavioralSignal, type EmployeeRiskResult, type PriorityBand, type Recommendation,
+  ACTION_PROFILES, COMBINATION_CATALOG, CURRENT_MODEL, DATA_QUALITY_RULES, HOW_TO_KNOW, actionPriority, contextFromEmployee, detectCombinations, generateRecommendations, impactFor, populationReason,
+  type ActionPriority, type EmployeeRiskResult, type PriorityBand, type Recommendation,
 } from './engine';
-import { LearningSignalProvider } from './providers/learning-signal.provider';
-import { PhishingSimulationSignalProvider } from './providers/phishing-simulation-signal.provider';
-import { TrainingSignalProvider } from './providers/training-signal.provider';
+import { BEHAVIOR_OF_FINDING, type BehaviorKey } from './engine/behaviors';
+import { countIsRevealing } from './privacy-guard';
+import { buildCoverageBlock, buildEffectsBlock } from './risk-presentation';
 import { ExposureService } from '../exposure/exposure.service';
 import { RiskQueryService, employeeFromRow } from './risk-query.service';
 import { RiskRecommendationService } from './risk-recommendation.service';
@@ -21,9 +20,6 @@ const DAY_MS = 86_400_000;
 const CHUNK = 500;
 const CACHE_TTL_SECONDS = 300;
 const RESOLVED_DAYS = 30;
-/** Same bar as the dashboard's "employees needing attention" (a person is a candidate for an intervention above it). */
-const ATTENTION_PRIORITY = 25;
-export const MAX_SIMULATED_PEOPLE = 200;
 
 /** What each combination asks the administrator to do. */
 const COMBINATION_ACTIONS = {
@@ -48,6 +44,14 @@ export interface ActionItem {
   reason: string;
   action: { type: string; label: string; href: string };
   expectedOutcome: string;
+  /** Why it matters, in a sentence (the rule's own description or the written justification of the combination). */
+  why: string;
+  /** How we will know it worked: what to look at, and when the finding resolves by itself. */
+  howToKnow: string;
+  /** The behaviour this finding is about (none: it concerns the measure itself). */
+  behavior: BehaviorKey | null;
+  /** Opens the programme creation already filled for this behaviour (existing screen), when a training is the answer. */
+  programHref: string | null;
   /** null = hidden: fewer than 5 people, and the viewer cannot see individuals (an exact "2" would point at someone). */
   affected: number | null;
   affectedHidden: boolean;
@@ -63,8 +67,8 @@ export interface ActionItem {
 const BANDS: PriorityBand[] = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
 
 /**
- * The Action Center and the What-if simulator. Both are READS on the model's own outputs (the latest snapshots, the pure engine):
- * nothing here writes a score or changes the model, so HRM_V1 and its history are untouched.
+ * The Action Center: a READ on the model's own outputs (the latest snapshots, the pure engine). Nothing here writes a score or changes the model, so HRM_V1 and its
+ * history are untouched. (The « Et si… ? » simulator was removed: effects are now only observed after the fact — see `effects`.)
  */
 @Injectable()
 export class RiskInsightsService {
@@ -73,9 +77,6 @@ export class RiskInsightsService {
     private readonly recommendations: RiskRecommendationService,
     private readonly query: RiskQueryService,
     private readonly cache: CacheService,
-    private readonly phishing: PhishingSimulationSignalProvider,
-    private readonly training: TrainingSignalProvider,
-    private readonly learning: LearningSignalProvider,
     private readonly exposure: ExposureService,
     private readonly privacy: PrivacySettingsService,
   ) {}
@@ -113,19 +114,45 @@ export class RiskInsightsService {
   }
 
   async actionCenter(organizationId: string, canSeeIndividuals: boolean) {
-    const key = `risk:organization:${organizationId}:action-center`;
+    const key = `risk:organization:${organizationId}:action-center-v2`;
     let base = await this.cache.get<{ calculatedOn: string | null; population: number; measured: number; items: ActionItem[]; resolved: Array<{ title: string; closedAt: Date; ruleCode: string }> }>(key);
     if (!base) {
       base = await this.buildActionCenter(organizationId);
       await this.cache.set(key, base, CACHE_TTL_SECONDS);
     }
-    const minShown = await this.privacy.minGroupSize(organizationId);
-    const items = base.items.map((item) => {
-      const hidden = !canSeeIndividuals && item.source !== 'ORGANIZATION' && item.affected !== null && item.affected < minShown;
+    const privacy = await this.query.privacyContext(organizationId);
+    const minShown = privacy.minGroupSize;
+    const orgHidden = privacy.org.verdict.suppressed;
+    // Too few measured people: a reader who cannot see individuals gets no finding — « 2 personnes ont… » would name them. Whoever may see individuals already can.
+    const items = (orgHidden && !canSeeIndividuals ? [] : base.items).map((item) => {
+      const hidden = !canSeeIndividuals && item.source !== 'ORGANIZATION' && item.affected !== null && countIsRevealing(item.affected, item.population, minShown);
       return { ...item, affected: hidden ? null : item.affected, affectedHidden: hidden, reviewHref: canSeeIndividuals ? item.reviewHref : null };
     });
     const bands = Object.fromEntries(BANDS.map((b) => [b, items.filter((i) => i.priority.band === b).length])) as Record<PriorityBand, number>;
-    return { ...base, items, bands, minGroupSize: minShown };
+    const summary = await this.query.interventionSummary(organizationId, 365);
+    return {
+      calculatedOn: base.calculatedOn,
+      population: base.population,
+      measured: orgHidden && !canSeeIndividuals ? null : base.measured,
+      items,
+      resolved: base.resolved,
+      bands,
+      minGroupSize: minShown,
+      suppressed: orgHidden,
+      // The coverage of the measure belongs here, not in the ranking of actions.
+      dataQuality: buildCoverageBlock({ total: base.population, measured: base.measured, measuredBy: privacy.org.measuredBy, minGroupSize: minShown, confidence: 100, daysSinceLastExposure: privacy.org.lastExposureDays }),
+      // What was OBSERVED after past interventions — never extrapolated to people who have not followed one.
+      effects: buildEffectsBlock({ measured: summary.measured, improved: summary.improved, averageReduction: summary.averageReduction, periodDays: 365, minGroupSize: minShown }),
+    };
+  }
+
+  private guidance(code: string, actionType: string): Pick<ActionItem, 'howToKnow' | 'behavior' | 'programHref'> {
+    const behavior = BEHAVIOR_OF_FINDING[code] ?? null;
+    return {
+      howToKnow: HOW_TO_KNOW[code] ?? 'Le constat se résout de lui-même quand les chiffres ne le justifient plus.',
+      behavior,
+      programHref: behavior && actionType === 'CREATE_TRAINING' ? `/programs?create=1&preset=${behavior}` : null,
+    };
   }
 
   private async buildActionCenter(organizationId: string) {
@@ -153,6 +180,8 @@ export class RiskInsightsService {
         reason: meta ? `${n} personne${n > 1 ? 's' : ''} concernée${n > 1 ? 's' : ''}. ${meta.justification}` : populationReason(code, n, population),
         action: combo ? { type: combo.type, label: combo.label, href: combo.href } : (b.first?.action ?? { type: 'REVIEW', label: 'Voir', href: '/risk' }),
         expectedOutcome: combo ? combo.expected : (b.first?.expectedOutcome ?? ''),
+        why: meta ? meta.justification : (b.first?.description ?? ''),
+        ...this.guidance(code, combo ? combo.type : (b.first?.action.type ?? 'REVIEW')),
         affected: n,
         affectedHidden: false,
         population,
@@ -165,7 +194,7 @@ export class RiskInsightsService {
 
     // Organisation-level findings that no individual rule reproduces (coverage, or a population-level rate): kept as they are.
     for (const [code, rec] of orgByCode) {
-      if (buckets.has(code)) continue;
+      if (buckets.has(code) || DATA_QUALITY_RULES.has(code)) continue;
       const profile = ACTION_PROFILES[code];
       const affected = code === 'EXPAND_MEASUREMENT' ? Math.max(0, population - measured) : population;
       items.push({
@@ -176,6 +205,8 @@ export class RiskInsightsService {
         reason: rec.reason,
         action: rec.action as ActionItem['action'],
         expectedOutcome: rec.expectedOutcome,
+        why: rec.description,
+        ...this.guidance(code, (rec.action as ActionItem['action']).type),
         affected,
         affectedHidden: false,
         population,
@@ -197,6 +228,8 @@ export class RiskInsightsService {
         reason: `${breach.affected} collaborateur${breach.affected > 1 ? 's ont' : ' a'} une adresse retrouvée dans une fuite de données publique${breach.plainText > 0 ? `, dont ${breach.plainText} avec un mot de passe en clair exposé` : ''}. Ce n’est pas une faute : les fuites viennent des services tiers.`,
         action: { type: 'REVIEW', label: 'Voir les collaborateurs concernés', href: '/risk/exposure' },
         expectedOutcome: 'Des mots de passe renouvelés sur les services concernés et une authentification à deux facteurs activée.',
+        why: 'Une adresse retrouvée dans une fuite publique expose les comptes de la personne ; c’est un fait venu de l’extérieur, hors du calcul de la maturité.',
+        ...this.guidance('BREACHED_ACCOUNTS', 'REVIEW'),
         affected: breach.affected,
         affectedHidden: false,
         population: breach.checked,
@@ -222,104 +255,5 @@ export class RiskInsightsService {
   async employeeIdsFor(organizationId: string, code: string): Promise<string[]> {
     const { people } = await this.latestEmployees(organizationId);
     return this.buckets(people).get(code)?.ids ?? [];
-  }
-
-  // -------------------------------------------------------------------------------------------
-  // What-if
-  // -------------------------------------------------------------------------------------------
-
-  private priorityCandidates(people: EmployeeRiskResult[]) {
-    return people.filter((p) => p.score !== null && p.priority >= ATTENTION_PRIORITY).sort((a, b) => b.priority - a.priority || a.employeeId.localeCompare(b.employeeId));
-  }
-
-  async simulatorOptions(organizationId: string) {
-    const { day, people } = await this.latestEmployees(organizationId);
-    const summary = await this.query.interventionSummary(organizationId, 365);
-    const min = RISK_INSIGHTS_V1.simulator.minMeasuredInterventions;
-    return {
-      calculatedOn: day,
-      measuredPeople: people.filter((p) => p.score !== null).length,
-      pendingTrainingPeople: people.filter((p) => p.score !== null && p.features.pendingTrainings > 0).length,
-      priorityPeople: this.priorityCandidates(people).length,
-      maxPeople: MAX_SIMULATED_PEOPLE,
-      measuredEffect: { interventions: summary.measured, averageReduction: summary.averageReduction, required: min, sufficient: summary.measured >= min && summary.averageReduction !== null && summary.averageReduction > 0 },
-    };
-  }
-
-  private async signalsOf(organizationId: string, ids: string[], now: Date): Promise<Map<string, BehavioralSignal[]>> {
-    const period = { from: new Date(now.getTime() - (CURRENT_MODEL.loadDays + 120) * DAY_MS), to: now };
-    const out = new Map<string, BehavioralSignal[]>();
-    for (let i = 0; i < ids.length; i += CHUNK) {
-      const chunk = ids.slice(i, i + CHUNK);
-      const [sim, trn, lrn] = await Promise.all([this.phishing.getSignals(organizationId, chunk, period), this.training.getSignals(organizationId, chunk, period), this.learning.getSignals(organizationId, chunk, period)]);
-      for (const id of chunk) out.set(id, [...(sim.byEmployee.get(id) ?? []), ...(trn.byEmployee.get(id) ?? []), ...(lrn.byEmployee.get(id) ?? [])]);
-    }
-    return out;
-  }
-
-  /**
-   * Re-runs the model on modified data and reports the organisation score through the same aggregator as the real one. Everything is
-   * compared with the SAME people recomputed today without the change, so the time that passed since the last snapshot never gets
-   * credited to an action. An estimate of the model — not a promise.
-   */
-  async simulate(organizationId: string, input: { completePendingTrainings?: boolean; trainPriorityPeople?: number }) {
-    const now = new Date();
-    const { day, people } = await this.latestEmployees(organizationId);
-    const options = await this.simulatorOptions(organizationId);
-    const wantTrain = Math.min(MAX_SIMULATED_PEOPLE, Math.max(0, Math.floor(input.trainPriorityPeople ?? 0)));
-    const scenarios: Array<{ key: string; requested: boolean; people: number; applied: boolean; note: string }> = [];
-
-    const pendingIds = input.completePendingTrainings ? people.filter((p) => p.score !== null && p.features.pendingTrainings > 0).map((p) => p.employeeId) : [];
-    const trainTargets = wantTrain > 0 && options.measuredEffect.sufficient ? this.priorityCandidates(people).slice(0, wantTrain).map((p) => p.employeeId) : [];
-    const signals = await this.signalsOf(organizationId, [...new Set(pendingIds)], now);
-
-    // Baseline: the same people recomputed today, unchanged. Scenario: the same, with the change applied.
-    const baseline = new Map<string, EmployeeRiskResult>();
-    const withTrainings = new Map<string, EmployeeRiskResult>();
-    for (const id of pendingIds) {
-      const s = signals.get(id) ?? [];
-      baseline.set(id, computeEmployeeRisk(id, s, now));
-      withTrainings.set(id, computeEmployeeRisk(id, withPendingTrainingsCompleted(s, now), now));
-    }
-    const reduction = options.measuredEffect.averageReduction ?? 0;
-    const reduced = new Map<string, EmployeeRiskResult>();
-    for (const id of trainTargets) {
-      const from = withTrainings.get(id) ?? people.find((p) => p.employeeId === id)!;
-      reduced.set(id, withMeasuredReduction(from, reduction));
-    }
-    const scenarioMap = new Map([...withTrainings, ...reduced]);
-    const current = people.map((p) => baseline.get(p.employeeId) ?? p);
-
-    const whole = simulateOrganization(current, scenarioMap);
-    const onlyTrainings = simulateOrganization(current, withTrainings);
-    const onlyTrain = simulateOrganization(current, new Map([...reduced].map(([id]) => [id, withMeasuredReduction(people.find((p) => p.employeeId === id)!, reduction)])));
-
-    if (input.completePendingTrainings) {
-      scenarios.push({ key: 'COMPLETE_PENDING_TRAININGS', requested: true, people: pendingIds.length, applied: pendingIds.length > 0, note: pendingIds.length > 0 ? 'Le modèle recalcule l’engagement en formation ; il ne suppose aucun changement de comportement.' : 'Aucune formation en attente chez des personnes mesurées.' });
-    }
-    if (wantTrain > 0) {
-      scenarios.push({
-        key: 'TRAIN_PRIORITY_PEOPLE',
-        requested: true,
-        people: trainTargets.length,
-        applied: trainTargets.length > 0,
-        note: options.measuredEffect.sufficient
-          ? `Appliquée : réduction moyenne mesurée chez vous, ${reduction} point${reduction > 1 ? 's' : ''} (${options.measuredEffect.interventions} interventions mesurées).`
-          : `Estimation indisponible : ${options.measuredEffect.interventions} intervention(s) mesurée(s) sur ${options.measuredEffect.required} nécessaires. Aucun effet n’est supposé.`,
-      });
-    }
-
-    return {
-      calculatedOn: day,
-      model: CURRENT_MODEL.version,
-      before: whole.before,
-      after: whole.after,
-      change: whole.change,
-      confidence: whole.confidence,
-      dataState: whole.dataState,
-      parts: { completePendingTrainings: input.completePendingTrainings ? onlyTrainings.change : null, trainPriorityPeople: trainTargets.length ? onlyTrain.change : null },
-      scenarios,
-      disclaimer: 'Estimation du modèle à partir des données actuelles. Ce n’est pas une garantie : le risque réel dépend des comportements observés ensuite.',
-    };
   }
 }

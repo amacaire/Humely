@@ -140,7 +140,7 @@ const COURSES = step({
   id: 'courses', chapter: 'train', title: 'La bibliothèque de cours', icon: GraduationCap, sparks: [BookOpen, Sparkles, ListChecks],
   route: '/formations', targets: nav('/formations', 'academy'), focusGroup: 'academy',
   purpose: 'Des cours courts, créés et tenus à jour par Humely, pour apprendre à repérer les pièges et réagir.',
-  points: ['Parcourir et prévisualiser le catalogue.', 'Assigner un cours à des personnes ou à des groupes, et suivre qui l’a terminé.', 'Créer vos propres cours dans « Mes cours », avec l’aide de l’assistant.'],
+  points: ['Parcourir et prévisualiser le catalogue.', 'Assigner un cours à des personnes ou à des groupes, et suivre qui l’a terminé.', 'Créer vos propres cours dans « Mes formations », avec l’aide de l’assistant.'],
   benefit: 'Chacun apprend au bon moment, et vous voyez les résultats dans le rapport de formation.',
 });
 

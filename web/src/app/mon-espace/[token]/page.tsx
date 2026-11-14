@@ -79,11 +79,10 @@ function Fold({ id, title, hint, open, onToggle, children }: { id: string; title
 
 /** Used when the risk model has no specific advice for the person yet: what to do, in the words of the skill to work on. */
 const TIPS: Record<string, string> = {
-  phishing: 'Vérifiez la vraie adresse d’un lien avant de cliquer. Un message qui crée de l’urgence mérite une seconde lecture.',
-  credential: 'Une page qui demande votre mot de passe après un lien reçu par e-mail doit être vérifiée. Passez plutôt par vos favoris.',
-  reporting: 'Un message suspect signalé aide toute l’équipe. Signalez-le avant même de savoir si c’est une simulation.',
-  attachment: 'Une pièce jointe inattendue se confirme auprès de l’expéditeur, par un autre canal, avant toute ouverture.',
-  socialEngineering: 'Une demande urgente et confidentielle, par téléphone ou SMS, se vérifie toujours par un autre canal.',
+  recognize: 'Vérifiez la vraie adresse d’un lien avant de cliquer. Un message qui crée de l’urgence mérite une seconde lecture.',
+  credentials: 'Une page qui demande votre mot de passe après un lien reçu par e-mail doit être vérifiée. Passez plutôt par vos favoris.',
+  report: 'Un message suspect signalé aide toute l’équipe. Signalez-le avant même de savoir si c’est une simulation.',
+  learn: 'Terminer une formation, même courte, est le moyen le plus simple de progresser. Prenez cinq minutes cette semaine.',
 };
 const DEFAULT_TIP = 'Si un message vous paraît inhabituel, signalez-le : vous protégez aussi vos collègues.';
 

@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { and, asc, count, desc, eq, ilike, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service';
 import type { Db } from '../db';
-import { trainingModules, trainingVersions, users } from '../db/schema';
+import { courseActivityInstances, trainingModules, trainingVersions, users } from '../db/schema';
 import type { CourseDocument } from './course-content';
 import { likePattern, type TrainingScope, type TrainingSort, type TrainingStatus } from './library-query';
 
@@ -110,6 +110,32 @@ export class TrainingRepository {
     return row;
   }
 
+  /** Fingerprints of the interactive activities the library handed out for this course (training/course-activity.ts). */
+  async findActivityFingerprints(trainingId: string): Promise<string[]> {
+    const rows = await this.database.client.select({ fingerprint: courseActivityInstances.fingerprint }).from(courseActivityInstances).where(eq(courseActivityInstances.trainingId, trainingId));
+    return rows.map((r) => r.fingerprint);
+  }
+
+  /** The published Humely courses a new course can start from, with the content of their published version (summarised by the caller). */
+  async findPlatformModels() {
+    return this.database.client
+      .select({
+        id: trainingModules.id,
+        title: trainingModules.title,
+        description: trainingModules.description,
+        category: trainingModules.category,
+        difficulty: trainingModules.difficulty,
+        durationMinutes: trainingModules.durationMinutes,
+        thumbnailUrl: trainingModules.thumbnailUrl,
+        publishedAt: trainingModules.publishedAt,
+        content: trainingVersions.content,
+      })
+      .from(trainingModules)
+      .innerJoin(trainingVersions, eq(trainingVersions.id, trainingModules.publishedVersionId))
+      .where(and(eq(trainingModules.scope, 'PLATFORM'), eq(trainingModules.status, 'PUBLISHED')))
+      .orderBy(trainingModules.title);
+  }
+
   async slugExists(owner: string | null, slug: string) {
     const [row] = await this.database.client.select({ id: trainingModules.id }).from(trainingModules).where(and(this.ownedBy(owner), eq(trainingModules.slug, slug)));
     return Boolean(row);
@@ -144,6 +170,18 @@ export class TrainingRepository {
     return row;
   }
 
+  /** Versions that reached learners (PUBLISHED or ARCHIVED): a course that was ever published is never hard-deleted. */
+  async countPublishedVersions(trainingId: string) {
+    const [row] = await this.database.client.select({ n: count() }).from(trainingVersions).where(and(eq(trainingVersions.trainingId, trainingId), ne(trainingVersions.state, 'DRAFT')));
+    return row?.n ?? 0;
+  }
+
+  /** Hard delete of an owned course; its versions, images, files and activity copies go with it (ON DELETE CASCADE). */
+  async deleteOwned(owner: string | null, id: string) {
+    const deleted = await this.database.client.delete(trainingModules).where(and(eq(trainingModules.id, id), this.ownedBy(owner))).returning({ id: trainingModules.id });
+    return deleted.length > 0;
+  }
+
   async insert(values: typeof trainingModules.$inferInsert) {
     const [created] = await this.database.client.insert(trainingModules).values(values).returning();
     return created;
@@ -151,10 +189,10 @@ export class TrainingRepository {
 
   /** The training row and its version-1 draft, created together — a training never exists for a moment without a draft to
    * edit. The unique-slug retry loop in TrainingService wraps this call, so a slug collision here still rolls back cleanly. */
-  async insertDraftWithFirstVersion(values: typeof trainingModules.$inferInsert, authorId: string) {
+  async insertDraftWithFirstVersion(values: typeof trainingModules.$inferInsert, authorId: string, firstContent?: CourseDocument) {
     return this.database.client.transaction(async (tx) => {
       const [created] = await tx.insert(trainingModules).values(values).returning();
-      const version = await this.insertFirstVersion(tx, created.id, values.organizationId ?? null, authorId);
+      const version = await this.insertFirstVersion(tx, created.id, values.organizationId ?? null, authorId, firstContent);
       return { ...created, draftVersionId: version.id };
     });
   }
@@ -172,8 +210,8 @@ export class TrainingRepository {
 
   /** Creates version 1 (DRAFT, empty content) for a freshly created training, and points the training at it. Always called
    * inside the same transaction as the training's own insert (see TrainingService.createDraft). */
-  async insertFirstVersion(tx: Executor, trainingId: string, organizationId: string | null, createdBy: string) {
-    const [version] = await tx.insert(trainingVersions).values({ trainingId, organizationId, versionNumber: 1, state: 'DRAFT', content: { version: 1, objectives: [], sections: [] }, createdBy }).returning();
+  async insertFirstVersion(tx: Executor, trainingId: string, organizationId: string | null, createdBy: string, content: CourseDocument = { version: 1, objectives: [], sections: [] }) {
+    const [version] = await tx.insert(trainingVersions).values({ trainingId, organizationId, versionNumber: 1, state: 'DRAFT', content, createdBy }).returning();
     await tx.update(trainingModules).set({ draftVersionId: version.id }).where(eq(trainingModules.id, trainingId));
     return version;
   }

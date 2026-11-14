@@ -53,7 +53,7 @@ interface DimensionCalc {
 
 type FailurePicker = (e: Exposure) => boolean;
 
-/** Generic "failure rate on a class of exposures" dimension (phishing, credential, attachment, …). */
+/** Generic "failure rate on a class of exposures" dimension (phishing, credential). */
 function failureDimension(exposures: Exposure[], fails: FailurePicker, config: RiskModelConfig): DimensionCalc | null {
   if (exposures.length === 0) return null;
   const items = exposures.map((e) => ({ w: exposureEvidenceWeight(e, config), s: fails(e) ? failureSeverityMultiplier(e, config) : 0 }));
@@ -123,8 +123,7 @@ function improvementDimension(exposures: Exposure[], retests: DerivedRetest[], a
  * measured) but `credential` specifically is not, keep its weight in the scoring basis at the neutral
  * prior (zero evidence ⇒ the same "nothing observed yet" baseline a freshly-exposed dimension gets)
  * instead of letting that weight bleed into unrelated dimensions. Every other dimension's nullity
- * (attachment/socialEngineering: that channel was never used at all; trainingEngagement/improvement:
- * no training/retest data yet) reflects a risk vector nobody has ever been tested on, not a
+ * (trainingEngagement/improvement: no training/retest data yet) reflects a risk vector nobody has ever been tested on, not a
  * per-campaign flag that varies between otherwise identical exposures — so those are correct to keep
  * dropping out of the basis entirely.
  */
@@ -163,8 +162,6 @@ const FACTOR_SPECS: Record<DimensionKey, FactorSpec> = {
   phishing: { increasing: 'PHISHING_LINK_INTERACTIONS', reducing: 'PHISHING_VIGILANCE', category: 'PHISHING' },
   credential: { increasing: 'CREDENTIAL_INTERACTIONS', reducing: 'CREDENTIAL_VIGILANCE', category: 'CREDENTIAL' },
   reporting: { increasing: 'LOW_REPORTING_BEHAVIOR', reducing: 'POSITIVE_REPORTING_BEHAVIOR', category: 'REPORTING' },
-  attachment: { increasing: 'ATTACHMENT_INTERACTIONS', reducing: 'ATTACHMENT_VIGILANCE', category: 'ATTACHMENT' },
-  socialEngineering: { increasing: 'SOCIAL_ENGINEERING_INTERACTIONS', reducing: 'SOCIAL_ENGINEERING_VIGILANCE', category: 'SMISHING' },
   trainingEngagement: { increasing: 'TRAINING_NOT_COMPLETED', reducing: 'TRAINING_ENGAGEMENT', category: 'TRAINING' },
   improvement: { increasing: 'REGRESSION_OR_RETEST_FAILURE', reducing: 'IMPROVEMENT_AFTER_TRAINING', category: 'RETEST' },
 };
@@ -195,16 +192,6 @@ export function evaluateAt(signals: BehavioralSignal[], asOf: Date, config: Risk
       config,
     ),
     reporting: reportingDimension(exposures, config),
-    attachment: failureDimension(
-      exposures.filter((e) => e.channel === 'ATTACHMENT'),
-      (e) => e.attachment,
-      config,
-    ),
-    socialEngineering: failureDimension(
-      exposures.filter((e) => e.channel === 'QR' || e.channel === 'SMISHING' || e.channel === 'VISHING'),
-      (e) => e.social,
-      config,
-    ),
     trainingEngagement: trainingDimension(trainings, asOf, config),
     improvement: improvementDimension(exposures, retests, asOf, config),
   };

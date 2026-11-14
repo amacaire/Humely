@@ -9,6 +9,7 @@ import { useAuth } from '../../lib/auth-context';
 import { useToast } from '../../lib/toast-context';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { AudiencePicker, asList, type AudienceValue } from './AudiencePicker';
+import type { ProgramPreset } from '../../lib/program-presets';
 
 type Course = { id: string; title: string; status: string; publishedVersionId: string | null };
 
@@ -79,6 +80,8 @@ export type TrainingProgramEditTarget = {
   weeklyCap: number;
   deadlineDays: number | null;
   reminderAfterDays: number | null;
+  welcomeNewHires?: boolean;
+  riskFocus?: boolean;
   mode: 'MANUAL_APPROVAL' | 'AUTOMATIC';
   status: string;
 };
@@ -87,7 +90,7 @@ type StepKey = 'info' | 'cadence' | 'audience' | 'courses' | 'rules' | 'validati
 
 const STEPS: { key: StepKey; label: string; title: string; hint: string }[] = [
   { key: 'info', label: 'Nom', title: 'Nom du programme', hint: 'Pour le retrouver dans la liste des programmes.' },
-  { key: 'cadence', label: 'Cadence', title: 'Cadence', hint: 'À quelle fréquence un cycle a lieu, et quand commence le premier.' },
+  { key: 'cadence', label: 'Cadence', title: 'Cadence', hint: 'À quelle fréquence un cycle a lieu, et quand commence le premier. Les envois partent pendant les heures d’envoi de l’organisation (Paramètres → Général) : un cycle prévu en dehors attend leur ouverture.' },
   { key: 'audience', label: 'Audience', title: 'Audience', hint: 'Qui peut recevoir une formation à chaque cycle.' },
   { key: 'courses', label: 'Formations', title: 'Formations', hint: 'Parmi quelles formations choisir, et dans quel ordre.' },
   { key: 'rules', label: 'Règles', title: 'Règles', hint: 'Combien, en combien de temps, et que faire après un échec.' },
@@ -148,7 +151,15 @@ function audienceFromProgram(program: TrainingProgramEditTarget): AudienceValue 
  * modal either way instead of the old full page (/programs/new?kind=training, now a redirect — see that route's
  * own doc comment). Pass `program` to edit it in place (PATCH) instead of creating a new one (POST).
  */
-export function NewTrainingProgramDialog({ open, onClose, program }: { open: boolean; onClose: () => void; program?: TrainingProgramEditTarget | null }) {
+/** The name is already taken by another live programme of this organisation (same rule as the API: case and spaces ignored). */
+function nameTakenBy(list: Array<{ id: string; name: string; status: string }> | undefined, name: string, exceptId?: string) {
+  const normalize = (v: string) => v.trim().replace(/\s+/g, ' ').toLocaleLowerCase('fr');
+  const wanted = normalize(name);
+  if (!wanted || !list) return false;
+  return list.some((p) => p.status !== 'ARCHIVED' && p.id !== exceptId && normalize(p.name) === wanted);
+}
+
+export function NewTrainingProgramDialog({ open, onClose, program, preset }: { open: boolean; onClose: () => void; program?: TrainingProgramEditTarget | null; preset?: ProgramPreset | null }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -166,11 +177,14 @@ export function NewTrainingProgramDialog({ open, onClose, program }: { open: boo
   // program. That also fixes a subtler bug a `useState(() => Date.now())` for `now` below would otherwise have had
   // under a "stays mounted, just hidden" model: it would only ever capture the page's very first load time, not
   // the moment this particular time this dialog was actually opened.
-  const [name, setName] = useState(() => program?.name ?? '');
-  const [description, setDescription] = useState(() => program?.description ?? '');
+  const [name, setName] = useState(() => program?.name ?? preset?.name ?? '');
+  // The live programmes of the organisation, to refuse a name already in use before the server does.
+  const { data: existingPrograms } = useQuery<Array<{ id: string; name: string; status: string }>>({ queryKey: ['awareness-programs'], queryFn: () => apiFetch('/awareness-programs'), enabled: open });
+  const duplicateName = nameTakenBy(existingPrograms, name, program?.id);
+  const [description, setDescription] = useState(() => program?.description ?? preset?.description ?? '');
   const [frequency, setFrequency] = useState(() => program?.frequency ?? 'MONTHLY');
   const [startAtLocal, setStartAtLocal] = useState(nextSessionDefault);
-  const [audience, setAudience] = useState<AudienceValue>(() => (program ? audienceFromProgram(program) : emptyAudience));
+  const [audience, setAudience] = useState<AudienceValue>(() => (program ? audienceFromProgram(program) : preset?.employeeIds.length ? { type: 'SELECTION', groupIds: [], employeeIds: preset.employeeIds } : emptyAudience));
   const [poolMode, setPoolMode] = useState<'MANUAL' | 'AUTO'>(() => program?.poolMode ?? 'MANUAL');
   const [trainingIds, setTrainingIds] = useState<string[]>(() => program?.trainingIds ?? []);
   const [selectionStrategy, setSelectionStrategy] = useState(() => program?.selectionStrategy ?? 'ROTATION');
@@ -178,6 +192,8 @@ export function NewTrainingProgramDialog({ open, onClose, program }: { open: boo
   const [weeklyCap, setWeeklyCap] = useState(() => program?.weeklyCap ?? 1);
   const [reminderAfterDays, setReminderAfterDays] = useState(() => program?.reminderAfterDays ?? 0);
   const [deadlineDays, setDeadlineDays] = useState(() => program?.deadlineDays ?? 0);
+  const [welcomeNewHires, setWelcomeNewHires] = useState(() => program?.welcomeNewHires ?? false);
+  const [riskFocus, setRiskFocus] = useState(() => program?.riskFocus ?? preset?.riskFocus ?? false);
   const [mode, setMode] = useState<'MANUAL_APPROVAL' | 'AUTOMATIC'>(() => program?.mode ?? 'MANUAL_APPROVAL');
   const [acknowledged, setAcknowledged] = useState(false);
   // Editing opens straight on the récapitulatif (see RecapRow's own "Modifier" links below) — the point of editing
@@ -190,7 +206,7 @@ export function NewTrainingProgramDialog({ open, onClose, program }: { open: boo
   const [courseSearch, setCourseSearch] = useState('');
 
   // Leaving with something entered is confirmed first — Échap or ✕ used to drop every choice at once, without a word.
-  const snapshot = JSON.stringify([name, description, frequency, startAtLocal, audience, poolMode, trainingIds, selectionStrategy, cooldownDays, weeklyCap, reminderAfterDays, deadlineDays, mode]);
+  const snapshot = JSON.stringify([name, description, frequency, startAtLocal, audience, poolMode, trainingIds, selectionStrategy, cooldownDays, weeklyCap, reminderAfterDays, deadlineDays, welcomeNewHires, riskFocus, mode]);
   const [initialSnapshot] = useState(snapshot);
   const dirty = snapshot !== initialSnapshot;
   const [confirmClose, setConfirmClose] = useState(false);
@@ -242,6 +258,8 @@ export function NewTrainingProgramDialog({ open, onClose, program }: { open: boo
           weeklyCap,
           reminderAfterDays: reminderAfterDays > 0 ? reminderAfterDays : null,
           deadlineDays: deadlineDays > 0 ? deadlineDays : null,
+          welcomeNewHires: mode === 'AUTOMATIC' && welcomeNewHires,
+          riskFocus,
           mode,
           acknowledgedAutomation: acknowledged,
         }),
@@ -271,7 +289,9 @@ export function NewTrainingProgramDialog({ open, onClose, program }: { open: boo
             weeklyCap,
             reminderAfterDays: reminderAfterDays > 0 ? reminderAfterDays : null,
             deadlineDays: deadlineDays > 0 ? deadlineDays : null,
+            riskFocus,
           }),
+          welcomeNewHires: mode === 'AUTOMATIC' && welcomeNewHires,
         }),
       });
       // Deliberately a second, separate call — the API keeps mode-switching behind its own endpoint and
@@ -310,7 +330,7 @@ export function NewTrainingProgramDialog({ open, onClose, program }: { open: boo
   const shownCourses = term ? courses.filter((c) => c.title.toLocaleLowerCase('fr').includes(term) || trainingIds.includes(c.id)) : courses;
 
   const stepValid: Record<StepKey, boolean> = {
-    info: name.trim().length > 0,
+    info: name.trim().length > 0 && !duplicateName,
     cadence: startValid,
     audience: audienceReady,
     courses: poolReady,
@@ -319,7 +339,7 @@ export function NewTrainingProgramDialog({ open, onClose, program }: { open: boo
     recap: true,
   };
   const stepError: Partial<Record<StepKey, string>> = {
-    info: 'Donnez un nom à ce programme.',
+    info: duplicateName ? 'Un programme porte déjà ce nom. Choisissez-en un autre.' : 'Donnez un nom à ce programme.',
     cadence: 'Choisissez une date et une heure dans le futur.',
     audience: 'Choisissez au moins un groupe ou une personne.',
     courses: poolMode === 'MANUAL' ? 'Choisissez au moins une formation.' : 'Aucune formation publiée pour le moment.',
@@ -497,6 +517,12 @@ export function NewTrainingProgramDialog({ open, onClose, program }: { open: boo
                     </p>
                   )}
                 </fieldset>
+                {!isEdit && stepValid.info && stepValid.cadence && stepValid.audience && stepValid.courses && (
+                  <div className="rounded-xl border border-violet-200 bg-violet-50/60 p-3 dark:border-violet-500/30 dark:bg-violet-500/10">
+                    <p className="text-xs text-slate-700 dark:text-slate-300">Les réglages par défaut conviennent à la plupart des programmes : validation par vous à chaque cycle, une formation par personne et par semaine, une formation échouée reproposée après 60 jours.</p>
+                    <button type="button" onClick={() => goTo(last)} className="mt-2 inline-flex min-h-9 items-center rounded-lg bg-violet-600 px-3 text-xs font-semibold text-white hover:bg-violet-500">Utiliser les réglages par défaut et passer au récapitulatif</button>
+                  </div>
+                )}
               </div>
             </StepShell>
           )}
@@ -514,7 +540,7 @@ export function NewTrainingProgramDialog({ open, onClose, program }: { open: boo
                       </select>
                     </div>
                     <div>
-                      <label htmlFor="program-cap" className={labelClass}>Maximum par personne et par semaine</label>
+                      <label htmlFor="program-cap" className={labelClass}>Maximum par personne et par semaine, tous programmes confondus</label>
                       <select id="program-cap" value={weeklyCap} onChange={(e) => setWeeklyCap(Number(e.target.value))} className={inputClass}>
                         {WEEKLY_CAPS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
                       </select>
@@ -522,16 +548,21 @@ export function NewTrainingProgramDialog({ open, onClose, program }: { open: boo
                   </div>
                   <div>
                     <label htmlFor="program-deadline" className={labelClass}>Échéance</label>
-                    <select id="program-deadline" value={deadlineDays} onChange={(e) => setDeadlineDays(Number(e.target.value))} className={inputClass}>
+                    <select id="program-deadline" value={deadlineDays} onChange={(e) => { const next = Number(e.target.value); setDeadlineDays(next); if (next > 0 && reminderAfterDays >= next) setReminderAfterDays(0); }} className={inputClass}>
                       {DEADLINES.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
                     </select>
                   </div>
                   <div>
                     <label htmlFor="program-reminder" className={labelClass}>Relance si non terminée</label>
+                    {deadlineDays > 0 && <p className="mb-1.5 text-xs text-slate-500 dark:text-slate-400">La relance part avant l’échéance ({deadlineDays} jours) : seuls les délais plus courts sont proposés.</p>}
                     <select id="program-reminder" value={reminderAfterDays} onChange={(e) => setReminderAfterDays(Number(e.target.value))} className={inputClass}>
-                      {REMINDERS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+                      {REMINDERS.map((r) => <option key={r.value} value={r.value} disabled={deadlineDays > 0 && r.value > 0 && r.value >= deadlineDays}>{r.label}</option>)}
                     </select>
                   </div>
+                  <label className="flex items-start gap-2 rounded-xl border border-slate-200 p-3 text-xs font-medium text-slate-700 dark:border-slate-800 dark:text-slate-300">
+                    <input type="checkbox" checked={riskFocus} onChange={(e) => setRiskFocus(e.target.checked)} className="mt-0.5" />
+                    <span>Cibler les personnes à risque<span className="mt-0.5 block font-normal text-slate-500 dark:text-slate-400">Chaque cycle va aux personnes dont le niveau de risque humain est élevé, et à celles qui ne sont pas encore mesurées. Les autres ne reçoivent rien ce cycle. Le niveau de chacun n’est pas affiché ici.</span></span>
+                  </label>
                 </fieldset>
                 <p className="text-xs leading-5 text-slate-500 dark:text-slate-400">Une formation réussie (50 % ou plus, ou terminée sans quiz) n’est jamais reproposée. Une formation échouée revient après le délai choisi, trois tentatives au plus. La relance envoie un nouveau lien, une seule fois.</p>
               </div>
@@ -561,6 +592,12 @@ export function NewTrainingProgramDialog({ open, onClose, program }: { open: boo
                         <span>Je comprends que ce programme assignera des formations sans validation. Je peux le mettre en pause à tout moment.</span>
                       </label>
                     )}
+                    {mode === 'AUTOMATIC' && (
+                      <label className="flex items-start gap-2 rounded-xl border border-slate-200 p-3 text-xs font-medium text-slate-700 dark:border-slate-800 dark:text-slate-300">
+                        <input type="checkbox" checked={welcomeNewHires} onChange={(e) => setWelcomeNewHires(e.target.checked)} className="mt-0.5" />
+                        <span>Accueillir les nouvelles recrues<span className="mt-0.5 block font-normal text-slate-500 dark:text-slate-400">Quelqu’un qui rejoint l’audience après la création du programme reçoit sa première formation sans attendre le prochain cycle.</span></span>
+                      </label>
+                    )}
                   </>
                 )}
               </div>
@@ -581,6 +618,8 @@ export function NewTrainingProgramDialog({ open, onClose, program }: { open: boo
                   <RecapRow label="Maximum par personne et par semaine" value={WEEKLY_CAPS.find((c) => c.value === weeklyCap)?.label ?? '—'} onEdit={() => jump('rules')} />
                   <RecapRow label="Échéance" value={DEADLINES.find((d) => d.value === deadlineDays)?.label ?? '—'} onEdit={() => jump('rules')} />
                   <RecapRow label="Relance" value={REMINDERS.find((r) => r.value === reminderAfterDays)?.label ?? '—'} onEdit={() => jump('rules')} />
+                  {riskFocus && <RecapRow label="Ciblage" value="Personnes à risque élevé ou non mesurées" onEdit={() => jump('rules')} />}
+                  {mode === 'AUTOMATIC' && welcomeNewHires && <RecapRow label="Nouvelles recrues" value="Accueillies sans attendre le prochain cycle" onEdit={() => jump('validation')} />}
                   <RecapRow label="Validation" value={mode === 'MANUAL_APPROVAL' ? 'Par vous — chaque cycle proposé avant toute assignation' : 'Automatique — assignation et invitations sans validation'} onEdit={() => jump('validation')} />
                 </dl>
                 <p className="text-sm text-slate-600 dark:text-slate-400">{isEdit ? 'Les changements s’appliquent dès l’enregistrement.' : 'Le programme est créé en brouillon : rien n’est assigné ni envoyé. Sa page montre ensuite l’aperçu du premier cycle, à vérifier avant de l’activer.'}</p>

@@ -7,10 +7,10 @@ renommer un espace ou déplacer une page se fait là), le rendu dans `SidebarNav
 | Espace | Pages |
 |---|---|
 | **Simulateur** (simulations de phishing ; icône hameçon) | Campagnes · Programmes · Modèles de campagnes · Pages de simulation · Modèles d'e-mails · Signalements |
-| **Académie** (formation) | Bibliothèque de cours · **Mes cours** · Rapport de formation · Password Health |
+| **Académie** (formation) | Formations Humely · **Mes formations** · Rapport de formation · Password Health |
 | **Cyber League** (gamification) | entrée principale à part entière (lien direct, sans sous-menu) : le hub `/gamification` ; le catalogue de badges s'y atteint par un bouton |
 | **Employés** | Employés · Groupes |
-| **Risque humain** (groupe déplié, une page par question) | Vue d'ensemble (`/risk` : score, tendance, répartition, dimensions, facteurs, résumé des actions) · Actions prioritaires (`/risk/actions` : Action Center, simulateur « Et si ? », apprentissage post-simulation) · Personnes à suivre (`/risk/employees`, permission `risk.individual.view`) · Groupes (`/risk/groups`) · Fuites de données (`/risk/exposure`) |
+| **Risque humain** (groupe déplié, une page par question) | Vue d'ensemble (`/risk` : maturité en trois bandes, évolution, quatre comportements, couverture, trois premières actions, bouton Rapport direction) · Actions prioritaires (`/risk/actions` : cinq questions par action, effets observés, qualité des données, apprentissage post-simulation) · Accompagnement (`/risk/employees` et fiche `/risk/employees/[id]`, permission `risk.individual.view` ; titre de page « Accompagnement individuel ») · Groupes (`/risk/groups`) · Fuites de données (`/risk/exposure`) |
 | **Rapports** | Résultats de simulation |
 
 En plus : Tableau de bord en tête ; Configuration, Aide et Administration épinglés en bas.
@@ -32,16 +32,16 @@ En plus : Tableau de bord en tête ; Configuration, Aide et Administration épin
 
 ## Deux catalogues de cours
 
-- **Bibliothèque de cours** (`/formations`) : uniquement les cours **fournis et maintenus par Humely** (portée `PLATFORM`). On les consulte ;
-  pas de bouton de création, pas de filtre de statut. Un lien « Mes cours » renvoie vers l'autre catalogue.
-- **Mes cours** (`/formations/mes-cours`) : uniquement les cours **créés par l'organisation** (portée `ORGANIZATION`) — brouillons, publiés (donc
+- **Formations Humely** (`/formations`, page « Bibliothèque de formations ») : uniquement les cours **fournis et maintenus par Humely** (portée `PLATFORM`). On les consulte ;
+  pas de bouton de création, pas de filtre de statut. Un lien « Mes formations » renvoie vers l'autre catalogue.
+- **Mes formations** (`/formations/mes-cours`) : uniquement les cours **créés par l'organisation** (portée `ORGANIZATION`) — brouillons, publiés (donc
   assignables) et archivés. C'est ici que vivent « Créer un cours », le filtre de statut et le bouton « Assigner » des cartes. Un lien
   « Bibliothèque Humely » renvoie vers le premier.
 
 Les deux pages sont le même composant (`CourseCatalog`) paramétré par la portée : mêmes filtres de recherche/catégorie, autre contenu,
-autre texte d'état vide. La page « Créer un cours », le studio d'édition et leurs liens de retour appartiennent à « Mes cours ». La page de
+autre texte d'état vide. La page « Créer un cours », le studio d'édition et leurs liens de retour appartiennent à « Mes formations ». La page de
 **détail** d'un cours (`/formations/:id`) peut être l'un ou l'autre et son URL ne le dit pas : la page le déclare une fois le cours chargé
-(`nav-hint.ts`), la barre latérale s'y conforme (« Mes cours » pour un cours de l'organisation, « Bibliothèque » pour un cours Humely) et le lien
+(`nav-hint.ts`), la barre latérale s'y conforme (« Mes formations » pour un cours de l'organisation, « Bibliothèque » pour un cours Humely) et le lien
 de retour suit.
 
 ## Cartes ou liste
@@ -49,7 +49,7 @@ de retour suit.
 Les deux catalogues s'affichent **en cartes** (9 par page) ou **en liste horizontale** (une ligne par cours, 20 par page : nom avec sa
 vignette et sa description, catégorie, statut, durée et niveau, dernière modification, actions). Un bouton à deux icônes à droite des
 filtres bascule ; le choix est retenu (`localStorage`) et commun aux deux pages. Les colonnes Statut et Modifié n'existent que pour
-« Mes cours » (les cours Humely sont tous publiés). La colonne **Nom** se trie (A→Z, Z→A, retour à l'ordre par défaut) **côté serveur**
+« Mes formations » (les cours Humely sont tous publiés). La colonne **Nom** se trie (A→Z, Z→A, retour à l'ordre par défaut) **côté serveur**
 (`GET /trainings?sort=name_asc|name_desc`, insensible à la casse, départage par identifiant) : trier seulement la page affichée serait
 trompeur dès qu'il y a plusieurs pages. Pas de cases à cocher (comme sur la maquette) : aucune action groupée n'existerait derrière.
 

@@ -1,6 +1,6 @@
 import {
   ACTION_PROFILES, COMBINATION_CATALOG, HRM_V1, RISK_INSIGHTS_V1, actionPriority, aggregateRisk, explainInsights, impactFor, populationReason, attributeMovements, computeEmployeeRisk, detectCombinations, evaluateAt, normalizeSimulationEvents,
-  normalizeTrainingAssignments, simulateOrganization, withMeasuredReduction, withPendingTrainingsCompleted,
+  normalizeTrainingAssignments,
   type BehavioralSignal, type EmployeeRiskResult, type RawSimulationEvent, type RawTrainingAssignment,
 } from './index';
 
@@ -116,54 +116,6 @@ describe('action priority', () => {
   });
 });
 
-describe('what-if', () => {
-  it('completes only the open assignments, marks them hypothetical, and leaves real completions alone', () => {
-    const raw = withTrn(sig(exposure({ ago: 30, clicked: true })), trn({ createdAgo: 20 }), trn({ createdAgo: 40, completedAgo: 30 }));
-    const changed = withPendingTrainingsCompleted(raw, NOW);
-    const added = changed.filter((s) => !raw.includes(s));
-    expect(added).toHaveLength(1);
-    expect(added[0].metadata).toEqual({ hypothetical: true });
-    expect(added[0].source).toBe('SIMULATION_SCENARIO');
-    expect(withPendingTrainingsCompleted(changed, NOW)).toHaveLength(changed.length); // idempotent
-    expect(raw.filter((s) => s.metadata?.hypothetical)).toHaveLength(0); // the input is never mutated
-  });
-
-  it('lowers the model result only through what the model really computes (engagement + completion credit), never below 0 or above the real score', () => {
-    const raw = withTrn(sig(exposure({ ago: 40, clicked: true }), exposure({ ago: 10, clicked: true })), trn({ createdAgo: 30 }), trn({ createdAgo: 25 }));
-    const before = evaluateAt(raw, NOW);
-    const after = evaluateAt(withPendingTrainingsCompleted(raw, NOW), NOW);
-    expect(after.score!).toBeLessThanOrEqual(before.score!);
-    expect(after.score!).toBeGreaterThanOrEqual(0);
-    // behaviour is not promised: the dimensions that measure behaviour do not move
-    expect(after.dimensions.phishing).toBe(before.dimensions.phishing);
-    expect(after.dimensions.reporting).toBe(before.dimensions.reporting);
-  });
-
-  const person = (employee: string, score: number): EmployeeRiskResult => ({ ...computeEmployeeRisk(employee, sig(exposure({ ago: 10, employee, clicked: true }), exposure({ ago: 30, employee, clicked: true })), NOW), score, riskLevel: null });
-
-  it('recomputes the organisation score through the real aggregator', () => {
-    const people = Array.from({ length: 8 }, (_, i) => ({ ...computeEmployeeRisk(`e${i}`, sig(exposure({ ago: 10, employee: `e${i}`, clicked: true }), exposure({ ago: 30, employee: `e${i}`, clicked: true }), exposure({ ago: 50, employee: `e${i}`, clicked: true })), NOW) }));
-    const replacements = new Map(people.slice(0, 4).map((p) => [p.employeeId, withMeasuredReduction(p, 15)]));
-    const outcome = simulateOrganization(people, replacements);
-    expect(outcome.before).toBe(aggregateRisk(people, 'ORGANIZATION').score);
-    expect(outcome.change).toBe(outcome.after! - outcome.before!);
-    expect(outcome.after!).toBeLessThan(outcome.before!);
-    expect(simulateOrganization(people, new Map()).change).toBe(0); // nothing changed = no change
-  });
-
-  it('applies an observed reduction without going below 0 and ignores unmeasured people', () => {
-    const p = person('x', 10);
-    expect(withMeasuredReduction(p, 50).score).toBe(0);
-    expect(withMeasuredReduction(p, 0)).toBe(p);
-    const unmeasured = { ...p, score: null };
-    expect(withMeasuredReduction(unmeasured, 20)).toBe(unmeasured);
-  });
-
-  it('returns null (never 0) when the organisation cannot be measured', () => {
-    expect(simulateOrganization([], new Map())).toMatchObject({ before: null, after: null, change: null });
-  });
-});
-
 describe('attribution of score movements', () => {
   const ev = (date: string, label: string, positive = false) => ({ at: new Date(`${date}T12:00:00Z`), kind: 'X', label, positive });
 
@@ -203,10 +155,10 @@ describe('action profiles and wording', () => {
     for (const code of [...RULE_CODES, ...Object.keys(COMBINATION_CATALOG)]) expect(ACTION_PROFILES[code]).toBeDefined();
   });
   it('reads the impact from the dimension concerned, bounded, with a neutral value when the dimension is not measured', () => {
-    expect(impactFor('HIGH_CREDENTIAL_RISK', { phishing: null, credential: 80, reporting: null, attachment: null, socialEngineering: null, trainingEngagement: null, improvement: null })).toBe(0.8);
-    expect(impactFor('HIGH_CREDENTIAL_RISK', { phishing: null, credential: null, reporting: null, attachment: null, socialEngineering: null, trainingEngagement: null, improvement: null })).toBe(0.5);
-    expect(impactFor('GOOD_PROGRESS', { phishing: 99, credential: null, reporting: null, attachment: null, socialEngineering: null, trainingEngagement: null, improvement: null })).toBe(0.1);
-    expect(impactFor('UNKNOWN_CODE', { phishing: null, credential: null, reporting: null, attachment: null, socialEngineering: null, trainingEngagement: null, improvement: null })).toBe(0.5);
+    expect(impactFor('HIGH_CREDENTIAL_RISK', { phishing: null, credential: 80, reporting: null, trainingEngagement: null, improvement: null })).toBe(0.8);
+    expect(impactFor('HIGH_CREDENTIAL_RISK', { phishing: null, credential: null, reporting: null, trainingEngagement: null, improvement: null })).toBe(0.5);
+    expect(impactFor('GOOD_PROGRESS', { phishing: 99, credential: null, reporting: null, trainingEngagement: null, improvement: null })).toBe(0.1);
+    expect(impactFor('UNKNOWN_CODE', { phishing: null, credential: null, reporting: null, trainingEngagement: null, improvement: null })).toBe(0.5);
   });
   it('words a finding with the real counts and the configured thresholds', () => {
     expect(populationReason('REPEATED_PHISHING_FAILURE', 1, 40)).toContain('1 personne a interagi');
@@ -219,6 +171,7 @@ describe('action profiles and wording', () => {
     const e = explainInsights();
     expect(e.combinations).toHaveLength(3);
     expect(e.priority.bands.map((b) => b.band)).toEqual(['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']);
-    expect(e.simulator.minMeasuredInterventions).toBe(RISK_INSIGHTS_V1.simulator.minMeasuredInterventions);
+    expect(e).not.toHaveProperty('simulator');
+    expect(RISK_INSIGHTS_V1).not.toHaveProperty('simulator');
   });
 });

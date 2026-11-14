@@ -58,7 +58,7 @@ export function ReactionWaffle({ summary, submissionRate = null }: { summary: Re
             })}
           </ul>
           <p className="basis-full text-[11px] leading-5 text-slate-400 dark:text-slate-500">
-            Chaque envoi compte une fois, selon sa réaction finale : une personne qui a saisi son mot de passe puis signalé le message est comptée « Ont signalé ».
+            Chaque envoi compte une fois, selon sa réaction la plus grave : une personne qui a cliqué ou saisi son mot de passe puis signalé le message est comptée avec son clic ou sa saisie ; un signalement ne passe devant que s’il précède tout clic. Le taux de signalement, lui, compte tous les signalements.
             {submissionRate !== null && <> Mots de passe saisis, signalés ou non : <span className="font-semibold text-slate-600 dark:text-slate-300">{Math.round(submissionRate * 100)} %</span>.</>}
           </p>
         </div>

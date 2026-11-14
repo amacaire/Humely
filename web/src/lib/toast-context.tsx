@@ -6,10 +6,12 @@ import { createContext, useCallback, useContext, useState } from 'react';
 
 /** A call to action shown under the message, e.g. a link to the page that fixes the problem. */
 export type ToastAction = { label: string; href: string };
-type Toast = { id: number; kind: 'success' | 'error'; message: string; action?: ToastAction };
+/** A button on a success message that takes the action back ("Annuler"). The message stays long enough to be used. */
+export type ToastUndo = { label: string; onClick: () => void };
+type Toast = { id: number; kind: 'success' | 'error'; message: string; action?: ToastAction; undo?: ToastUndo };
 
 type ToastContextValue = {
-  success: (message: string) => void;
+  success: (message: string, undo?: ToastUndo) => void;
   error: (message: string, action?: ToastAction) => void;
 };
 
@@ -24,16 +26,16 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     setToasts((current) => current.filter((t) => t.id !== id));
   }, []);
 
-  const push = useCallback((kind: Toast['kind'], message: string, action?: ToastAction) => {
+  const push = useCallback((kind: Toast['kind'], message: string, action?: ToastAction, undo?: ToastUndo) => {
     const id = nextId++;
-    setToasts((current) => [...current, { id, kind, message, action }]);
+    setToasts((current) => [...current, { id, kind, message, action, undo }]);
     // Time to read it: 5 s for a success, 10 s for an error, and an error that carries an action (a link that fixes the problem)
     // stays until it is used or closed — gone after 5 s, it could not be acted on.
-    if (!action) setTimeout(() => dismiss(id), kind === 'error' ? 10_000 : 5000);
+    if (!action) setTimeout(() => dismiss(id), kind === 'error' ? 10_000 : undo ? 8000 : 5000);
   }, [dismiss]);
 
   const value: ToastContextValue = {
-    success: (message) => push('success', message),
+    success: (message, undo) => push('success', message, undefined, undo),
     error: (message, action) => push('error', message, action),
   };
 
@@ -70,6 +72,7 @@ function ToastCard({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number)
       {toast.kind === 'success' ? <CheckCircle2 size={17} aria-hidden className="mt-0.5 shrink-0" /> : <XCircle size={17} aria-hidden className="mt-0.5 shrink-0" />}
       <div className="flex-1">
         <span>{toast.message}</span>
+        {toast.undo && <button type="button" onClick={() => { toast.undo?.onClick(); onDismiss(toast.id); }} className="mt-2 inline-flex rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white outline-none hover:bg-emerald-600 focus-visible:ring-2 focus-visible:ring-emerald-400">{toast.undo.label}</button>}
         {toast.action && <Link href={toast.action.href} onClick={() => onDismiss(toast.id)} className="mt-2 inline-flex rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500">{toast.action.label}</Link>}
       </div>
       <button type="button" onClick={() => onDismiss(toast.id)} aria-label="Fermer la notification" className="flex h-6 w-6 shrink-0 items-center justify-center rounded opacity-60 outline-none hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-current"><X size={15} aria-hidden /></button>

@@ -10,6 +10,15 @@ import sanitizeHtml from 'sanitize-html';
  */
 const SAFE_COLOR = /^(#[0-9a-fA-F]{3,8}|rgba?\([0-9.,%\s]+\)|[a-zA-Z]+)$/;
 const SAFE_BACKGROUND_IMAGE = /^url\(data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*\)$/;
+// Studio additions. Each pattern is deliberately narrow — the renderer only ever writes these exact shapes:
+//  - a two-stop gradient between plain colours (no url(), nothing a tracker could hide in);
+//  - an image of the Studio's own asset library, served by this API (a root-relative path, or this API's own origin —
+//    never another host, so a hand-written page cannot use it to make a recipient's browser call somewhere else);
+//  - one of the fixed soft shadows.
+const OWN_ORIGIN = (() => { try { return new URL(process.env.API_URL ?? 'http://localhost:3001').origin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); } catch { return 'http://localhost:3001'; } })();
+const SAFE_GRADIENT = /^linear-gradient\(\d{1,3}deg,\s?(#[0-9a-fA-F]{3,8}|rgba?\([0-9.,%\s]+\)|[a-zA-Z]+),\s?(#[0-9a-fA-F]{3,8}|rgba?\([0-9.,%\s]+\)|[a-zA-Z]+)\)$/;
+const OWN_STUDIO_ASSET = new RegExp(`^url\\((${OWN_ORIGIN})?/studio-assets/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\)$`);
+const SAFE_SHADOW = /^0 \d{1,2}px \d{1,3}px (-?\d{1,2}(px)? )?rgba\(\d{1,3},\d{1,3},\d{1,3},[0-9.]{1,4}\)$/;
 const SAFE_LENGTH = /^-?\d+(\.\d+)?(px|em|rem|%|vh|vw)?$/;
 // padding/margin's CSS shorthand takes 1 to 4 space-separated lengths (top[, right[, bottom[, left]]]) — e.g. the
 // block-tree renderer's own `padding:${top}px ${x}px ${bottom}px` (blocks-renderer.ts's emailContainerStyle/
@@ -31,7 +40,10 @@ const allowedStyles = {
   '*': {
     color: [SAFE_COLOR],
     'background-color': [SAFE_COLOR],
-    'background-image': [SAFE_BACKGROUND_IMAGE],
+    'background-image': [SAFE_BACKGROUND_IMAGE, SAFE_GRADIENT, OWN_STUDIO_ASSET],
+    'box-shadow': [SAFE_SHADOW],
+    overflow: [/^(visible|hidden)$/],
+    'letter-spacing': [/^-?\d+(\.\d+)?(px|em)?$/],
     'background-size': [/^(cover|contain|auto)$/],
     'background-position': [/^center$/],
     'text-align': [/^(left|right|center|justify)$/],
@@ -94,7 +106,9 @@ const BASE_ALLOWED_TAGS = [
   'form', 'input', 'button', 'label', 'fieldset', 'legend', 'select', 'option', 'textarea',
 ];
 const BASE_ALLOWED_ATTRIBUTES = {
-  '*': ['style', 'class'],
+  // `data-hx-email`: marks where the second page of a two-page login journey shows the e-mail typed on the first (see
+  // assets/landing-journey.js). Purely declarative: it does nothing on a page that is not part of such a journey.
+  '*': ['style', 'class', 'data-hx-email'],
   a: ['href', 'target', 'rel'],
   img: ['src', 'alt', 'width', 'height'],
   // maxlength/inputmode: the OTP block's single-digit boxes (purely declarative HTML, no JS — maxlength is
@@ -104,7 +118,7 @@ const BASE_ALLOWED_ATTRIBUTES = {
   option: ['value'],
   textarea: ['name', 'placeholder', 'rows'],
   button: ['type'],
-  table: ['cellpadding', 'cellspacing'],
+  table: ['cellpadding', 'cellspacing', 'width'],
   td: ['colspan', 'rowspan', 'align'],
   th: ['colspan', 'rowspan', 'align'],
 };

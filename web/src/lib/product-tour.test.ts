@@ -22,10 +22,10 @@ describe('buildTourSteps', () => {
     expect(steps).toContain('campaigns');
   });
 
-  it('keeps a welcome, the people and the help for a member with almost nothing', () => {
+  it('keeps a welcome and the help for a member with nothing, and presents no area they cannot see', () => {
     const steps = ids(none);
     expect(steps[0]).toBe('welcome');
-    expect(steps).toContain('people');
+    expect(steps).not.toContain('people');
     expect(steps[steps.length - 1]).toBe('help');
     expect(steps).not.toContain('settings');
   });
@@ -72,7 +72,8 @@ describe('buildTourSteps', () => {
 
   it('falls back to the group link when the group has collapsed to a single entry', () => {
     // Without "Groupes", the Employés area has one page: the menu then shows a plain link named after the area, and that is what to light.
-    expect(buildTourSteps({ can: none }).find((s) => s.id === 'people')?.targets).toContain('nav-people');
+    const peopleOnly = (p: string) => p === 'employees.view';
+    expect(buildTourSteps({ can: peopleOnly }).find((s) => s.id === 'people')?.targets).toContain('nav-people');
     expect(buildTourSteps({ can: all }).find((s) => s.id === 'people')?.targets).not.toContain('nav-people');
   });
 

@@ -55,7 +55,8 @@ describe('estimatePrice — annual billing (2 months offered, 10 billed)', () =>
   it('shows a true average monthly rate strictly lower than the monthly-billing rate', () => {
     const r = estimatePrice('pro', 50, 'annual');
     // 200 × 10 / 12 = 166.67, not 200 — the saving must be visible in the headline number itself.
-    expect(r.displayMonthly).toBeCloseTo((200 * 10) / 12, 5);
+    // The monthly equivalent is a display figure in whole cents (166,67 €); the annual CHARGE stays exact (2 000 €).
+    expect(r.displayMonthly).toBe(166.67);
     expect(r.displayMonthly).toBeLessThan(r.baseMonthly);
   });
 
@@ -92,19 +93,12 @@ describe('estimatePrice — unknown plan', () => {
 });
 
 describe('PRICING_PLANS', () => {
-  it('has exactly the three published plans, each with a positive rate and minimum', () => {
-    expect(PRICING_PLANS.map((p) => p.id)).toEqual(['essentiel', 'pro', 'academie']);
+  it('has exactly the two self-serve plans, each with a positive rate and minimum', () => {
+    expect(PRICING_PLANS.map((p) => p.id)).toEqual(['essentiel', 'pro']);
     for (const plan of PRICING_PLANS) {
       expect(plan.perEmployee).toBeGreaterThan(0);
       expect(plan.minimum).toBeGreaterThan(0);
       expect(plan.includes.length).toBeGreaterThan(0);
     }
-  });
-
-  it('prices the standalone Académie plan below Essentiel — a single module, never the full bundle', () => {
-    const essentiel = PRICING_PLANS.find((p) => p.id === 'essentiel')!;
-    const academie = PRICING_PLANS.find((p) => p.id === 'academie')!;
-    expect(academie.perEmployee).toBeLessThan(essentiel.perEmployee);
-    expect(academie.minimum).toBeLessThan(essentiel.minimum);
   });
 });

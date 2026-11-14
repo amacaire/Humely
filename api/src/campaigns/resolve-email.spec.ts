@@ -15,6 +15,11 @@ describe('resolveCampaignEmail', () => {
     expect(email?.subject).toBe('Sujet modèle');
   });
 
+  it('carries the text part frozen with the template, and does not fall back to the scenario\'s text when the snapshot has none', () => {
+    expect(resolveCampaignEmail({ scenarioVersion: version, snapshot: { ...snapshot, text: 'Texte figé' }, liveTemplate: null })?.text).toBe('Texte figé');
+    expect(resolveCampaignEmail({ scenarioVersion: version, snapshot, liveTemplate: null })?.text).toBeUndefined();
+  });
+
   it('falls back to the live template only for a campaign that predates snapshots', () => {
     expect(resolveCampaignEmail({ scenarioVersion: null, snapshot: null, liveTemplate: live })?.bodyHtml).toBe('<p>Corps live</p>');
   });

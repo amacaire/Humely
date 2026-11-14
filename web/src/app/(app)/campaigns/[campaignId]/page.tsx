@@ -119,7 +119,7 @@ export default function CampaignDetailPage() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-slate-100">{campaign.name}</h2>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{campaign.objective} · {campaign.recipientCount} destinataires · statut {campaign.status}</p>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{campaign.recipientCount} destinataires · statut {campaign.status}</p>
         </div>
         <div className="flex gap-2">
           <Link href={`/campaigns/${params.campaignId}/report`} className="flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800"><BarChart3 size={13} />Voir le rapport</Link>

@@ -36,7 +36,7 @@ const isPlanId = (v: unknown) => v === 'essentiel' || v === 'pro';
 const isBillingPeriod = (v: unknown) => v === 'monthly' || v === 'annual';
 const isPositiveInt = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 1_000_000;
 // Mirrors CONTACT_TOPICS in contact/contact-message.ts — hand-kept in sync, same as isPlanId mirrors pricing.ts.
-const isContactTopic = (v: unknown) => v === 'partenaire' || v === 'tarification' || v === 'produit' || v === 'autre';
+const isContactTopic = (v: unknown) => v === 'partenaire' || v === 'tarification' || v === 'devis' || v === 'produit' || v === 'autre';
 
 const EVENT_PROPERTIES: Record<MarketingEventName, Record<string, PropertyValidator>> = {
   page_view: {},
