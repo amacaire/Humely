@@ -66,7 +66,21 @@ export type LearningProgress = { revealViewed: boolean; flagsExplored: string[];
 /** `assignedTrainingTitle` — a remedial course the campaign auto-assigned (null if none, or the module has
  * nothing Course Studio can play). Title only: the actual link is a server-side redirect, re-derived fresh
  * on every click rather than embedded here — see api/src/learning/learning.service.ts#trainingRedirectUrl. */
-export type LearningView = { moment: TeachableMoment; progress: LearningProgress; assignedTrainingTitle: string | null };
+export type TrainingDifficultyLevel = 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED';
+/** The course recommended after a counted click or submission (api/src/learning/learning.service.ts#assignedTraining): its own presentation, never invented. */
+export type AssignedTraining = {
+  title: string;
+  description: string | null;
+  category: string | null;
+  thumbnailUrl: string | null;
+  durationMinutes: number | null;
+  difficulty: TrainingDifficultyLevel | null;
+  /** What the course says a learner will be able to do (its authored objectives, at most three). */
+  objectives: string[];
+  questionCount: number;
+  status: 'ASSIGNED' | 'IN_PROGRESS' | 'COMPLETED';
+};
+export type LearningView = { moment: TeachableMoment; progress: LearningProgress; assignedTrainingTitle: string | null; assignedTraining?: AssignedTraining | null };
 export type QuizFeedbackData = { correct: boolean; correctAnswers: number[]; explanation: string; alreadyAnswered: boolean; quizCompleted: boolean; completed: boolean };
 export type ValidationReport = { ok: boolean; issues: Array<{ severity: 'error' | 'warning'; code: string; message: string }> };
 

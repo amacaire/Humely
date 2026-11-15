@@ -130,16 +130,17 @@ body {
 /* Guided tour: one calm stage. Text outside the current clue fades, the clue is highlighted with a sweep, the
    explanation panel glides in from the direction of travel. Everything is off for reduced-motion users. */
 :root { --lx-ease: cubic-bezier(0.22, 1, 0.36, 1); }
+/* --clue-wash: the band behind a clue on the message. The replayed message is always light (even in the dark theme), so this tint is too. */
 /* Humely Mail: the colours of the logo (deep blue to violet) on the application bar, one tint for the lesson, white for the message. */
 .hm { --hm-brand: #3a2bb8; --hm-surface: #ffffff; --hm-pane: #f6f6fb; --hm-tint: #f1f1fd; --hm-hover: #e6e6f9; --hm-line: #dcdcf0; --hm-ink: #181a33; --hm-muted: #52556f; --hm-link: #0f5fb0; --hm-good: #17803d; }
 [data-theme='dark'] .hm { --hm-brand: #a9a4ff; --hm-surface: #14162b; --hm-pane: #0f1124; --hm-tint: #1b1d38; --hm-hover: #272a4a; --hm-line: #30335a; --hm-ink: #eceefb; --hm-muted: #acb0cc; --hm-link: #2f7fd6; --hm-good: #1f9a4c; }
 .hm { --clue-on: #ffffff; }
 [data-theme='dark'] .hm { --clue-on: #0b1020; }
 .hm-bar { background: linear-gradient(90deg, #17307f, #2c1a7c 70%, #3a1d8f); }
-.hm [data-clue='identity'] { --clue: #1d5fd1; --clue-soft: #dbe8fd; --clue-ink: #174ea6; }
-.hm [data-clue='where'] { --clue: #0b7285; --clue-soft: #d3f0f4; --clue-ink: #0a5c6b; }
-.hm [data-clue='pressure'] { --clue: #b4530a; --clue-soft: #fdead2; --clue-ink: #93430a; }
-.hm [data-clue='request'] { --clue: #6d2fd6; --clue-soft: #e9e0fc; --clue-ink: #5b24b8; }
+.hm [data-clue='identity'] { --clue-wash: #dbe8fd; --clue: #1d5fd1; --clue-soft: #dbe8fd; --clue-ink: #174ea6; }
+.hm [data-clue='where'] { --clue-wash: #d3f0f4; --clue: #0b7285; --clue-soft: #d3f0f4; --clue-ink: #0a5c6b; }
+.hm [data-clue='pressure'] { --clue-wash: #fdead2; --clue: #b4530a; --clue-soft: #fdead2; --clue-ink: #93430a; }
+.hm [data-clue='request'] { --clue-wash: #e9e0fc; --clue: #6d2fd6; --clue-soft: #e9e0fc; --clue-ink: #5b24b8; }
 [data-theme='dark'] .hm [data-clue='identity'] { --clue: #5b95ee; --clue-soft: #1c335f; --clue-ink: #a9c9f8; }
 [data-theme='dark'] .hm [data-clue='where'] { --clue: #2fb1c4; --clue-soft: #113c45; --clue-ink: #93dde8; }
 [data-theme='dark'] .hm [data-clue='pressure'] { --clue: #e0893a; --clue-soft: #4a2c10; --clue-ink: #f6c592; }
@@ -148,10 +149,11 @@ body {
 /* Dimmed enough to point at the clue, not so much that the rest of the message becomes unreadable. */
 [data-tour="on"] .lx-seg:not([data-active="true"]) { opacity: 0.6; }
 /* The focus frame is ONE element that glides from clue to clue (position and size are transitioned). */
-.lx-frame { transition: opacity 0.35s var(--lx-ease); }
+.lx-frame, .lx-pin { transition: opacity 0.35s var(--lx-ease); }
 .lx-frame[data-animate="true"] {
   transition: top 0.7s var(--lx-ease), left 0.7s var(--lx-ease), width 0.7s var(--lx-ease), height 0.7s var(--lx-ease), opacity 0.35s var(--lx-ease);
 }
+.lx-pin[data-animate="true"] { transition: top 0.7s var(--lx-ease), left 0.7s var(--lx-ease), opacity 0.35s var(--lx-ease); }
 /* The explanation bubble glides with the frame. */
 .lx-bubble, .lx-bubble-arrow { transition: opacity 0.35s var(--lx-ease); }
 .lx-bubble[data-animate="true"] { transition: top 0.7s var(--lx-ease), left 0.7s var(--lx-ease), width 0.7s var(--lx-ease), opacity 0.35s var(--lx-ease); }
@@ -167,7 +169,7 @@ body {
 .lx-pop { animation: lx-pop 0.5s var(--lx-ease) both; }
 .lx-draw { stroke-dasharray: 60; stroke-dashoffset: 60; animation: lx-draw 0.7s var(--lx-ease) 0.15s forwards; }
 @media (prefers-reduced-motion: reduce) {
-  .lx-seg, .lx-frame, .lx-frame[data-animate="true"], .lx-bubble, .lx-bubble[data-animate="true"], .lx-bubble[data-animate="true"] .lx-bubble-arrow { transition: none; }
+  .lx-seg, .lx-frame, .lx-frame[data-animate="true"], .lx-pin, .lx-pin[data-animate="true"], .lx-bubble, .lx-bubble[data-animate="true"], .lx-bubble[data-animate="true"] .lx-bubble-arrow { transition: none; }
   .lx-shift > *, .lx-pop { animation: none; }
   .lx-draw { animation: none; stroke-dashoffset: 0; }
 }

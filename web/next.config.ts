@@ -52,6 +52,10 @@ const tokenPageCsp = [
   "frame-ancestors 'none'",
 ].join('; ');
 
+// The reveal page (/s) embeds one explainer video, played only after the person presses play (click-to-play, nothing is requested from the video
+// host before), from the privacy-enhanced YouTube domain: that frame host is the single addition to the narrow policy above.
+const revealPageCsp = [tokenPageCsp, 'frame-src https://www.youtube-nocookie.com'].join('; ');
+
 // The course player alone may also play videos: an uploaded file is streamed by the API, an external one is played by YouTube (privacy-enhanced
 // domain) or Vimeo in an isolated frame. The other personal-link pages (simulations, portal, league…) keep the narrower policy above.
 const coursePageCsp = [tokenPageCsp, `media-src 'self' blob: ${apiOrigin}${devApi}`, 'frame-src https://www.youtube-nocookie.com https://player.vimeo.com'].join('; ');
@@ -94,7 +98,7 @@ const nextConfig: NextConfig = {
       ...['/mon-espace/:path*', '/s/:path*', '/cours/:path*', '/league/:path*', '/recap/:path*'].map((source) => ({
         source,
         headers: [
-          { key: 'Content-Security-Policy', value: source.startsWith('/cours') ? coursePageCsp : tokenPageCsp },
+          { key: 'Content-Security-Policy', value: source.startsWith('/cours') ? coursePageCsp : source.startsWith('/s/') ? revealPageCsp : tokenPageCsp },
           { key: 'Referrer-Policy', value: 'no-referrer' },
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'X-Frame-Options', value: 'DENY' },

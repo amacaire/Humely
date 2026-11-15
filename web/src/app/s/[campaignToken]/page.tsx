@@ -3,7 +3,7 @@
 import { useParams, useSearchParams } from 'next/navigation';
 import { Suspense, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { LiveFurtherLinks, LiveNextAction } from '../../../components/learning/LiveExtras';
+import { LiveFurtherLinks, trainingHref } from '../../../components/learning/LiveExtras';
 import { PostPhishingExperience, type ExperienceServices } from '../../../components/learning/PostPhishingExperience';
 import { StateScreen } from '../../../components/learning/states';
 import { PublicApiError } from '../../../lib/api';
@@ -66,12 +66,8 @@ function PostPhishing() {
       mode="live"
       onLocaleChange={setLang}
       services={services}
-      nextAction={reward || data.assignedTrainingTitle ? (
-        <>
-          {reward && <div className="mb-3"><RewardBanner reward={reward} leagueHref={`/league/${encodeURIComponent(campaignToken)}`} /></div>}
-          <LiveNextAction token={campaignToken} ui={UI[data.moment.locale]} assignedTrainingTitle={data.assignedTrainingTitle} />
-        </>
-      ) : undefined}
+      training={data.assignedTraining ? { data: data.assignedTraining, href: trainingHref(campaignToken) } : null}
+      reward={reward ? <RewardBanner reward={reward} leagueHref={`/league/${encodeURIComponent(campaignToken)}`} /> : undefined}
       furtherLinks={<LiveFurtherLinks token={campaignToken} ui={UI[data.moment.locale]} />}
     />
   );

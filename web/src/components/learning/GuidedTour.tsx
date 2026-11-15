@@ -1,9 +1,10 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, BadgeCheck, CircleHelp, Check, ExternalLink, Eye, Forward, Globe, KeyRound, Languages, Link2, Mail, Paperclip, Reply, ShieldAlert, Timer, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BadgeCheck, ChevronDown, CircleHelp, Check, CircleCheck, ExternalLink, Eye, Forward, Globe, KeyRound, Languages, Link2, Mail, Paperclip, Reply, ShieldAlert, Timer, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { UiDict } from '../../lib/learning-i18n';
 import type { FlagType, RedFlag, TeachableMoment } from '../../lib/learning-types';
+import { BUBBLE_GAP, placeBubble, scrollTarget, type Placement } from '../../lib/bubble-placement';
 import { MailDocument, messageRects, type ClientRect } from './MailDocument';
 
 type Props = {
@@ -19,11 +20,11 @@ type Props = {
   startDone?: boolean;
 };
 
-type Frame = { top: number; left: number; width: number; height: number; visible: boolean; animate: boolean; forId: string };
+type Frame = { top: number; left: number; width: number; height: number; visible: boolean; animate: boolean; forId: string; bubble: Placement; /** The band across the message behind the framed passage: it leads the eye from the passage to the bubble beside it. */ band: { left: number; width: number }; /** The clue is about the message as a whole: the frame goes around all of it, without a tint. */ whole: boolean };
 
 const READ_DELAY_MS = 1500;
 const MAX_TOUR_CLUES = 6;
-const PAD_X = 6;
+const PAD_X = 7;
 const PAD_Y = 4;
 const ICONS: Record<FlagType, LucideIcon> = {
   SENDER: Mail, DOMAIN: Globe, LINK: Link2, URGENCY: Timer, AUTHORITY: BadgeCheck, LANGUAGE: Languages,
@@ -40,6 +41,12 @@ const AVATAR_TONES = ['bg-[#0f6cbd]', 'bg-[#5b3fd6]', 'bg-[#0b7285]', 'bg-[#b423
 const SENDER_ORDER: Partial<Record<FlagType, number>> = { SENDER: 0, DOMAIN: 1, AUTHORITY: 2 };
 const reduced = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const FOCUS = 'outline-offset-2 focus-visible:outline-2 focus-visible:outline-(--hm-brand)';
+/** The three headings of a clue: readable (13 px, sentence case, in the colour of the clue), not tiny capitals. */
+const SECTION_TITLE = 'text-[13px] font-semibold text-(--clue-ink)';
+function ClueIcon({ type }: { type: FlagType }) {
+  const Icon = ICONS[type];
+  return <Icon aria-hidden size={16} />;
+}
 
 /**
  * The tour stays short (the most important clues, never the author's raw notes) and follows the reading order of the
@@ -87,12 +94,16 @@ export function GuidedTour({ moment, ui, explored, onOpenFlag, onExploreFlag, re
   const html = scenario.present ? scenario.html ?? null : null;
   const scroller = useRef<HTMLDivElement>(null);
   const pane = useRef<HTMLDivElement>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const bubbleRef = useRef<HTMLDivElement>(null);
   const mailFrame = useRef<HTMLIFrameElement>(null);
   const scrolledFor = useRef<string | null>(null);
   const [index, setIndex] = useState(0);
   const [done, setDone] = useState(startDone || flags.length === 0);
   const [frame, setFrame] = useState<Frame | null>(null);
   const [tick, setTick] = useState(0);
+  /** The message's place in the reading pane, for the bubble of the end of the tour (it has no clue to sit beside). */
+  const [geo, setGeo] = useState<{ rail: boolean; cardTop: number; cardRight: number } | null>(null);
   const active: RedFlag | null = !done ? (flags[index] ?? null) : null;
 
   // Which element carries which clue (several clues can share one).
@@ -130,8 +141,8 @@ export function GuidedTour({ moment, ui, explored, onOpenFlag, onExploreFlag, re
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [html, scenario]);
 
-  // Place the frame around what the clue points at. It glides when it was already visible. Measuring the DOM and storing
-  // the result is exactly what a layout effect is for.
+  // Place the frame around what the clue points at, and the number marker on a corner of it where it covers no text. It glides when it was
+  // already visible. Measuring the DOM and storing the result is exactly what a layout effect is for.
   useLayoutEffect(() => {
     const container = pane.current;
     if (!container || !active) {
@@ -139,18 +150,39 @@ export function GuidedTour({ moment, ui, explored, onOpenFlag, onExploreFlag, re
       return;
     }
     const pr = container.getBoundingClientRect();
-    const rects = clueRects(active);
-    if (rects.length > 0) {
-      const top = Math.min(...rects.map((r) => r.top));
-      const left = Math.min(...rects.map((r) => r.left));
-      const bottom = Math.max(...rects.map((r) => r.bottom));
-      const right = Math.max(...rects.map((r) => r.right));
-      setFrame((previous) => ({ top: top - pr.top - PAD_Y, left: left - pr.left - PAD_X, width: right - left + PAD_X * 2, height: bottom - top + PAD_Y * 2, visible: true, animate: Boolean(previous?.visible), forId: active.id }));
-    } else {
-      // A clue with no precise spot (e.g. the context): nothing to frame, the whole message stays readable.
+    let rects = clueRects(active);
+    // A clue with no precise spot (the context, the whole tone of the message): the frame goes around the whole message.
+    const whole = rects.length === 0;
+    if (whole && card.current) rects = [asRect(card.current.getBoundingClientRect())];
+    if (rects.length === 0) {
       setFrame((f) => (f && f.visible ? { ...f, visible: false } : f));
+      return;
     }
+    const padX = whole ? 0 : PAD_X;
+    const padY = whole ? 0 : PAD_Y;
+    const top = Math.min(...rects.map((r) => r.top)) - pr.top - padY;
+    const left = Math.min(...rects.map((r) => r.left)) - pr.left - padX;
+    const bottom = Math.max(...rects.map((r) => r.bottom)) - pr.top + padY;
+    const right = Math.max(...rects.map((r) => r.right)) - pr.left + padX;
+    const cr = card.current?.getBoundingClientRect();
+    const rail = window.matchMedia('(min-width: 1024px)').matches;
+    const cardBox = cr ? { left: cr.left - pr.left, width: cr.width } : { left: 0, width: pr.width };
+    // The band leads the eye from the passage to the bubble: it runs across the message, and on to the bubble when that is beside it.
+    const first = [...rects].sort((a, b) => a.top - b.top || a.left - b.left)[0];
+    const anchorY = whole ? top + 16 : (first.top + first.bottom) / 2 - pr.top;
+    const bubble = placeBubble({ frame: { top, left, right, bottom }, anchorY, pane: { width: pr.width }, card: { right: cardBox.left + cardBox.width }, rail });
+    const band = { left: cardBox.left, width: cardBox.width + (bubble.side === 'right' ? BUBBLE_GAP : 0) };
+    setFrame((previous) => ({ top, left, width: right - left, height: bottom - top, visible: true, animate: Boolean(previous?.visible), forId: active.id, bubble, band, whole }));
   }, [active, tick, clueRects]);
+
+  useLayoutEffect(() => {
+    const container = pane.current;
+    const cr = card.current?.getBoundingClientRect();
+    if (!container || !cr) return;
+    const pr = container.getBoundingClientRect();
+    const rail = window.matchMedia('(min-width: 1024px)').matches;
+    setGeo((g) => (g && g.rail === rail && g.cardTop === cr.top - pr.top && g.cardRight === cr.right - pr.left ? g : { rail, cardTop: cr.top - pr.top, cardRight: cr.right - pr.left }));
+  }, [tick, done]);
 
   useEffect(() => {
     const bump = () => setTick((n) => n + 1);
@@ -164,25 +196,48 @@ export function GuidedTour({ moment, ui, explored, onOpenFlag, onExploreFlag, re
     };
   }, []);
 
-  // A new clue: bring what it points at into view, once — inside the reading pane on a large screen, above the sheet on a phone.
+  // A new clue: bring what it points at into view, once — high enough in the reading pane that the bubble beside it is in view too. At the end
+  // of the tour, back to the top, where the closing bubble is.
   useEffect(() => {
     scrolledFor.current = null;
   }, [active?.id]);
   useEffect(() => {
     if (!active || !frame?.visible || frame.forId !== active.id || scrolledFor.current === active.id) return;
     const container = pane.current;
-    if (!container) return;
+    const bubble = bubbleRef.current;
+    if (!container || !bubble) return;
     scrolledFor.current = active.id;
-    const y = container.getBoundingClientRect().top + frame.top;
     const behavior: ScrollBehavior = reduced() ? 'auto' : 'smooth';
     const big = window.matchMedia('(min-width: 1024px)').matches;
+    const bubbleHeight = bubble.offsetHeight;
     if (big && scroller.current) {
+      // Inside the reading pane: bring the clue and its whole bubble into view, moving as little as possible.
       const box = scroller.current.getBoundingClientRect();
-      scroller.current.scrollTo({ top: scroller.current.scrollTop + y - box.top - box.height * 0.3, behavior });
+      const origin = container.getBoundingClientRect().top - box.top + scroller.current.scrollTop; // the pane's top, in the scroller's content
+      const target = scrollTarget({
+        scroll: scroller.current.scrollTop, view: scroller.current.clientHeight,
+        clue: { top: origin + frame.top, bottom: origin + frame.top + frame.height }, bubble: { top: origin + frame.bubble.top, bottom: origin + frame.bubble.top + bubbleHeight },
+        // The sticky toolbar of the message covers the top of the pane: the clue and its bubble are scrolled below it.
+        marginTop: 64, marginBottom: 16,
+      });
+      if (Math.abs(target - scroller.current.scrollTop) > 1) scroller.current.scrollTo({ top: target, behavior });
     } else if (!big) {
-      window.scrollTo({ top: Math.max(0, window.scrollY + y - 110), behavior });
+      // On a phone the page scrolls, under a sticky bar (52 px).
+      const origin = container.getBoundingClientRect().top + window.scrollY;
+      const target = scrollTarget({
+        scroll: window.scrollY, view: window.innerHeight,
+        clue: { top: origin + frame.top, bottom: origin + frame.top + frame.height }, bubble: { top: origin + frame.bubble.top, bottom: origin + frame.bubble.top + bubbleHeight },
+        marginTop: 64, marginBottom: 16,
+      });
+      if (Math.abs(target - window.scrollY) > 1) window.scrollTo({ top: target, behavior });
     }
   }, [active, frame]);
+  useEffect(() => {
+    if (!done) return;
+    const behavior: ScrollBehavior = reduced() ? 'auto' : 'smooth';
+    scroller.current?.scrollTo({ top: 0, behavior });
+    window.scrollTo({ top: 0, behavior });
+  }, [done]);
 
   const next = () => {
     if (!active) return;
@@ -229,14 +284,53 @@ export function GuidedTour({ moment, ui, explored, onOpenFlag, onExploreFlag, re
       className="contents"
     >
       {/* The message: what the person really received. */}
-      <div ref={scroller} tabIndex={0} role="region" aria-label={ui.simulatedMessage} className={`min-w-0 bg-(--hm-pane) lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:overflow-y-auto ${FOCUS} -outline-offset-2`}>
-        <div aria-label={ui.mail.toolbar} role="group" className="z-20 flex min-h-12 flex-wrap items-center gap-1 border-b border-(--hm-line) bg-(--hm-surface) px-4 py-1 sm:px-8 lg:sticky lg:top-0">
+      <div ref={scroller} tabIndex={0} role="region" aria-label={ui.simulatedMessage} className={`min-h-0 min-w-0 flex-1 bg-(--hm-pane) lg:overflow-y-auto ${FOCUS} -outline-offset-2`}>
+        <div aria-label={ui.mail.toolbar} role="group" className="relative z-40 flex min-h-12 flex-wrap items-center gap-1 border-b border-(--hm-line) bg-(--hm-surface) px-4 py-1 sm:px-8 lg:sticky lg:top-0">
           <button type="button" disabled title={ui.mail.readOnly} className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2.5 text-sm text-(--hm-muted) opacity-60"><Reply size={16} aria-hidden />{ui.mail.reply}</button>
           <button type="button" disabled title={ui.mail.readOnly} className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2.5 text-sm text-(--hm-muted) opacity-60"><Forward size={16} aria-hidden />{ui.mail.forward}</button>
           <span className="ml-auto text-xs text-(--hm-muted)">{ui.mail.readOnly}</span>
         </div>
 
-        <div ref={pane} data-tour={framed ? 'on' : 'off'} role="article" aria-label={ui.simulatedMessage} className="relative mx-auto max-w-[860px] px-3 pb-[52dvh] pt-4 sm:px-6 sm:pt-6 lg:pb-16">
+        <div ref={pane} data-tour={framed ? 'on' : 'off'} role="article" aria-label={ui.simulatedMessage} className="relative mx-auto max-w-[1320px] px-3 pb-[34rem] pt-4 sm:px-6 sm:pt-6 lg:pb-6">
+          {/* The end of the tour: the same bubble, beside the message on a wide screen, above it otherwise. */}
+          {done && (
+            <div
+              className={`lx-bubble ${geo?.rail ? 'absolute z-30' : 'mx-auto mb-4 max-w-[860px]'}`}
+              style={geo?.rail ? { top: Math.max(8, geo.cardTop), left: geo.cardRight + BUBBLE_GAP, width: 384 } : undefined}
+            >
+              <div className="rounded-2xl border border-(--hm-line) bg-(--hm-surface) shadow-[0_18px_40px_-18px_rgb(15_23_42/0.35)]">
+                <div aria-live="polite" className="p-5 sm:p-6">
+                  <div className="flex items-start gap-3">
+                    <span className="lx-pop flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-(--hm-good) text-white">
+                      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path className="lx-draw" d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+                    </span>
+                    <div className="min-w-0">
+                      <h3 className="text-lg font-semibold leading-7 text-(--hm-ink)">{ui.tourDoneTitle}</h3>
+                      <p className="text-[15px] leading-6 text-(--hm-muted)">{ui.tourDoneText(flags.length)}</p>
+                      {remaining > 0 && <p className="mt-1 text-[15px] leading-6 text-(--hm-muted)">{ui.mustExplore(remaining)}</p>}
+                    </div>
+                  </div>
+                  <h3 className="mt-5 text-[13px] font-semibold text-(--hm-ink)">{ui.clue.recap}</h3>
+                  <ol className="mt-2 divide-y divide-(--hm-line) border-y border-(--hm-line)">
+                    {flags.map((flag, i) => (
+                      <li key={flag.id} data-clue={CLUE_FAMILY[flag.type]}>
+                        <button type="button" onClick={() => open(i)} className={`flex min-h-12 w-full items-center gap-3 py-2 text-left hover:bg-(--hm-hover) ${FOCUS}`}>
+                          <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full bg-(--clue-soft) text-xs font-semibold tabular-nums text-(--clue-ink)">{i + 1}</span>
+                          <span className="min-w-0 flex-1 text-sm leading-5 text-(--hm-ink)">{flag.label}</span>
+                          {explored.includes(flag.id) && <Check size={15} aria-label={ui.seenClue} className="shrink-0 text-(--hm-good)" />}
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
+                  <div className="mt-4 flex items-center justify-between gap-2">
+                    <button type="button" onClick={() => open(0)} disabled={flags.length === 0} className={quiet}>{ui.resumeTour}</button>
+                    <button type="button" onClick={onContinue} disabled={remaining > 0} className={primary}>{ui.continue}<ArrowRight size={15} aria-hidden /></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+          <div ref={card} className="mx-auto max-w-[860px] lg:mx-0 lg:w-[calc(100%-26rem)] lg:max-w-[820px]">
           <div className="rounded-t-lg border border-b-0 border-(--hm-line) bg-(--hm-surface) px-4 pb-4 pt-4 sm:px-6">
             {scenario.subject && (
               <h2 className="text-xl font-semibold leading-snug tracking-tight text-(--hm-ink) sm:text-[22px] sm:leading-8">
@@ -288,104 +382,124 @@ export function GuidedTour({ moment, ui, explored, onOpenFlag, onExploreFlag, re
             </div>
           )}
 
-          {/* The focus frame */}
+          </div>
+
+          {/* The focus frame, and the band that leads the eye to the bubble beside it */}
           {frame && active && (
-            <div
-              aria-hidden
-              data-animate={frame.animate}
-              className="lx-frame pointer-events-none absolute z-10 rounded-md border-2 border-(--clue) bg-(--clue-soft)/30"
-              style={{ top: frame.top, left: frame.left, width: frame.width, height: frame.height, opacity: frame.visible && frame.forId === active.id ? 1 : 0 }}
-            >
-              <span className="absolute -top-3 right-2 hidden items-center gap-1 rounded bg-(--clue) px-1.5 py-0.5 text-[11px] font-semibold leading-none text-(--clue-on) sm:flex">{index + 1} · {ui.flagType[active.type]}</span>
-            </div>
+            <>
+              {!frame.whole && (
+                <div
+                  aria-hidden
+                  data-animate={frame.animate}
+                  className="lx-frame pointer-events-none absolute z-[5] bg-(--clue-wash) mix-blend-multiply"
+                  style={{ top: frame.top, left: frame.band.left, width: frame.band.width, height: frame.height, opacity: frame.visible && frame.forId === active.id ? 1 : 0 }}
+                />
+              )}
+              <div
+                aria-hidden
+                data-animate={frame.animate}
+                className={`lx-frame pointer-events-none absolute z-10 border-2 border-(--clue) ${frame.whole ? 'rounded-lg' : 'rounded-md'}`}
+                style={{ top: frame.top, left: frame.left, width: frame.width, height: frame.height, opacity: frame.visible && frame.forId === active.id ? 1 : 0 }}
+              />
+
+              {/* The explanation: a bubble next to the clue. One clue at a time — why it is suspicious, the right reflex; the risk is one tap further. */}
+              {frame.forId === active.id && (
+                <div
+                  ref={bubbleRef}
+                  role="group"
+                  aria-label={`${ui.clueOf(index + 1, flags.length)} : ${active.label}`}
+                  data-animate={frame.animate}
+                  data-side={frame.bubble.side}
+                  className="lx-bubble absolute z-30"
+                  style={{ top: frame.bubble.top, left: frame.bubble.left, width: frame.bubble.width }}
+                >
+                  <div className="relative rounded-2xl border border-(--hm-line) bg-(--hm-surface) shadow-[0_18px_40px_-18px_rgb(15_23_42/0.35)]">
+                    {frame.bubble.side !== 'over' && (
+                      <span
+                        aria-hidden
+                        className={`lx-bubble-arrow absolute size-3.5 rotate-45 bg-(--hm-surface) ${frame.bubble.side === 'right' ? 'border-b border-l border-(--hm-line)' : 'border-l border-t border-(--hm-line)'}`}
+                        style={frame.bubble.side === 'right' ? { left: -8, top: frame.bubble.arrow - 7 } : { top: -8, left: frame.bubble.arrow - 7 }}
+                      />
+                    )}
+                    <div key={active.id} aria-live="polite" className="lx-rise px-5 pb-1 pt-5 sm:px-6 sm:pt-6">
+                      <p className="flex items-center justify-between gap-3 text-[13px]">
+                        <span className="flex items-center gap-2 font-semibold text-(--clue-ink)"><ClueIcon type={active.type} />{ui.flagType[active.type]}</span>
+                        <span className="tabular-nums text-(--hm-muted)">{ui.clueOf(index + 1, flags.length)}</span>
+                      </p>
+                      <h2 className="mt-3 text-balance text-xl font-semibold leading-7 tracking-tight text-(--hm-ink)">{active.label}</h2>
+
+                      {active.target.field === 'none' && <p className="mt-4 text-[15px] leading-6 text-(--hm-muted)">{ui.clue.wholeMessage}</p>}
+
+                      {(active.explanation || active.description) && (
+                        <section className="mt-5">
+                          <h3 className={SECTION_TITLE}>{ui.clue.why}</h3>
+                          <p className="mt-2 text-[15px] leading-6 text-(--hm-ink)">{active.explanation || active.description}</p>
+                          {active.comparison && (
+                            <dl className="mt-4 grid grid-cols-2 divide-x divide-(--hm-line) overflow-hidden rounded-xl border border-(--hm-line) text-sm">
+                              <div className="flex items-start gap-2 px-3 py-2.5">
+                                <X aria-hidden size={16} strokeWidth={2.6} className="mt-0.5 shrink-0 text-[#b42318] dark:text-[#f87171]" />
+                                <div className="min-w-0"><dt className="text-xs text-(--hm-muted)">{ui.displayedAddress}</dt><dd className="break-all font-mono text-[13px] font-medium text-(--hm-ink)">{active.comparison.actual}</dd></div>
+                              </div>
+                              <div className="flex items-start gap-2 px-3 py-2.5">
+                                <Check aria-hidden size={16} strokeWidth={2.6} className="mt-0.5 shrink-0 text-(--hm-good)" />
+                                <div className="min-w-0"><dt className="text-xs text-(--hm-muted)">{ui.expectedAddress}</dt><dd className="break-all font-mono text-[13px] font-medium text-(--hm-ink)">{active.comparison.expected}</dd></div>
+                              </div>
+                            </dl>
+                          )}
+                        </section>
+                      )}
+
+                      {active.recommendedBehavior && (
+                        <section className="mt-5 rounded-xl bg-(--clue-soft) p-4">
+                          <h3 className={`${SECTION_TITLE} flex items-center gap-1.5`}><CircleCheck aria-hidden size={16} />{ui.clue.fix}</h3>
+                          <p className="mt-1.5 text-[15px] font-medium leading-6 text-(--hm-ink)">{active.recommendedBehavior}</p>
+                        </section>
+                      )}
+
+                      {active.risk && (
+                        <details className="group mt-2">
+                          <summary className={`flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-(--hm-muted) hover:text-(--hm-ink) [&::-webkit-details-marker]:hidden ${FOCUS}`}>
+                            <ChevronDown aria-hidden size={16} className="transition-transform group-open:rotate-180 motion-reduce:transition-none" />{ui.clue.risk}
+                          </summary>
+                          <p className="pb-2 pl-[22px] text-[15px] leading-6 text-(--hm-ink)">{active.risk}</p>
+                        </details>
+                      )}
+                    </div>
+
+                    <div className="mx-5 mt-3 border-t border-(--hm-line) pb-4 pt-3 sm:mx-6">
+                      <ol className="flex items-center justify-center">
+                        {flags.map((flag, i) => {
+                          const current = i === index;
+                          const seen = explored.includes(flag.id);
+                          return (
+                            <li key={flag.id} data-clue={CLUE_FAMILY[flag.type]}>
+                              <button
+                                type="button"
+                                onClick={() => open(i)}
+                                aria-current={current ? 'step' : undefined}
+                                aria-label={`${ui.clueOf(i + 1, flags.length)} : ${flag.label}${seen ? ` (${ui.clue.seenAria})` : ''}`}
+                                title={flag.label}
+                                className={`group/dot grid h-8 place-items-center rounded-full ${current ? 'w-8' : 'w-6'} ${FOCUS}`}
+                              >
+                                <span className={`block rounded-full transition-all motion-reduce:transition-none ${current ? 'h-2 w-6 bg-(--clue)' : seen ? 'size-2 bg-(--clue)/55 group-hover/dot:bg-(--clue)' : 'size-2 bg-(--hm-line) group-hover/dot:bg-(--hm-muted)'}`} />
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ol>
+                      <div className="mt-2 flex items-center justify-between gap-2">
+                        <button type="button" onClick={back} disabled={index === 0} className={`${quiet} disabled:invisible`}><ArrowLeft size={15} aria-hidden />{ui.back}</button>
+                        <button type="button" onClick={next} className={`${primary} whitespace-nowrap`}>{index >= flags.length - 1 ? ui.finishTour : ui.next}<ArrowRight size={15} aria-hidden /></button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </>
           )}
+
         </div>
       </div>
-
-      {/* The lesson: a large-screen column, a sheet under the message on a phone. */}
-      <aside aria-label={ui.tourTitle} className="lx-bubble fixed inset-x-0 bottom-0 z-40 flex max-h-[55dvh] min-h-0 flex-col border-t border-(--hm-line) bg-(--hm-tint) pb-[env(safe-area-inset-bottom,0px)] lg:static lg:col-start-1 lg:row-start-2 lg:max-h-none lg:border-r lg:border-t-0">
-        <div className="mx-4 mt-3 flex gap-1 lg:hidden" aria-hidden>
-          {flags.map((flag, i) => <span key={flag.id} className={`h-1 flex-1 rounded-full ${done || i <= index ? 'bg-(--hm-brand)' : 'bg-(--hm-line)'}`} />)}
-        </div>
-
-        <ol className="min-h-0 flex-1 overflow-y-auto">
-          {flags.map((flag, i) => {
-            const Icon = ICONS[flag.type];
-            const current = active?.id === flag.id;
-            const seen = explored.includes(flag.id);
-            const quote = flag.evidence ?? flag.target.text;
-            return (
-              <li key={flag.id} data-clue={CLUE_FAMILY[flag.type]} className={`border-b border-(--hm-line) ${current ? 'bg-(--hm-surface)' : 'hidden lg:block'}`}>
-                <button type="button" aria-current={current ? 'step' : undefined} aria-expanded={current} onClick={() => open(i)} className={`flex min-h-14 w-full items-center gap-3 border-l-[3px] px-4 py-2.5 text-left ${current ? 'border-(--clue)' : 'border-transparent hover:bg-(--hm-hover)'} -outline-offset-2 focus-visible:outline-2 focus-visible:outline-(--hm-brand)`}>
-                  <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-(--clue-soft) text-(--clue-ink)"><Icon size={15} /></span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-xs font-medium text-(--clue-ink)">{ui.flagType[flag.type]} · {ui.clueOf(i + 1, flags.length)}</span>
-                    <span className={`block text-sm leading-5 text-(--hm-ink) ${current ? 'font-semibold' : ''}`}>{flag.label}</span>
-                  </span>
-                  {seen && <Check size={15} aria-label={ui.seenClue} className="shrink-0 text-(--hm-good)" />}
-                </button>
-                {current && (
-                  <div aria-live="polite" className="space-y-3 border-l-[3px] border-(--clue) px-4 pb-4 pt-1 text-sm leading-6 text-(--hm-ink) max-lg:space-y-2 max-lg:text-[13.5px] max-lg:leading-5">
-                    <section>
-                      <h3 className="text-xs font-semibold uppercase tracking-wide text-(--clue-ink)">{ui.clue.where}</h3>
-                      <p><span className="font-medium">{ui.clue.fields[flag.target.field]}</span>{quote && flag.target.field !== 'none' ? <>{'\u00a0:\u00a0'}<span className="break-words">«{'\u00a0'}{quote}{'\u00a0'}»</span></> : null}</p>
-                      {flag.target.field === 'none' && <p className="text-(--hm-muted)">{ui.clue.wholeMessage}</p>}
-                    </section>
-                    {(flag.explanation || flag.description) && (
-                      <section>
-                        <h3 className="text-xs font-semibold uppercase tracking-wide text-(--clue-ink)">{ui.clue.why}</h3>
-                        <p>{flag.explanation || flag.description}</p>
-                        {flag.comparison && (
-                          <dl className="mt-1.5 space-y-1 border-y border-(--hm-line) py-2 text-[13px]">
-                            <div><dt className="text-(--hm-muted)">{ui.displayedAddress}</dt><dd className="break-all font-mono text-(--hm-ink)">{flag.comparison.actual}</dd></div>
-                            <div><dt className="text-(--hm-muted)">{ui.expectedAddress}</dt><dd className="break-all font-mono text-(--hm-ink)">{flag.comparison.expected}</dd></div>
-                          </dl>
-                        )}
-                      </section>
-                    )}
-                    {flag.risk && (
-                      <section>
-                        <h3 className="text-xs font-semibold uppercase tracking-wide text-(--clue-ink)">{ui.clue.risk}</h3>
-                        <p>{flag.risk}</p>
-                      </section>
-                    )}
-                    {flag.recommendedBehavior && (
-                      <section>
-                        <h3 className="text-xs font-semibold uppercase tracking-wide text-(--clue-ink)">{ui.clue.fix}</h3>
-                        <p>{flag.recommendedBehavior}</p>
-                      </section>
-                    )}
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ol>
-
-        {done ? (
-          <div className="border-t border-(--hm-line) bg-(--hm-surface) p-4" aria-live="polite">
-            <div className="flex items-start gap-3">
-              <span className="lx-pop flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-(--hm-good) text-white">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path className="lx-draw" d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-              </span>
-              <div className="min-w-0">
-                <h3 className="text-sm font-semibold text-(--hm-ink)">{ui.tourDoneTitle}</h3>
-                <p className="text-sm leading-5 text-(--hm-muted)">{ui.tourDoneText(flags.length)}</p>
-                {remaining > 0 && <p className="mt-1 text-sm leading-5 text-(--hm-muted)">{ui.mustExplore(remaining)}</p>}
-              </div>
-            </div>
-            <div className="mt-3 flex items-center justify-between gap-2">
-              <button type="button" onClick={() => open(0)} disabled={flags.length === 0} className={quiet}>{ui.resumeTour}</button>
-              <button type="button" onClick={onContinue} disabled={remaining > 0} className={primary}>{ui.continue}<ArrowRight size={15} aria-hidden /></button>
-            </div>
-          </div>
-        ) : (
-          <div className="flex items-center justify-between gap-2 border-t border-(--hm-line) bg-(--hm-surface) px-3 py-2">
-            <button type="button" onClick={back} disabled={index === 0} className={`${quiet} disabled:invisible`}><ArrowLeft size={15} aria-hidden />{ui.back}</button>
-            <button type="button" onClick={next} className={primary}>{index >= flags.length - 1 ? ui.finishTour : ui.next}<ArrowRight size={15} aria-hidden /></button>
-          </div>
-        )}
-      </aside>
     </div>
   );
 }

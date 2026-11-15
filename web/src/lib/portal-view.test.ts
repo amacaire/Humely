@@ -39,7 +39,7 @@ describe('portal view', () => {
   });
 
   it('says only what matters about a course in a list', () => {
-    expect(courseFacts({ ...course('a', 'ASSIGNED', { durationMinutes: 45 }), daysOverdue: 2 }, NOW)).toBe('En retard de 2 jours · 45 min');
+    expect(courseFacts({ ...course('a', 'ASSIGNED', { durationMinutes: 45 }), daysOverdue: 2 }, NOW)).toBe('Échéance dépassée de 2 jours · 45 min');
     expect(courseFacts(course('a', 'RETAKE_REQUIRED'), NOW)).toBe('À reprendre');
     expect(courseFacts(course('a', 'ASSIGNED'), NOW)).toBe('');
   });
@@ -48,7 +48,7 @@ describe('portal view', () => {
     expect(greetingLine({ total: 6, done: 5, overdue: 0 })).toBe('5 formations terminées sur 6.');
     expect(greetingLine({ total: 6, done: 1, overdue: 0 })).toBe('1 formation terminée sur 6.');
     expect(greetingLine({ total: 2, done: 2, overdue: 0 })).toBe('Toutes vos formations sont terminées.');
-    expect(greetingLine({ total: 3, done: 0, overdue: 2 })).toBe('2 formations à terminer en priorité.');
+    expect(greetingLine({ total: 3, done: 0, overdue: 2 })).toBe('2 formations à terminer dès que possible.');
     expect(greetingLine({ total: 0, done: 0, overdue: 0 })).toContain('Aucune formation');
   });
 
@@ -71,5 +71,45 @@ describe('portal view', () => {
     expect(actionFailure(500, 'boom')).not.toContain('boom');
     expect(actionFailure(undefined, undefined)).toContain('réseau');
     expect(actionFailure(400, 'Cette image est illisible.')).toBe('Cette image est illisible.');
+  });
+});
+
+import { courseActionLabel, courseMeta, courseStatus } from './portal-view';
+
+describe('what a course card says', () => {
+  const base = { id: 'c', title: 'T', category: 'Phishing', description: '', thumbnailUrl: null, difficulty: null, durationMinutes: null, status: 'ASSIGNED', score: null, startedAt: null, completedAt: null, dueAt: null } as const;
+
+  it('the button says what happens, from the real progress', () => {
+    expect(courseActionLabel({ ...base })).toBe('Commencer la formation');
+    expect(courseActionLabel({ ...base, status: 'IN_PROGRESS' })).toBe('Reprendre ma formation');
+    expect(courseActionLabel({ ...base, status: 'RETAKE_REQUIRED' })).toBe('Reprendre ma formation');
+  });
+
+  it('the status is one word and never a verdict on the person', () => {
+    expect(courseStatus({ ...base })).toEqual({ label: 'À faire', tone: 'todo' });
+    expect(courseStatus({ ...base, status: 'IN_PROGRESS' })?.label).toBe('En cours');
+    expect(courseStatus({ ...base, status: 'COMPLETED' })).toEqual({ label: 'Terminée', tone: 'done' });
+    expect(courseStatus({ ...base, daysOverdue: 3 })?.tone).toBe('overdue');
+    for (const t of [{ ...base, daysOverdue: 3 }, { ...base, status: 'RETAKE_REQUIRED' as const }]) expect(courseStatus(t)?.label).not.toMatch(/retard|échec|raté|failed/i);
+  });
+
+  it('the description of a course uses only what the course has', () => {
+    expect(courseMeta({ ...base, durationMinutes: 14, difficulty: 'INTERMEDIATE' })).toEqual(['14 min', 'Intermédiaire', 'Phishing']);
+    expect(courseMeta({ ...base, category: '' })).toEqual([]);
+  });
+});
+
+import { courseHint } from './portal-view';
+
+describe('the hint under a course', () => {
+  const NOW2 = new Date('2026-11-14T12:00:00Z');
+  const c = { id: 'c', title: 'T', category: '', description: '', thumbnailUrl: null, difficulty: null, durationMinutes: 14, status: 'ASSIGNED', score: null, startedAt: null, completedAt: null, dueAt: null } as const;
+  it('says nothing for a course nobody has opened and that has no date', () => expect(courseHint({ ...c }, NOW2)).toBeNull());
+  it('says where the person stands, kindly, and never repeats the length shown apart', () => {
+    expect(courseHint({ ...c, status: 'IN_PROGRESS', startedAt: '2026-11-10T10:00:00Z' }, NOW2)).toContain('Commencée le 10 nov.');
+    expect(courseHint({ ...c, dueAt: '2026-12-01T00:00:00Z' }, NOW2)).toBe('À terminer avant le 1 déc.');
+    expect(courseHint({ ...c, daysOverdue: 4, dueAt: '2026-11-10T00:00:00Z' }, NOW2)).not.toMatch(/retard|en retard/i);
+    expect(courseHint({ ...c, status: 'RETAKE_REQUIRED' }, NOW2)).toContain('nouvel essai');
+    for (const t of [{ ...c, status: 'IN_PROGRESS' as const }, { ...c, daysOverdue: 2 }]) expect(courseHint(t, NOW2) ?? '').not.toContain('14 min');
   });
 });

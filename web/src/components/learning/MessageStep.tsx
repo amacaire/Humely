@@ -1,6 +1,7 @@
 "use client";
 
 import Image from 'next/image';
+import { ArrowLeft } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { UiDict } from '../../lib/learning-i18n';
 import type { TeachableMoment } from '../../lib/learning-types';
@@ -17,10 +18,12 @@ type Props = {
   stepLabel: string;
   steps: { total: number; current: number };
   languageSwitch: ReactNode;
+  /** Back to the page seen before this one (absent on the very first page). */
+  onBack?: () => void;
 };
 
 /** Step 2 — "Humely Mail": the application bar, the lesson on the left, the message on the right. Takes the whole screen on a large one. */
-export function MessageStep({ moment, ui, explored, onOpenFlag, onExploreFlag, onContinue, stepLabel, steps, languageSwitch }: Props) {
+export function MessageStep({ moment, ui, explored, onOpenFlag, onExploreFlag, onContinue, stepLabel, steps, languageSwitch, onBack }: Props) {
   const flags = tourFlagsOf(moment);
   const required = Math.min(moment.minFlagsToExplore, flags.length);
   const seen = flags.filter((f) => explored.includes(f.id)).length;
@@ -30,6 +33,11 @@ export function MessageStep({ moment, ui, explored, onOpenFlag, onExploreFlag, o
   return (
     <div className="hm flex min-h-dvh flex-col bg-(--hm-surface) lg:h-dvh">
       <header className="hm-bar sticky top-0 z-30 flex min-h-13 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-1.5 text-white lg:static">
+        {onBack && (
+          <button type="button" onClick={onBack} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-white hover:bg-white/15 outline-offset-2 focus-visible:outline-2 focus-visible:outline-white">
+            <ArrowLeft size={16} aria-hidden />{ui.back}
+          </button>
+        )}
         <Image src="/brand/humely-logo-shield-white.png" alt="Humely" width={76} height={30} unoptimized className="h-7.5 w-auto" />
         <span className="hidden border-l border-white/30 pl-4 text-sm font-medium sm:inline">{moment.brand.organizationName}</span>
         <div className="ml-auto flex items-center gap-3">
@@ -43,10 +51,10 @@ export function MessageStep({ moment, ui, explored, onOpenFlag, onExploreFlag, o
         </div>
       </header>
 
-      <div className="grid min-h-0 flex-1 lg:grid-cols-[23rem_minmax(0,1fr)] lg:grid-rows-[auto_minmax(0,1fr)]">
-        <div className="border-b border-(--hm-line) bg-(--hm-tint) px-4 py-3 lg:col-start-1 lg:row-start-1 lg:border-r lg:py-4">
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex shrink-0 flex-col gap-0.5 border-b border-(--hm-line) bg-(--hm-tint) px-4 py-3 sm:flex-row sm:items-baseline sm:gap-x-4 lg:px-6">
           <h1 className="text-lg font-semibold leading-snug tracking-tight text-(--hm-ink)">{ui.tourTitle}</h1>
-          <p className="mt-0.5 text-sm leading-5 text-(--hm-muted)">{ui.tourIntro}</p>
+          <p className="text-sm leading-5 text-(--hm-muted)">{ui.tourIntro}</p>
         </div>
         <GuidedTour
           moment={moment}

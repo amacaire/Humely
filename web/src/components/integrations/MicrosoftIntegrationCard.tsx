@@ -108,13 +108,12 @@ export function MicrosoftIntegrationCard() {
 
   return (
     <section aria-labelledby="directories-title" className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-      <div className="relative overflow-hidden bg-gradient-to-br from-sky-100 via-indigo-50 to-amber-50 px-6 pb-5 pt-6">
-        <div aria-hidden className="pointer-events-none absolute -right-12 -top-12 h-40 w-40 rounded-full bg-amber-200/60 blur-3xl" />
+      <div className="relative overflow-hidden bg-[linear-gradient(to_bottom_left,rgba(79,57,246,0.16),#ffffff_55%)] px-6 pb-5 pt-6 dark:bg-[linear-gradient(to_bottom_left,rgba(79,57,246,0.24),#0f172a_60%)]">
         <div className="relative flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white dark:bg-slate-900 text-sky-700 shadow-sm"><Cloud size={22} aria-hidden /></span>
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white dark:bg-slate-900 text-[#4F39F6] shadow-sm ring-1 ring-slate-200 dark:text-[#a5a0ff] dark:ring-slate-700"><Cloud size={22} aria-hidden /></span>
             <div className="min-w-0">
-              <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-indigo-700">Microsoft 365 · Entra ID</p>
+              <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#4F39F6] dark:text-[#a5a0ff]">Microsoft 365 · Entra ID</p>
               <h2 id="directories-title" className="mt-0.5 text-base font-bold text-slate-900 dark:text-slate-100">Annuaires connectés</h2>
               <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">Choisissez les collaborateurs à importer. Ensuite, Humely tient leur fiche à jour tout seul : nom, adresse et départs.</p>
             </div>

@@ -15,6 +15,7 @@ import {
   scenarios,
   scenarioVersions,
   trainingModules,
+  trainingVersions,
 } from '../db/schema';
 import { hashToken } from '../common/tokens';
 import type { EmailTemplateSnapshot } from '../campaigns/template-snapshot';
@@ -26,6 +27,8 @@ import { EmployeePortalService } from '../employees/employee-portal.service';
 import { GamificationService } from '../gamification/gamification.service';
 import { RiskQueueService } from '../risk/risk-queue.service';
 import { TrainingService } from '../training/training.service';
+import { questionsOf } from '../training/course-scoring';
+import type { CourseDocument } from '../training/course-content';
 import {
   buildTeachableMoment,
   dominantFlagType,
@@ -55,6 +58,19 @@ const DEFAULT_TTL_DAYS = 180;
 /** Events a browser may report. The rest (viewed, quiz answered/completed, learning completed) are server-decided. */
 export const CLIENT_EVENT_TYPES = ['TEACHABLE_MOMENT_STARTED', 'RED_FLAG_VIEWED', 'RED_FLAG_EXPLORED', 'SPOT_COMPLETED', 'QUIZ_STARTED'] as const;
 export type ClientEventType = (typeof CLIENT_EVENT_TYPES)[number];
+
+/** The course recommended on /s/:token (see LearningService.assignedTraining). The link to it is a redirect resolved at click time, never part of this object. */
+export type AssignedTraining = {
+  title: string;
+  description: string | null;
+  category: string | null;
+  thumbnailUrl: string | null;
+  durationMinutes: number | null;
+  difficulty: 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED' | null;
+  objectives: string[];
+  questionCount: number;
+  status: 'ASSIGNED' | 'IN_PROGRESS' | 'COMPLETED';
+};
 
 const EMPTY_STATE: LearningState = { revealViewed: false, started: false, flagsExplored: [], answers: {} };
 
@@ -243,7 +259,7 @@ export class LearningService {
         completed: Boolean(session?.completedAt),
       },
       // Offered only after a counted click or submission: nothing is assigned for a scanner, or for someone who only reported.
-      assignedTrainingTitle: path === 'CLICKED' || path === 'CREDENTIAL' ? await this.assignedTrainingTitle(row).catch(() => null) : null,
+      ...(await this.assignedTrainingFor(row, path)),
     };
   }
 
@@ -256,12 +272,37 @@ export class LearningService {
    * point at: no training linked to this campaign, or the linked module has no Course Studio content to play
    * (see assign()'s own doc comment — a module that only ever had the legacy inline quiz can't be resolved by
    * /cours/:token). */
-  private async assignedTrainingTitle(row: Awaited<ReturnType<LearningService['resolve']>>): Promise<string | null> {
+  private async assignedTrainingFor(row: Awaited<ReturnType<LearningService['resolve']>>, path: LearningPath): Promise<{ assignedTrainingTitle: string | null; assignedTraining: AssignedTraining | null }> {
+    if (path !== 'CLICKED' && path !== 'CREDENTIAL') return { assignedTrainingTitle: null, assignedTraining: null };
+    const training = await this.assignedTraining(row).catch(() => null);
+    return { assignedTrainingTitle: training?.title ?? null, assignedTraining: training };
+  }
+
+  /** What the person is told about the course: the module's own presentation (title, description, cover, duration, level), the objectives and
+   * question count of the version they would play, and where they stand in it. Nothing is made up: a field the course does not have is `null`/empty. */
+  private async assignedTraining(row: Awaited<ReturnType<LearningService['resolve']>>): Promise<AssignedTraining | null> {
     if (!row.campaign.trainingId) return null;
     const assignment = await this.training.assign(row.organization.id, row.campaign.trainingId, row.employee.id, row.campaign.id);
     if (!assignment.versionId) return null;
-    const [module] = await this.database.client.select({ title: trainingModules.title }).from(trainingModules).where(eq(trainingModules.id, row.campaign.trainingId));
-    return module?.title ?? null;
+    const [module] = await this.database.client
+      .select({ title: trainingModules.title, description: trainingModules.description, category: trainingModules.category, thumbnailUrl: trainingModules.thumbnailUrl, durationMinutes: trainingModules.durationMinutes, difficulty: trainingModules.difficulty })
+      .from(trainingModules)
+      .where(eq(trainingModules.id, row.campaign.trainingId));
+    if (!module) return null;
+    const [version] = await this.database.client.select({ content: trainingVersions.content }).from(trainingVersions).where(eq(trainingVersions.id, assignment.versionId));
+    const doc = version?.content as CourseDocument | undefined;
+    const objectives = Array.isArray(doc?.objectives) ? doc.objectives.filter((o): o is string => typeof o === 'string' && o.trim().length > 0).slice(0, 3) : [];
+    return {
+      title: module.title,
+      description: module.description?.trim() || null,
+      category: module.category || null,
+      thumbnailUrl: module.thumbnailUrl || null,
+      durationMinutes: module.durationMinutes ?? null,
+      difficulty: (module.difficulty as AssignedTraining['difficulty']) ?? null,
+      objectives,
+      questionCount: doc && Array.isArray(doc.sections) ? questionsOf(doc).length : 0,
+      status: assignment.status === 'IN_PROGRESS' || assignment.status === 'COMPLETED' ? assignment.status : 'ASSIGNED',
+    };
   }
 
   /** "Mon espace" on /s/:token. A simulation e-mail is meant to be forwarded to IT, so this token never opens the space itself:

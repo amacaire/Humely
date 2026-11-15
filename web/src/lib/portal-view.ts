@@ -1,6 +1,7 @@
 // Pure module (Vitest-testable): what "Mon espace" shows, decided once. Every number and sentence on the page derives from the
 // person's real course list, so two parts of the page can never disagree.
 import type { PortalSkill, PortalTraining, SkillBand } from './employee-portal';
+import { DIFFICULTY_LABEL } from './training';
 
 export type PortalCourse = PortalTraining & { daysOverdue?: number };
 
@@ -19,6 +20,27 @@ export function courseCta(t: PortalTraining): 'Reprendre' | 'Commencer' {
   return isStarted(t) ? 'Reprendre' : 'Commencer';
 }
 
+/** The button's own words: it says what happens (the course opens, from the start or where the person stopped). */
+export function courseActionLabel(t: PortalTraining): 'Reprendre ma formation' | 'Commencer la formation' {
+  return isStarted(t) ? 'Reprendre ma formation' : 'Commencer la formation';
+}
+
+export type CourseStatusTone = 'todo' | 'progress' | 'retry' | 'overdue' | 'done';
+
+/** Where a course stands, in a word — never a verdict on the person. `null` for a course nobody has opened and that has no date: nothing to announce. */
+export function courseStatus(t: PortalCourse): { label: string; tone: CourseStatusTone } | null {
+  if (t.status === 'COMPLETED') return { label: 'Terminée', tone: 'done' };
+  if (t.daysOverdue) return { label: 'Échéance dépassée', tone: 'overdue' };
+  if (t.status === 'RETAKE_REQUIRED') return { label: 'À refaire', tone: 'retry' };
+  if (t.status === 'IN_PROGRESS') return { label: 'En cours', tone: 'progress' };
+  return { label: 'À faire', tone: 'todo' };
+}
+
+/** What describes a course beyond its title, from the course's own data only: length, level, theme. Nothing is invented for a course that lacks them. */
+export function courseMeta(t: PortalTraining): string[] {
+  return [t.durationMinutes ? `${t.durationMinutes} min` : null, t.difficulty ? DIFFICULTY_LABEL[t.difficulty] : null, t.category || null].filter((x): x is string => Boolean(x));
+}
+
 /** The one course to do now, then the others in the same order of urgency, each shown once. */
 export function planCourses(toDo: PortalTraining[], overdue: PortalCourse[]): { focus: PortalCourse | null; next: PortalCourse[] } {
   const overdueIds = new Set(overdue.map((t) => t.id));
@@ -31,16 +53,25 @@ export function planCourses(toDo: PortalTraining[], overdue: PortalCourse[]): { 
 export function focusText(course: PortalCourse, now: Date = new Date()): string {
   const length = course.durationMinutes ? `${course.durationMinutes} min` : null;
   if (course.daysOverdue) return [course.dueAt ? `À terminer avant le ${portalDate(course.dueAt, now)}` : null, length ? `Durée : ${length}` : null].filter(Boolean).join(' · ');
-  if (course.status === 'RETAKE_REQUIRED') return 'Votre dernier essai n’a pas atteint la note attendue.';
+  if (course.status === 'RETAKE_REQUIRED') return 'Un nouvel essai vous permet de valider : le dernier n’a pas atteint la note attendue.';
   if (course.status === 'IN_PROGRESS') return length ? `Déjà commencée · ${length}` : 'Déjà commencée';
   if (course.dueAt) return [`À terminer avant le ${portalDate(course.dueAt, now)}`, length].filter(Boolean).join(' · ');
   return length ? `${length}, à votre rythme` : 'À votre rythme';
 }
 
+/** The one thing worth saying about a course beyond what it is (its length, level and theme are shown apart): where the person stands with it, or its date. */
+export function courseHint(course: PortalCourse, now: Date = new Date()): string | null {
+  if (course.daysOverdue) return course.dueAt ? `Échéance du ${portalDate(course.dueAt, now)} · vous pouvez la terminer dès maintenant` : 'Vous pouvez la terminer dès maintenant';
+  if (course.status === 'RETAKE_REQUIRED') return 'Un nouvel essai vous permet de valider : le dernier n’a pas atteint la note attendue';
+  if (course.status === 'IN_PROGRESS') return course.startedAt ? `Commencée le ${portalDate(course.startedAt, now)} · vous reprenez là où vous vous êtes arrêté` : 'Vous reprenez là où vous vous êtes arrêté';
+  if (course.dueAt) return `À terminer avant le ${portalDate(course.dueAt, now)}`;
+  return null;
+}
+
 /** What matters about a course in a list: its state when it has one, its length, its deadline. Never a status that adds nothing. */
 export function courseFacts(course: PortalCourse, now: Date = new Date()): string {
   const facts: string[] = [];
-  if (course.daysOverdue) facts.push(`En retard de ${course.daysOverdue} jour${course.daysOverdue > 1 ? 's' : ''}`);
+  if (course.daysOverdue) facts.push(`Échéance dépassée de ${course.daysOverdue} jour${course.daysOverdue > 1 ? 's' : ''}`);
   else if (course.status === 'RETAKE_REQUIRED') facts.push('À reprendre');
   else if (course.status === 'IN_PROGRESS') facts.push(course.startedAt ? `Commencée le ${portalDate(course.startedAt, now)}` : 'En cours');
   else if (course.dueAt) facts.push(`À terminer avant le ${portalDate(course.dueAt, now)}`);
@@ -50,7 +81,7 @@ export function courseFacts(course: PortalCourse, now: Date = new Date()): strin
 
 export function greetingLine(counts: { total: number; done: number; overdue: number }): string {
   if (counts.total === 0) return 'Aucune formation ne vous est assignée pour le moment.';
-  if (counts.overdue > 0) return `${counts.overdue} formation${counts.overdue > 1 ? 's' : ''} à terminer en priorité.`;
+  if (counts.overdue > 0) return `${counts.overdue} formation${counts.overdue > 1 ? 's' : ''} à terminer dès que possible.`;
   return counts.done === counts.total ? 'Toutes vos formations sont terminées.' : `${counts.done} formation${counts.done > 1 ? 's' : ''} terminée${counts.done > 1 ? 's' : ''} sur ${counts.total}.`;
 }
 

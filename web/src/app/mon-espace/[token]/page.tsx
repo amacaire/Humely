@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ChevronDown, Download, X } from 'lucide-react';
+import { ChevronDown, X } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { OrgBrand, type PublicBranding } from '../../../components/brand/OrgBrand';
@@ -9,9 +9,11 @@ import { PersonAvatar } from '../../../components/league/PersonAvatar';
 import { ManagerVisibilityNote } from '../../../components/league/ManagerVisibilityNote';
 import { NoticeView } from '../../../components/league/NoticeView';
 import { RequestLinkForm } from '../../../components/portal/RequestLinkForm';
+import { CourseTile, DoneRow, FeaturedCourse } from '../../../components/portal/CourseCards';
+import { LevelCard } from '../../../components/gamification/LevelCard';
 import { portalApi, type LeagueRow, type PortalDashboard, type PortalLeague, type PortalProfile, type PortalTraining, type SkillBand } from '../../../lib/employee-portal';
 import { getApiOrigin, PublicApiError } from '../../../lib/api';
-import { BAND_LABEL, MAX_PHOTO_BYTES, actionFailure, courseCta, courseFacts, focusText, greetingLine, planCourses, portalDate, skillsView, type PortalCourse } from '../../../lib/portal-view';
+import { BAND_LABEL, MAX_PHOTO_BYTES, actionFailure, greetingLine, planCourses, portalDate, skillsView } from '../../../lib/portal-view';
 
 /* ---------- Layout primitives. One surface style; hierarchy comes from placement and type, not from colour or decoration. ---------- */
 
@@ -44,7 +46,7 @@ function LinkGone({ expired }: { expired: boolean }) {
 }
 
 const SURFACE = 'rounded-xl border border-slate-200 bg-white';
-const FOCUS = 'outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2';
+const FOCUS = 'outline-none focus-visible:ring-2 focus-visible:ring-[#4F39F6] focus-visible:ring-offset-2';
 const SECONDARY_BUTTON = `inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50 ${FOCUS}`;
 const TEXT_TOGGLE = `flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-slate-700 hover:text-slate-950 ${FOCUS}`;
 
@@ -93,20 +95,6 @@ const BAND_TEXT: Record<SkillBand, string> = {
   REINFORCE: 'text-amber-800',
   NOT_MEASURED: 'text-slate-600',
 };
-
-/** One course still to do, on one line: what it is, what matters about it, and the way in. */
-function CourseRow({ training, starting, busy, onStart }: { training: PortalCourse; starting: boolean; busy: boolean; onStart: (id: string) => void }) {
-  const facts = courseFacts(training);
-  return (
-    <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-3.5">
-      <div className="min-w-0 flex-1 basis-56">
-        <h3 className="text-sm font-medium text-slate-950">{training.title}</h3>
-        <p className={`mt-0.5 text-xs leading-5 ${training.daysOverdue ? 'text-rose-800' : 'text-slate-600'}`}>{facts}</p>
-      </div>
-      <button type="button" disabled={busy} onClick={() => onStart(training.id)} className={SECONDARY_BUTTON}>{starting ? 'Chargement…' : courseCta(training)}</button>
-    </li>
-  );
-}
 
 function LeagueRowItem({ row }: { row: LeagueRow }) {
   return (
@@ -405,68 +393,50 @@ export default function EmployeePortalPage() {
         </div>
       )}
 
-      {/* Where I stand, in one sentence and one bar over the person's real list of courses. */}
+      {/* Where I stand: one sentence, and one bar made of the person's real courses — a segment per course, filled when it is finished. */}
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-950">Bonjour {firstName}</h1>
-        <p className="mt-1 text-sm text-slate-700">{greetingLine({ total, done: done.length, overdue: trainings.overdue.length })}</p>
+        <h1 className="text-3xl font-bold tracking-tight text-slate-950">Bonjour {firstName}</h1>
+        <p className="mt-1.5 text-base text-slate-700">{greetingLine({ total, done: done.length, overdue: trainings.overdue.length })}</p>
         {total > 0 && (
-          <div role="progressbar" aria-label="Formations terminées" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done.length} className="mt-3 h-1 max-w-sm overflow-hidden rounded-full bg-slate-200">
-            <div className="h-full rounded-full bg-violet-700" style={{ width: `${(done.length / total) * 100}%` }} />
+          <div role="progressbar" aria-label="Formations terminées" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done.length} className="mt-4 flex max-w-md gap-1.5">
+            {Array.from({ length: total }, (_, i) => <span key={i} className={`h-1.5 flex-1 rounded-full ${i < done.length ? 'bg-[#4F39F6]' : 'bg-slate-200'}`} />)}
           </div>
         )}
       </div>
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_21rem] lg:grid-rows-[auto_1fr]">
         <div className="min-w-0 space-y-6">
           {/* The one thing to do now. */}
           {focus ? (
-            <section aria-labelledby="next-action" className={`${SURFACE} p-5 sm:p-6`}>
-              <p className={`text-xs font-medium ${focus.daysOverdue ? 'text-rose-800' : 'text-slate-600'}`}>{focus.daysOverdue ? `En retard de ${focus.daysOverdue} jour${focus.daysOverdue > 1 ? 's' : ''}` : 'À faire maintenant'}</p>
-              <h2 id="next-action" className="mt-1 text-xl font-semibold leading-snug text-slate-950">{focus.title}</h2>
-              {focus.description && <p className="mt-1.5 line-clamp-2 max-w-2xl text-sm leading-6 text-slate-700">{focus.description}</p>}
-              <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-                <button type="button" disabled={start.isPending} onClick={() => start.mutate(focus.id)} className={`inline-flex min-h-11 items-center rounded-lg bg-violet-700 px-5 text-sm font-medium text-white hover:bg-violet-800 disabled:opacity-60 ${FOCUS}`}>{startingId === focus.id ? 'Chargement…' : courseCta(focus)}</button>
-                <p className="text-sm text-slate-700">{focusText(focus)}</p>
-              </div>
-            </section>
+            <FeaturedCourse course={focus} starting={startingId === focus.id} busy={start.isPending} onStart={(id) => start.mutate(id)} />
           ) : (
-            <section aria-labelledby="next-action" className={`${SURFACE} flex items-center gap-4 p-5 sm:p-6`}>
+            <section aria-labelledby="next-action" className={`${SURFACE} flex items-center gap-5 p-5 sm:p-7`}>
               <div className="min-w-0 flex-1">
-                <h2 id="next-action" className="text-lg font-semibold text-slate-950">Rien à faire pour l’instant</h2>
-                <p className="mt-1 text-sm leading-6 text-slate-700">Vous recevrez un e-mail quand une formation vous sera proposée.</p>
+                <h2 id="next-action" className="text-xl font-bold tracking-tight text-slate-950">{total > 0 ? 'Vous êtes à jour' : 'Votre parcours commence bientôt'}</h2>
+                <p className="mt-1.5 text-[15px] leading-6 text-slate-700">{total > 0 ? 'Bravo pour vos formations. Vous recevrez un e-mail quand une nouvelle formation vous sera proposée.' : 'Vous recevrez un e-mail dès qu’une formation vous sera proposée.'}</p>
               </div>
               {/* eslint-disable-next-line @next/next/no-img-element -- static brand asset, decorative */}
-              <img src="/brand/mascot/mascot-waving.png" alt="" className="h-20 w-auto shrink-0 object-contain" />
+              <img src="/brand/mascot/mascot-waving.png" alt="" className="h-20 w-auto shrink-0 object-contain max-sm:hidden" />
             </section>
           )}
 
           {/* The others, most urgent first. The one above is not repeated here. */}
           {next.length > 0 && (
-            <Section id="my-trainings" title="Ensuite">
-              <ul className={`${SURFACE} divide-y divide-slate-100`}>
-                {next.map((t) => <CourseRow key={t.id} training={t} starting={startingId === t.id} busy={start.isPending} onStart={(id) => start.mutate(id)} />)}
+            <Section id="my-trainings" title="Vos prochaines formations">
+              <ul className="grid gap-4 sm:grid-cols-2">
+                {next.map((t) => <CourseTile key={t.id} course={t} starting={startingId === t.id} busy={start.isPending} onStart={(id) => start.mutate(id)} />)}
               </ul>
             </Section>
           )}
 
           {/* Proof: what is finished and its certificate. */}
           {done.length > 0 && (
-            <Section id="certificates" title="Formations terminées et certificats">
+            <Section id="certificates" title={`Mon parcours · ${done.length} formation${done.length > 1 ? 's' : ''} terminée${done.length > 1 ? 's' : ''}`}>
               <ul className={`${SURFACE} divide-y divide-slate-100`}>
-                {(allCertificates ? done : done.slice(0, CERTIFICATES_SHOWN)).map((t) => (
-                  <li key={t.id} className="flex items-center justify-between gap-3 px-5 py-2.5">
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm text-slate-950" title={t.title}>{t.title}</p>
-                      <p className="text-xs leading-5 text-slate-600">{t.completedAt ? `Terminée le ${portalDate(t.completedAt)}` : 'Terminée'}{t.score !== null ? ` · ${t.score} %` : ''}</p>
-                    </div>
-                    <button type="button" disabled={downloading === t.id} onClick={() => void downloadCertificate(t)} className={`inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-950 disabled:opacity-50 ${FOCUS}`} aria-label={`Télécharger le certificat de « ${t.title} »`}>
-                      <Download size={15} aria-hidden /><span className="hidden sm:inline">{downloading === t.id ? 'Préparation…' : 'Certificat'}</span>
-                    </button>
-                  </li>
-                ))}
+                {(allCertificates ? done : done.slice(0, CERTIFICATES_SHOWN)).map((t) => <DoneRow key={t.id} course={t} downloading={downloading === t.id} onCertificate={(c) => void downloadCertificate(c)} />)}
                 {done.length > CERTIFICATES_SHOWN && (
                   <li className="px-5 py-1">
-                    <button type="button" aria-expanded={allCertificates} onClick={() => setAllCertificates(!allCertificates)} className={`min-h-11 text-sm font-medium text-slate-700 hover:text-slate-950 ${FOCUS}`}>{allCertificates ? 'Réduire la liste' : `Voir les ${done.length - CERTIFICATES_SHOWN} autres`}</button>
+                    <button type="button" aria-expanded={allCertificates} onClick={() => setAllCertificates(!allCertificates)} className={`min-h-11 text-sm font-semibold text-slate-700 hover:text-slate-950 ${FOCUS}`}>{allCertificates ? 'Réduire la liste' : `Voir les ${done.length - CERTIFICATES_SHOWN} autres formations`}</button>
                   </li>
                 )}
               </ul>
@@ -505,26 +475,25 @@ export default function EmployeePortalPage() {
           )}
 
           {progression && (
-            <Section id="level" title="Votre niveau">
-              <div className={`${SURFACE} p-5`}>
-                <p className="flex items-baseline justify-between gap-3"><span className="text-sm font-medium text-slate-950">{progression.level.name}</span><span className="text-xs tabular-nums text-slate-600">{progression.totalXp} XP</span></p>
-                <div className="mt-2 h-1 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-slate-700" style={{ width: `${progression.levelPercent}%` }} /></div>
-                {/* The level follows points earned over time: it says how active someone is, not how solid their reflexes are. */}
-                <p className="mt-2 text-xs leading-5 text-slate-600">{progression.nextLevel ? `Encore ${progression.nextLevel.remaining} XP pour le niveau ${progression.nextLevel.name}. ` : ''}Il reflète vos actions, pas vos compétences.</p>
-                {recentActivity.length > 0 && (
-                  <details className="group mt-1">
-                    <summary className={TEXT_TOGGLE}>Dernières réussites<Chevron /></summary>
-                    <ul className="mt-1 space-y-1.5 text-sm text-slate-800">
-                      {recentActivity.slice(0, 5).map((a, i) => (
-                        <li key={`${a.at}-${i}`} className="flex items-baseline justify-between gap-3"><span className="min-w-0">{a.label}<span className="block text-xs text-slate-600">{portalDate(a.at)}</span></span><span className="shrink-0 text-xs tabular-nums text-slate-700">+{a.xp} XP</span></li>
-                      ))}
-                    </ul>
-                  </details>
-                )}
-              </div>
-            </Section>
+            <section aria-labelledby="level">
+              <h2 id="level" className="sr-only">Votre niveau</h2>
+              <LevelCard name={progression.level.name} level={progression.level.level} icon={progression.level.icon} totalXp={progression.totalXp} percent={progression.levelPercent} nextLevel={progression.nextLevel} streak={progression.streak} compact lightOnly />
+              {/* The level follows points earned over time: it says how active someone is, not how solid their reflexes are. */}
+              <p className="mt-2 px-1 text-xs leading-5 text-slate-600">Il reflète vos actions, pas vos compétences.</p>
+              {recentActivity.length > 0 && (
+                <details className="group mt-1 px-1">
+                  <summary className={TEXT_TOGGLE}>Dernières réussites<Chevron /></summary>
+                  <ul className="mt-1 space-y-1.5 text-sm text-slate-800">
+                    {recentActivity.slice(0, 5).map((a, i) => (
+                      <li key={`${a.at}-${i}`} className="flex items-baseline justify-between gap-3"><span className="min-w-0">{a.label}<span className="block text-xs text-slate-600">{portalDate(a.at)}</span></span><span className="shrink-0 text-xs tabular-nums text-slate-700">+{a.xp} XP</span></li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </section>
           )}
         </aside>
+
 
         {/* Under the courses on a large screen; on a phone, last: reflexes matter more than a ranking. */}
         {league && <div className="min-w-0 lg:col-start-1"><LeaguePanel league={league} busy={leagueToggle.isPending} onToggle={(optIn) => leagueToggle.mutate(optIn)} /></div>}
