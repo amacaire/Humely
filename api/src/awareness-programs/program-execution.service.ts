@@ -150,18 +150,46 @@ export class ProgramExecutionService {
       throw new ConflictException('Une campagne générée par ce programme est déjà en cours.');
     }
 
+    // The claim: PLANNED → RUNNING in one statement, so two approvals landing together (a double click, two administrators) launch ONE
+    // campaign — three simultaneous approvals used to create and send three. The partial unique index on active runs also refuses it
+    // while another run of the programme is in flight.
+    const claimed = await this.claimProposal(run.id);
+    if (!claimed) throw new ConflictException('Cette proposition est déjà en cours d’approbation ou a déjà été traitée.');
+
     const decisionContext = (run.decisionContext ?? {}) as Record<string, unknown>;
-    const audience = await this.programsService.resolveAudience(organizationId, program);
-    if (audience.length === 0) {
-      await this.finishRun(run.id, 'SKIPPED', { decisionContext: { ...decisionContext, reasonCode: 'NO_EMPLOYEES' } });
-      throw new AppException('NO_EMPLOYEES', "Plus aucun employé dans l'audience ciblée : la proposition a été annulée.");
+    try {
+      const audience = await this.programsService.resolveAudience(organizationId, program);
+      if (audience.length === 0) {
+        await this.finishRun(run.id, 'SKIPPED', { decisionContext: { ...decisionContext, reasonCode: 'NO_EMPLOYEES' } });
+        throw new AppException('NO_EMPLOYEES', "Plus aucun employé dans l'audience ciblée : la proposition a été annulée.");
+      }
+
+      const scenario = { id: decisionContext.scenarioId as string, name: (decisionContext.scenarioName as string) ?? 'Scénario' };
+      const training = decisionContext.trainingId ? { id: decisionContext.trainingId as string, title: (decisionContext.trainingTitle as string) ?? 'Formation' } : null;
+
+      await this.launchDecidedCampaign(program, run, scenario, training, audience, decisionContext);
+    } catch (error) {
+      // Nothing was sent (a missing sending server, an unpublished scenario…): the proposal waits again, so it can be approved once fixed.
+      await this.database.client.update(awarenessProgramRuns).set({ status: 'PLANNED', updatedAt: new Date() }).where(and(eq(awarenessProgramRuns.id, run.id), eq(awarenessProgramRuns.status, 'RUNNING')));
+      throw error;
     }
-
-    const scenario = { id: decisionContext.scenarioId as string, name: (decisionContext.scenarioName as string) ?? 'Scénario' };
-    const training = decisionContext.trainingId ? { id: decisionContext.trainingId as string, title: (decisionContext.trainingTitle as string) ?? 'Formation' } : null;
-
-    await this.launchDecidedCampaign(program, run, scenario, training, audience, decisionContext);
     return this.programsService.getRun(organizationId, programId, runId);
+  }
+
+  /** PLANNED → RUNNING, atomically. `false` when someone else already took it (or another run of the programme is active). */
+  private async claimProposal(runId: string): Promise<boolean> {
+    try {
+      const rows = await this.database.client
+        .update(awarenessProgramRuns)
+        .set({ status: 'RUNNING', startedAt: new Date(), updatedAt: new Date() })
+        .where(and(eq(awarenessProgramRuns.id, runId), eq(awarenessProgramRuns.status, 'PLANNED')))
+        .returning({ id: awarenessProgramRuns.id });
+      return rows.length > 0;
+    } catch (error) {
+      // awareness_program_runs_one_active_idx: another run of this programme is PENDING/RUNNING right now.
+      if ((error as { code?: string; cause?: { code?: string } }).code === '23505' || (error as { cause?: { code?: string } }).cause?.code === '23505') return false;
+      throw error;
+    }
   }
 
   async dismissRun(organizationId: string, programId: string, runId: string) {
@@ -170,7 +198,13 @@ export class ProgramExecutionService {
     if (run.status !== 'PLANNED') {
       throw new ConflictException('Cette proposition ne peut plus être écartée.');
     }
-    await this.finishRun(run.id, 'CANCELLED', {});
+    // Conditional, like the approval's claim: a proposal being approved at this very moment is not cancelled under its feet.
+    const rows = await this.database.client
+      .update(awarenessProgramRuns)
+      .set({ status: 'CANCELLED', completedAt: new Date(), updatedAt: new Date() })
+      .where(and(eq(awarenessProgramRuns.id, run.id), eq(awarenessProgramRuns.status, 'PLANNED')))
+      .returning({ id: awarenessProgramRuns.id });
+    if (rows.length === 0) throw new ConflictException('Cette proposition ne peut plus être écartée.');
     return { id: run.id, cancelled: true };
   }
 
@@ -291,7 +325,15 @@ export class ProgramExecutionService {
 
     await this.database.client.update(campaigns).set({ programId: program.id }).where(eq(campaigns.id, campaign.id));
 
-    const { result } = await this.campaignQueue.launchCampaign(program.organizationId, campaign.id);
+    let result: Awaited<ReturnType<CampaignQueueService['launchCampaign']>>['result'];
+    try {
+      ({ result } = await this.campaignQueue.launchCampaign(program.organizationId, campaign.id));
+    } catch (error) {
+      // The draft just created must not stay behind: as a DRAFT it counted as "a campaign of this programme in flight" and blocked every
+      // later cycle and approval for good. It ends FAILED, with the reason, which is what happened (nothing was sent).
+      await this.campaignsService.markFailed(program.organizationId, campaign.id, error instanceof Error ? error.message : 'Le lancement a échoué.');
+      throw error;
+    }
 
     await this.database.client
       .update(awarenessPrograms)

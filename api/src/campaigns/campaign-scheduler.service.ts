@@ -5,6 +5,7 @@ import { DatabaseService } from '../db/database.service';
 import { campaigns } from '../db/schema';
 import { AuditService } from '../audit/audit.service';
 import { CampaignQueueService } from './campaign-queue.service';
+import { CampaignsService } from './campaigns.service';
 
 @Injectable()
 export class CampaignSchedulerService {
@@ -14,7 +15,20 @@ export class CampaignSchedulerService {
     private readonly database: DatabaseService,
     private readonly campaignQueue: CampaignQueueService,
     private readonly audit: AuditService,
+    private readonly campaignsService: CampaignsService,
   ) {}
+
+  /** See CampaignsService.recoverStalledDeliveries: no e-mail stays "pending" and no campaign stays "sending" for ever, unseen. */
+  @Cron(CronExpression.EVERY_5_MINUTES)
+  async recoverStalledDeliveries() {
+    if (!this.database.enabled) return;
+    try {
+      const result = await this.campaignsService.recoverStalledDeliveries();
+      if (result.lostRecipients || result.paused || result.completed) this.logger.warn(`delivery watchdog: ${result.lostRecipients} interrupted recipient(s) marked failed, ${result.paused} campaign(s) paused, ${result.completed} completed`);
+    } catch (error) {
+      this.logger.error('delivery watchdog failed', error instanceof Error ? error.stack : String(error));
+    }
+  }
 
   @Cron(CronExpression.EVERY_MINUTE)
   async launchDueCampaigns() {

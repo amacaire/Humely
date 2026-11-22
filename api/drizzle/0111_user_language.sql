@@ -1,0 +1,1 @@
+ALTER TABLE "user_preferences" ADD COLUMN "language" varchar(5) DEFAULT 'fr' NOT NULL;

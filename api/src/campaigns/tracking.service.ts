@@ -1,7 +1,7 @@
 import { landingJourneyScript } from './landing-journey-asset';
 import { journeyScriptTag } from './landing-journey';
 import { GoneException, Injectable } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service';
 import {
   campaignEvents,
@@ -28,18 +28,11 @@ import { LandingTemplateSnapshot } from './template-snapshot';
 import { classifyInteraction, minHumanClickSeconds, type InteractionKind } from './interaction-filter';
 import { observationDaysOf } from '../reports/campaign-report-timing';
 import { EntitlementsService } from '../commercial/entitlements.service';
+import { RECIPIENT_STATUS_RANK as STATUS_RANK, statusesBelow } from './delivery-state';
 
 /** What the HTTP request tells about who followed the link (see interaction-filter.ts). */
 export type RequestContext = { method?: string; userAgent?: string | null };
 
-const STATUS_RANK: Record<string, number> = {
-  PENDING: 0,
-  SENT: 1,
-  DELIVERED: 2,
-  OPENED: 3,
-  CLICKED: 4,
-  REPORTED: 5,
-};
 
 @Injectable()
 export class TrackingService {
@@ -83,7 +76,12 @@ export class TrackingService {
     if (STATUS_RANK[nextStatus] <= STATUS_RANK[currentStatus]) return;
     const patch: Record<string, unknown> = { status: nextStatus };
     if (nextStatus === 'DELIVERED') patch.deliveredAt = new Date();
-    await this.database.client.update(campaignRecipients).set(patch).where(eq(campaignRecipients.id, recipientId));
+    // Forward only, decided by the UPDATE itself: a click and a report landing at the same instant both read SENT, and the click's
+    // write could otherwise land last and turn a REPORTED person back into CLICKED.
+    await this.database.client
+      .update(campaignRecipients)
+      .set(patch)
+      .where(and(eq(campaignRecipients.id, recipientId), inArray(campaignRecipients.status, statusesBelow(nextStatus) as (typeof campaignRecipients.status.enumValues)[number][])));
   }
 
   /**

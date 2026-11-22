@@ -8,7 +8,7 @@ import { ScopeBar } from './ScopeBar';
  * The frame the portfolio pages share: a title with what it is for, the page's own actions, the five areas (tabs), and — on the pages that look at several clients —
  * the scope. Same structure everywhere, so that "where am I, and which clients am I looking at" is always answered in the same place.
  */
-export function PortfolioShell({ title, description, actions, scoped = true, tools = true, shown, width = 'max-w-6xl', children }: {
+export function PortfolioShell({ title, description, actions, scoped = true, tools = true, shown, width = 'max-w-[1450px]', children }: {
   title: string; description?: React.ReactNode; actions?: React.ReactNode; scoped?: boolean;
   /** Show the tabs and the scope. A single-organisation account has no portfolio to navigate: it sees the title and the list only. */
   tools?: boolean; shown?: number | null; width?: string; children: React.ReactNode;

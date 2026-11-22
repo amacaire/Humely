@@ -27,7 +27,7 @@ export default function InsightsPage() {
   const metrics = bench.data?.aggregates ?? [];
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
+    <div className="mx-auto max-w-[1450px] space-y-5">
       <div>
         <h2 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-slate-100">Analyse du portefeuille</h2>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Comparer vos clients entre eux, et poser des questions à vos chiffres.</p>

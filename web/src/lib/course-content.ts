@@ -118,6 +118,15 @@ export type ScenarioChoice = { id: string; text: string; feedback: string; outco
 export type ScenarioStep = { id: string; channel: ScenarioChannel; speaker: string; situation: string; prompt: string; choices: ScenarioChoice[] };
 export type ScenarioItem = { id: string; type: 'SCENARIO'; title: string; context: string; steps: ScenarioStep[]; debrief: string };
 
+// Mirrors api/src/training/course-content.ts's AssociationItem: elements to link — two columns, the learner draws a line from each left
+// element to the right one it goes with. Each pair is one left text and the right text matched to it; the interface shows the right column in
+// another order and checks the links in the learner's browser (practice with feedback, never a graded question).
+export const MIN_ASSOCIATION_PAIRS = 2;
+export const MAX_ASSOCIATION_PAIRS = 8;
+export const MAX_ASSOCIATION_TEXT = 160;
+export type AssociationPair = { id: string; left: string; right: string };
+export type AssociationItem = { id: string; type: 'ASSOCIATION'; title: string; instruction: string; pairs: AssociationPair[]; debrief: string };
+
 // Mirrors api/src/training/course-content.ts's MatchingGameItem: an association game — the learner links short extracts to the technique each
 // one uses. The whole game (mechanisms with their definition and reflex, cards with the mechanism they belong to and why) is content, so a new
 // game never needs new code. Practice with feedback, not a graded question: the answers are in the document, the interface withholds them.
@@ -149,7 +158,7 @@ export type DocumentItem = { id: string; type: 'DOCUMENT'; title: string; descri
 export type VideoSource = 'upload' | 'embed';
 export type VideoItem = { id: string; type: 'VIDEO'; title: string; description: string; source: VideoSource; assetId: string; embedUrl: string; posterUrl: string; captionsAssetId: string; transcript: string; mustWatch: boolean };
 
-export type CourseItem = SlideItem | KeyPointItem | SecurityTipItem | ChecklistItem | SummaryItem | QuestionItem | EmailHotspotItem | InboxInvestigationItem | ScenarioItem | MatchingGameItem | PasswordSimulatorItem | EngagementItem | DocumentItem | VideoItem;
+export type CourseItem = SlideItem | KeyPointItem | SecurityTipItem | ChecklistItem | SummaryItem | QuestionItem | EmailHotspotItem | InboxInvestigationItem | ScenarioItem | MatchingGameItem | AssociationItem | PasswordSimulatorItem | EngagementItem | DocumentItem | VideoItem;
 export type CourseItemType = CourseItem['type'];
 export type CourseSection = { id: string; title: string; items: CourseItem[] };
 export type CourseDocument = { version: 1; objectives: string[]; sections: CourseSection[]; settings?: CourseSettings };
@@ -245,6 +254,12 @@ export function createMatchMechanism(): MatchMechanism {
 export function createMatchCard(mechanismId = ''): MatchCard {
   return { id: newItemId('card'), text: '', source: '', mechanismId, explanation: '' };
 }
+export function createAssociationPair(): AssociationPair {
+  return { id: newItemId('pair'), left: '', right: '' };
+}
+export function createAssociation(): AssociationItem {
+  return { id: newItemId('assoc'), type: 'ASSOCIATION', title: '', instruction: 'Reliez chaque élément de gauche à celui de droite qui lui correspond.', pairs: [createAssociationPair(), createAssociationPair()], debrief: '' };
+}
 export function createMatchingGame(): MatchingGameItem {
   const first = createMatchMechanism();
   const second = { ...createMatchMechanism(), icon: 'lock' as MatchIcon, tone: 'indigo' as MatchTone };
@@ -279,7 +294,7 @@ export function createSection(): CourseSection {
   return { id: newItemId('sec'), title: '', items: [] };
 }
 
-export const ITEM_TYPE_LABEL: Record<CourseItemType, string> = { SLIDE: 'Texte', KEY_POINT: 'Point à retenir', SECURITY_TIP: 'Conseil sécurité', CHECKLIST: 'Checklist', SUMMARY: 'Récapitulatif', QUESTION: 'Question', EMAIL_HOTSPOT: 'Email à analyser', INBOX_INVESTIGATION: 'Enquête boîte mail', SCENARIO: 'Scénario à choix', MATCHING_GAME: 'Jeu d’association', PASSWORD_SIMULATOR: 'Simulateur de mot de passe', ENGAGEMENT: 'Engagement', DOCUMENT: 'Document', VIDEO: 'Vidéo' };
+export const ITEM_TYPE_LABEL: Record<CourseItemType, string> = { SLIDE: 'Texte', KEY_POINT: 'Point à retenir', SECURITY_TIP: 'Conseil sécurité', CHECKLIST: 'Checklist', SUMMARY: 'Récapitulatif', QUESTION: 'Question', EMAIL_HOTSPOT: 'Email à analyser', INBOX_INVESTIGATION: 'Enquête boîte mail', SCENARIO: 'Scénario à choix', MATCHING_GAME: 'Jeu d’association', ASSOCIATION: 'Éléments à relier', PASSWORD_SIMULATOR: 'Simulateur de mot de passe', ENGAGEMENT: 'Engagement', DOCUMENT: 'Document', VIDEO: 'Vidéo' };
 
 /** The name of a content as the author sees it: the type's label, except that a key point shown as a warning is a "Point d'attention". */
 export function itemKindLabel(item: Pick<CourseItem, 'type'> & { tone?: string }): string {
@@ -349,6 +364,10 @@ export function validateForPublish(doc: CourseDocument): PublishValidation {
   if (games.some((g) => g.cards.some((c) => !c.explanation.trim()))) warnings.push('Une carte d’un jeu d’association n’a pas d’explication pour l’apprenant.');
   if (games.some((g) => g.mechanisms.some((m) => !m.definition.trim()))) warnings.push('Un mécanisme d’un jeu d’association n’a pas de définition.');
 
+  const associations = allItems.filter((item): item is AssociationItem => item.type === 'ASSOCIATION');
+  for (const message of associationPublishIssues(associations)) blocking.push(message);
+  if (associations.some((a) => !a.title.trim())) warnings.push('Des éléments à relier n’ont pas de titre.');
+
   const documents = allItems.filter((item): item is DocumentItem => item.type === 'DOCUMENT');
   if (documents.some((d) => !d.assetId)) blocking.push('Un document n’a pas de fichier : importez un PDF.');
   if (documents.some((d) => !d.title.trim())) warnings.push('Un document n’a pas de titre.');
@@ -372,7 +391,7 @@ export function validateForPublish(doc: CourseDocument): PublishValidation {
   let readingRun = 0;
   let longRun = false;
   for (const item of allItems) {
-    if (item.type === 'QUESTION' || item.type === 'INBOX_INVESTIGATION' || item.type === 'SCENARIO' || item.type === 'MATCHING_GAME' || item.type === 'EMAIL_HOTSPOT' || item.type === 'PASSWORD_SIMULATOR' || item.type === 'ENGAGEMENT') readingRun = 0;
+    if (item.type === 'QUESTION' || item.type === 'INBOX_INVESTIGATION' || item.type === 'SCENARIO' || item.type === 'MATCHING_GAME' || item.type === 'ASSOCIATION' || item.type === 'EMAIL_HOTSPOT' || item.type === 'PASSWORD_SIMULATOR' || item.type === 'ENGAGEMENT') readingRun = 0;
     else if (++readingRun > 8) longRun = true;
   }
   if (longRun) suggestions.push('Plus de huit contenus de lecture d’affilée : intercalez une question ou un exercice pour garder l’attention.');
@@ -380,6 +399,19 @@ export function validateForPublish(doc: CourseDocument): PublishValidation {
   if (watched !== -1 && !allItems.slice(watched + 1).some((item) => item.type === 'QUESTION')) suggestions.push('Une vidéo à regarder en entier n’est suivie d’aucune question : avoir regardé ne prouve pas avoir compris.');
 
   return { blocking, warnings, suggestions };
+}
+
+/** Same rules, same messages as the API's associationPublishIssues. */
+export function associationPublishIssues(items: AssociationItem[]): string[] {
+  const issues = new Set<string>();
+  const key = (text: string) => text.trim().toLowerCase();
+  for (const item of items) {
+    if (item.pairs.length < MIN_ASSOCIATION_PAIRS) issues.add(`Des éléments à relier doivent contenir au moins ${MIN_ASSOCIATION_PAIRS} paires.`);
+    if (item.pairs.some((pair) => !pair.left.trim() || !pair.right.trim())) issues.add('Des éléments à relier ont un côté sans texte.');
+    const filled = (side: 'left' | 'right') => item.pairs.map((pair) => key(pair[side])).filter(Boolean);
+    if ((['left', 'right'] as const).some((side) => new Set(filled(side)).size !== filled(side).length)) issues.add('Des éléments à relier ont deux éléments identiques du même côté.');
+  }
+  return [...issues];
 }
 
 /** Same rules, same messages as the API's matchingGamePublishIssues. */

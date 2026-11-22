@@ -22,6 +22,7 @@ export function minutesOfItem(item: CourseItem): number {
     case 'INBOX_INVESTIGATION': return 4;
     case 'SCENARIO': return 2.5;
     case 'MATCHING_GAME': return 3;
+    case 'ASSOCIATION': return 1 + item.pairs.length * 0.25;
     case 'PASSWORD_SIMULATOR': return 1.5;
     case 'ENGAGEMENT': return 0.5;
     case 'DOCUMENT': return 3;

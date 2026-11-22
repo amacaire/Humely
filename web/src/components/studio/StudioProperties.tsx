@@ -12,13 +12,13 @@ import {
   ALERT_VARIANTS, ASSET_REF, DEVICES, DOCUMENT_FILE_TYPES, MAX_LIST_ITEMS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, SHADOWS, SOCIAL_PLATFORMS, SSO_PROVIDERS,
   type ColumnsBlock, type ContainerStyle, type DesignTokens, type Device, type LeafBlock, type TemplateBlock, type TemplateBlockDocument,
 } from '../../lib/template-blocks';
-import { Modal } from '../ui/Modal';
-import { AssetLibrary, assetUrl, type StudioAsset } from './AssetLibrary';
+import { assetUrl, type StudioAsset } from './AssetLibrary';
+import { AssetLibraryDialog } from './AssetLibraryDialog';
 import { BLOCK_ICONS } from './block-icons';
 import { RichTextField, VariableButton } from './RichTextField';
 import type { MessagePreview } from './use-message-preview';
 import { unknownVariablesIn } from '../../lib/studio/variables';
-import { ColorField, Field, Section, Segmented, SelectField, SliderField, Switch, TextArea, TextField, fieldClass } from './controls';
+import { ColorField, Field, PanelTabContext, Section, Segmented, SelectField, SliderField, SpacingField, Switch, TextArea, TextField, fieldClass, type PanelGroup } from './controls';
 
 /** The same rule as the server's checkUrl: a link is `#`, a `{{variable}}`, or an https:// address. Anything else is refused on save. */
 export function linkError(value: string): string | null {
@@ -60,9 +60,7 @@ function ImageSource({ src, onChange }: { src: string; onChange: (src: string) =
         {src && <button type="button" onClick={() => onChange('')} aria-label="Retirer l’image" className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"><X size={14} aria-hidden /></button>}
       </div>
       {!match && <TextField label="Ou une adresse d’image" value={src.startsWith('data:') ? '' : src} onChange={onChange} placeholder="https://…" error={src && !src.startsWith('data:') ? linkError(src) : null} mono />}
-      <Modal open={open} onClose={() => setOpen(false)} title="Bibliothèque d’images" description="Choisissez une image, ou importez-en une nouvelle." width="xl">
-        <AssetLibrary selectedId={match?.[1] ?? null} onPick={(a: StudioAsset) => { onChange(`asset:${a.id}`); setOpen(false); }} />
-      </Modal>
+      <AssetLibraryDialog open={open} onClose={() => setOpen(false)} title="Bibliothèque d’images" selectedId={match?.[1] ?? null} onPick={(a: StudioAsset) => { onChange(`asset:${a.id}`); setOpen(false); }} />
     </div>
   );
 }
@@ -78,9 +76,7 @@ function LayoutSections({ block, kind, patch }: { block: TemplateBlock; kind: 'p
     <>
       <Section title="Espacement et fond">
         <ColorField label="Couleur de fond" value={c.backgroundColor} onChange={(v) => set({ backgroundColor: v }, 'bg')} onClear={() => set({ backgroundColor: null }, 'bg')} />
-        <SliderField label="Marge intérieure haute" value={c.paddingTop} min={0} max={120} onChange={(v) => set({ paddingTop: v }, 'pt')} />
-        <SliderField label="Marge intérieure basse" value={c.paddingBottom} min={0} max={120} onChange={(v) => set({ paddingBottom: v }, 'pb')} />
-        <SliderField label="Marge intérieure latérale" value={c.paddingX} min={0} max={120} onChange={(v) => set({ paddingX: v }, 'px')} />
+        <SpacingField top={c.paddingTop} bottom={c.paddingBottom} side={c.paddingX} onChange={(change) => set(change, 'spacing')} />
       </Section>
       <Section title="Avancé" defaultOpen={false}>
         <SliderField label="Arrondi des angles" value={c.radius ?? 0} min={0} max={48} onChange={(v) => set({ radius: v }, 'radius')} />
@@ -598,9 +594,7 @@ function PageSettings({ doc, kind, onTokens, onPreheader, onApplyBrand, subject,
           </>
         )}
         {bgMode === 'image' && <ImageSource src={t.backgroundAssetId ? `asset:${t.backgroundAssetId}` : ''} onChange={(v) => { const m = ASSET_REF.exec(v); onTokens({ backgroundAssetId: m ? m[1] : null }, 'bgimg'); }} />}
-        <Modal open={picker} onClose={() => setPicker(false)} title="Image de fond" description="Choisissez une image de la bibliothèque." width="xl">
-          <AssetLibrary selectedId={t.backgroundAssetId ?? null} onPick={(a) => { onTokens({ backgroundAssetId: a.id }, 'bgimg'); setPicker(false); }} />
-        </Modal>
+        <AssetLibraryDialog open={picker} onClose={() => setPicker(false)} title="Image de fond" description="Choisissez une image de la bibliothèque, ou importez-en une nouvelle." selectedId={t.backgroundAssetId ?? null} onPick={(a) => { onTokens({ backgroundAssetId: a.id }, 'bgimg'); setPicker(false); }} />
       </Section>
       <Section title={kind === 'page' ? 'Carte de connexion' : 'Cadre du message'}>
         <Switch label={kind === 'page' ? 'Afficher une carte' : 'Fond blanc derrière le contenu'} checked={hasCard} onChange={(on) => onTokens({ cardBackgroundColor: on ? '#ffffff' : null }, 'card')} />
@@ -632,6 +626,16 @@ function PageSettings({ doc, kind, onTokens, onPreheader, onApplyBrand, subject,
 
 // --- The panel -------------------------------------------------------------------------------------------------------
 
+const TAB_LABEL: Record<PanelGroup, string> = { content: 'Contenu', style: 'Style', layout: 'Espacement' };
+/** The tabs a block has: only those with something to set (a divider has no text to edit, a banner no separate style). */
+export function groupsFor(type: TemplateBlock['type']): PanelGroup[] {
+  switch (type) {
+    case 'DIVIDER': case 'SPACER': return ['style', 'layout'];
+    case 'ALERT': case 'DOCUMENT': case 'SSO': case 'SOCIAL': case 'CREDENTIALS': case 'OTP': return ['content', 'layout'];
+    default: return ['content', 'style', 'layout'];
+  }
+}
+
 export function StudioProperties({ kind, doc, selected, patch, onTokens, onPreheader, onApplyBrand, subject, onSubject, detailHref, message, onPlainText, onSaveComponent }: {
   onSaveComponent?: () => void; message?: MessagePreview | null; onPlainText?: (next: { text: string; basedOn: string } | null) => void;
   kind: 'page' | 'email'; doc: TemplateBlockDocument; selected: TemplateBlock | null; patch: Patch;
@@ -639,6 +643,17 @@ export function StudioProperties({ kind, doc, selected, patch, onTokens, onPrehe
   subject?: string; onSubject?: (v: string) => void; detailHref?: string;
 }) {
   const Icon = selected ? BLOCK_ICONS[selected.type] : null;
+  // Kept here, above the per-block remount: working through the style of several blocks in a row should not bring the panel back to "Contenu" each time.
+  const [tab, setTab] = useState<PanelGroup>('content');
+  const tabs = selected ? groupsFor(selected.type) : [];
+  const activeTab = tabs.includes(tab) ? tab : tabs[0];
+  const moveTab = (e: React.KeyboardEvent) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    e.preventDefault();
+    const next = tabs[(tabs.indexOf(activeTab) + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+    setTab(next);
+    requestAnimationFrame(() => document.getElementById(`props-tab-${next}`)?.focus());
+  };
   return (
     <aside aria-label="Propriétés" className="flex min-h-0 w-full flex-col border-l border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
       <header className="flex h-11 shrink-0 items-center gap-2 border-b border-slate-100 px-4 dark:border-slate-800">
@@ -646,9 +661,16 @@ export function StudioProperties({ kind, doc, selected, patch, onTokens, onPrehe
         <h2 className="min-w-0 truncate text-xs font-bold text-slate-900 dark:text-slate-100">{selected ? blockSummary(selected).split(' · ')[0] : kind === 'page' ? 'Page' : 'Message'}</h2>
         <span className="ml-auto shrink-0 text-[10px] font-medium text-slate-400">{selected ? 'Propriétés du bloc' : 'Réglages généraux'}</span>
       </header>
-      <div key={selected?.id ?? 'page'} className="min-h-0 flex-1 overflow-y-auto">
+      {selected && (
+        <div role="tablist" aria-label="Propriétés du bloc" onKeyDown={moveTab} className="flex shrink-0 border-b border-slate-100 dark:border-slate-800">
+          {tabs.map((g) => (
+            <button key={g} role="tab" type="button" id={`props-tab-${g}`} tabIndex={activeTab === g ? 0 : -1} aria-selected={activeTab === g} aria-controls="props-panel" onClick={() => setTab(g)} className={`h-10 flex-1 border-b-2 text-xs font-semibold outline-none transition focus-visible:bg-slate-50 dark:focus-visible:bg-slate-800 ${activeTab === g ? 'border-violet-600 text-violet-700 dark:text-violet-300' : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'}`}>{TAB_LABEL[g]}</button>
+          ))}
+        </div>
+      )}
+      <div key={selected?.id ?? 'page'} id="props-panel" role={selected ? 'tabpanel' : undefined} aria-labelledby={selected ? `props-tab-${activeTab}` : undefined} className="min-h-0 flex-1 overflow-y-auto">
         {selected ? (
-          <>
+          <PanelTabContext.Provider value={activeTab}>
             <TypeSections block={selected} kind={kind} patch={patch} />
             <LayoutSections block={selected} kind={kind} patch={patch} />
             {onSaveComponent && (
@@ -657,7 +679,7 @@ export function StudioProperties({ kind, doc, selected, patch, onTokens, onPrehe
                 <p className="mt-1.5 text-[11px] leading-4 text-slate-400">Pour le réutiliser dans d’autres modèles de l’organisation.</p>
               </div>
             )}
-          </>
+          </PanelTabContext.Provider>
         ) : (
           <>
             <p className="border-b border-slate-100 px-4 py-3 text-[11px] leading-4 text-slate-500 dark:border-slate-800 dark:text-slate-400">Sélectionnez un bloc sur la page pour modifier ses propriétés. Ici : l’apparence générale.</p>

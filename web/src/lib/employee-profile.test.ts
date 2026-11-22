@@ -28,6 +28,8 @@ describe('sourceWords', () => {
     expect(sourceWords('MICROSOFT_ENTRA', '2026-11-10T12:00:00Z', now)).toBe('Synchronisé depuis Microsoft 365 il y a 3 j');
     expect(sourceWords('MICROSOFT_ENTRA', '2026-11-13T08:00:00Z', now)).toBe('Synchronisé depuis Microsoft 365 aujourd’hui');
     expect(sourceWords('MICROSOFT_ENTRA', null, now)).toBe('Synchronisé depuis Microsoft 365');
+    expect(sourceWords('GOOGLE_WORKSPACE', '2026-11-12T12:00:00Z', now)).toBe('Synchronisé depuis Google Workspace hier');
+    expect(sourceWords('GOOGLE_WORKSPACE', null, now)).toBe('Synchronisé depuis Google Workspace');
     expect(sourceWords('SOMETHING', null, now)).toBeNull();
   });
 });

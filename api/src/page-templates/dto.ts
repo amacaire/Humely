@@ -1,17 +1,20 @@
-import { IsBoolean, IsIn, IsObject, IsOptional, IsString, IsUUID, MinLength, ValidateIf } from 'class-validator';
+import { IsBoolean, IsIn, IsObject, IsOptional, IsString, IsUUID, MaxLength, MinLength, ValidateIf } from 'class-validator';
 import { TEMPLATE_LANGUAGES } from '../common/template-languages';
 
 export class CreatePageTemplateDto {
   @IsString()
   @MinLength(1)
+  @MaxLength(255)
   name!: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(2000)
   description?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(60)
   category?: string;
 
   @IsIn(['PLAINTEXT', 'HTML'])

@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useT } from '../../lib/i18n';
 
 type Item = {
   label: string;
@@ -23,13 +24,17 @@ export function DropdownMenu({
   trigger,
   items,
   align = 'end',
-  ariaLabel = 'Actions',
+  ariaLabel,
+  triggerClassName,
 }: {
   trigger: React.ReactNode;
   items: Array<Item | 'separator'>;
   align?: 'start' | 'end';
   ariaLabel?: string;
+  /** Replaces the quiet row-level look of the trigger (e.g. a bordered button in a page header). */
+  triggerClassName?: string;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -85,8 +90,8 @@ export function DropdownMenu({
         }}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={ariaLabel}
-        className="rounded-lg p-1.5 text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-300"
+        aria-label={ariaLabel ?? t('Actions')}
+        className={triggerClassName ?? 'rounded-lg p-1.5 text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-300'}
       >
         {trigger}
       </button>

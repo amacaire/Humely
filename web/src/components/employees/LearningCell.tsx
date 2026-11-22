@@ -1,5 +1,6 @@
 "use client";
 
+import { useLocale, useT } from '../../lib/i18n';
 import { dueWords, learningLabel, progressWords, relativeDay, type LearningSummary, type Tone } from '../../lib/employee-learning';
 
 /** The same tones everywhere a training situation is shown. The words always say it; the colour only carries urgency. */
@@ -17,9 +18,10 @@ export function ToneChip({ tone, children, className = '' }: { tone: Tone; child
 
 /** The "Formation" cell of the list: the situation in a few words, and one quiet line that explains it. */
 export function LearningCell({ learning }: { learning?: LearningSummary }) {
+  const t = useT();
   if (!learning) return <span className="text-slate-300 dark:text-slate-600">—</span>;
-  const { label, tone } = learningLabel(learning);
-  const detail = learning.state === 'NONE' ? null : learning.nextDueAt && learning.state !== 'OVERDUE' ? `${progressWords(learning)} · échéance ${dueWords(learning.nextDueAt)}` : progressWords(learning);
+  const { label, tone } = learningLabel(learning, t);
+  const detail = learning.state === 'NONE' ? null : learning.nextDueAt && learning.state !== 'OVERDUE' ? t('{progress} · échéance {due}', { progress: progressWords(learning, t), due: dueWords(learning.nextDueAt, new Date(), t) }) : progressWords(learning, t);
   return (
     <div className="min-w-0">
       <ToneChip tone={tone}>{label}</ToneChip>
@@ -29,6 +31,8 @@ export function LearningCell({ learning }: { learning?: LearningSummary }) {
 }
 
 export function LastActivity({ iso }: { iso?: string | null }) {
-  if (!iso) return <span className="text-xs text-slate-300 dark:text-slate-600" title="Aucune activité de formation">—</span>;
-  return <span className="whitespace-nowrap text-xs text-slate-600 dark:text-slate-300" title={new Date(iso).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' })}>{relativeDay(iso)}</span>;
+  const t = useT();
+  const locale = useLocale();
+  if (!iso) return <span className="text-xs text-slate-300 dark:text-slate-600" title={t('Aucune activité de formation')}>—</span>;
+  return <span className="whitespace-nowrap text-xs text-slate-600 dark:text-slate-300" title={new Date(iso).toLocaleString(locale, { dateStyle: 'long', timeStyle: 'short' })}>{relativeDay(iso, new Date(), t)}</span>;
 }

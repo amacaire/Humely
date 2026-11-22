@@ -1,3 +1,5 @@
+import { tx, type TFunction } from '../../lib/i18n';
+
 export type CampaignStatus = 'DRAFT' | 'SCHEDULED' | 'QUEUED' | 'RUNNING' | 'PAUSED' | 'COMPLETED' | 'CANCELLED' | 'FAILED';
 
 export type Campaign = {
@@ -12,10 +14,12 @@ export type Campaign = {
   completedAt?: string | null;
   createdAt: string;
   metrics: { sent: number; delivered: number; opened: number; clicked: number; submitted?: number; reported: number };
+  /** A membership limited to some groups, without individual view: fewer of its people than the confidentiality threshold — no figure. */
+  metricsWithheld?: boolean;
 };
 
 export const STATUS_LABEL: Record<CampaignStatus, string> = {
-  DRAFT: 'Brouillon', SCHEDULED: 'Planifiée', QUEUED: 'En file', RUNNING: 'En cours', PAUSED: 'En pause', COMPLETED: 'Terminée', CANCELLED: 'Annulée', FAILED: 'Échec',
+  DRAFT: tx('Brouillon'), SCHEDULED: tx('Planifiée'), QUEUED: tx('En file'), RUNNING: tx('En cours'), PAUSED: tx('En pause'), COMPLETED: tx('Terminée'), CANCELLED: tx('Annulée'), FAILED: tx('Échec'),
 };
 
 /** Filters shown as tabs: a few meaningful groups instead of eight raw statuses. Order is deliberate (not
@@ -23,13 +27,13 @@ export const STATUS_LABEL: Record<CampaignStatus, string> = {
  * then the rarer ones, which only ever appear in the tab bar at all once there's something in them (see the
  * page's own render logic, which hides an empty, non-default category). */
 export const FILTERS = [
-  { id: 'ACTIVE', label: 'En cours', statuses: ['RUNNING', 'QUEUED'] },
-  { id: 'DRAFT', label: 'Brouillons', statuses: ['DRAFT'] },
-  { id: 'COMPLETED', label: 'Terminées', statuses: ['COMPLETED'] },
-  { id: 'ALL', label: 'Toutes', statuses: null },
-  { id: 'PAUSED', label: 'En pause', statuses: ['PAUSED'] },
-  { id: 'SCHEDULED', label: 'Planifiées', statuses: ['SCHEDULED'] },
-  { id: 'STOPPED', label: 'Annulées / échec', statuses: ['CANCELLED', 'FAILED'] },
+  { id: 'ACTIVE', label: tx('En cours'), statuses: ['RUNNING', 'QUEUED'] },
+  { id: 'DRAFT', label: tx('Brouillons'), statuses: ['DRAFT'] },
+  { id: 'COMPLETED', label: tx('Terminées'), statuses: ['COMPLETED'] },
+  { id: 'ALL', label: tx('Toutes'), statuses: null },
+  { id: 'PAUSED', label: tx('En pause'), statuses: ['PAUSED'] },
+  { id: 'SCHEDULED', label: tx('Planifiées'), statuses: ['SCHEDULED'] },
+  { id: 'STOPPED', label: tx('Annulées / échec'), statuses: ['CANCELLED', 'FAILED'] },
 ] as const;
 export type FilterId = (typeof FILTERS)[number]['id'];
 
@@ -39,10 +43,10 @@ export const inFilter = (campaign: Campaign, filter: FilterId) => {
 };
 
 export const SORTS = [
-  { id: 'recent', label: 'Plus récentes' },
-  { id: 'name', label: 'Nom (A → Z)' },
-  { id: 'clicks', label: 'Taux de clic (élevé d’abord)' },
-  { id: 'reports', label: 'Taux de signalement (élevé d’abord)' },
+  { id: 'recent', label: tx('Plus récentes') },
+  { id: 'name', label: tx('Nom (A → Z)') },
+  { id: 'clicks', label: tx('Taux de clic (élevé d’abord)') },
+  { id: 'reports', label: tx('Taux de signalement (élevé d’abord)') },
 ] as const;
 export type SortId = (typeof SORTS)[number]['id'];
 
@@ -60,15 +64,14 @@ export function sortCampaigns(list: Campaign[], sort: SortId): Campaign[] {
   return copy.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-const dateFmt = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
-const dateTimeFmt = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-
-/** The one date that matters for the campaign's current state. */
-export function contextDate(c: Campaign): string {
-  if (c.status === 'SCHEDULED' && c.scheduledAt) return `Prévue le ${dateTimeFmt.format(new Date(c.scheduledAt))}`;
-  if (c.status === 'COMPLETED' && c.completedAt) return `Terminée le ${dateFmt.format(new Date(c.completedAt))}`;
-  if (c.startedAt) return `Lancée le ${dateFmt.format(new Date(c.startedAt))}`;
-  return `Créée le ${dateFmt.format(new Date(c.createdAt))}`;
+/** The one date that matters for the campaign's current state, in the interface language. */
+export function contextDate(c: Campaign, t: TFunction, locale: string): string {
+  const day = (iso: string) => new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(iso));
+  const dayTime = (iso: string) => new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+  if (c.status === 'SCHEDULED' && c.scheduledAt) return t('Prévue le {date}', { date: dayTime(c.scheduledAt) });
+  if (c.status === 'COMPLETED' && c.completedAt) return t('Terminée le {date}', { date: day(c.completedAt) });
+  if (c.startedAt) return t('Lancée le {date}', { date: day(c.startedAt) });
+  return t('Créée le {date}', { date: day(c.createdAt) });
 }
 
 export function summarize(campaigns: Campaign[]) {

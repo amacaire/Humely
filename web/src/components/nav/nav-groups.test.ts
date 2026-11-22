@@ -9,7 +9,7 @@ const labels = (c: (p: string) => boolean) => visibleGroups(c).map((g) => [g.gro
 describe('the two product areas', () => {
   it('splits phishing simulation from training, each with its own pages', () => {
     expect(labels(everything)).toEqual([
-      ['Simulateur', ['Campagnes', 'Automatisation', 'Modèles de campagnes', 'Pages de simulation', 'Modèles d’e-mails', 'Ressources visuelles', 'Signalements']],
+      ['Simulateur', ['Campagnes', 'Automatisation', 'Modèles de campagnes', 'Pages de simulation', 'Modèles d’e-mails', 'Signalements']],
       ['Académie', ['Formations Humely', 'Mes formations', 'Rapport de formation', 'Programmes de formation']],
       ['Risque humain', ['Vue d’ensemble', 'Actions prioritaires', 'Accompagnement', 'Groupes', 'Fuites de données']],
       ['Sentinel', ['Vue d’ensemble', 'Constats', 'Recommandations', 'Comptes', 'Comptes privilégiés', 'Corrélations', 'Connexions']],
@@ -88,7 +88,6 @@ describe('which page is highlighted', () => {
     expect(at('/campaigns/123/report')).toBe('Simulateur › Campagnes');
     expect(at('/campaigns/new')).toBe('Simulateur › Campagnes');
     expect(at('/page-templates/xyz')).toBe('Simulateur › Pages de simulation');
-    expect(at('/studio/assets')).toBe('Simulateur › Ressources visuelles');
     expect(at('/formations/create')).toBe('Académie › Mes formations');
     expect(at('/formations/abc/edit')).toBe('Académie › Mes formations');
     expect(at('/formations/abc/edit/')).toBe('Académie › Mes formations');

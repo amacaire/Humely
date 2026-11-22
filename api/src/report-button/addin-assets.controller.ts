@@ -1,7 +1,10 @@
-import { Controller, Get, Res } from '@nestjs/common';
+import { Controller, Get, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 
 const OFFICE_JS_ORIGIN = 'https://appsforoffice.microsoft.com';
+
+/** The organisation's key (ReportButtonService.installationKey) as it may appear in a URL: anything else is ignored, never interpolated. */
+const REPORT_KEY = /^[A-Za-z0-9_-]{20,200}$/;
 
 function apiUrl() {
   return (process.env.API_URL ?? 'http://localhost:3001').replace(/\/$/, '');
@@ -12,9 +15,11 @@ function apiUrl() {
  * are plain static files (see main.ts's useStaticAssets), nothing to interpolate there. */
 @Controller('addins/outlook')
 export class AddinAssetsController {
+  /** `?k=`: the organisation's key, carried on to the add-in's page so that its real-phishing reports count for that organisation. */
   @Get('manifest.xml')
-  manifest(@Res() res: Response) {
+  manifest(@Query('k') k: string | undefined, @Res() res: Response) {
     const base = apiUrl();
+    const keyParam = typeof k === 'string' && REPORT_KEY.test(k) ? `?k=${k}` : '';
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
            xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -44,7 +49,7 @@ export class AddinAssetsController {
   <FormSettings>
     <Form xsi:type="ItemRead">
       <DesktopSettings>
-        <SourceLocation DefaultValue="${base}/addins/outlook/commands.html" />
+        <SourceLocation DefaultValue="${base}/addins/outlook/commands.html${keyParam}" />
       </DesktopSettings>
     </Form>
   </FormSettings>
@@ -95,7 +100,7 @@ export class AddinAssetsController {
         <bt:Image id="icon80" DefaultValue="${base}/addins/outlook/icons/icon-80.png" />
       </bt:Images>
       <bt:Urls>
-        <bt:Url id="commands.url" DefaultValue="${base}/addins/outlook/commands.html" />
+        <bt:Url id="commands.url" DefaultValue="${base}/addins/outlook/commands.html${keyParam}" />
       </bt:Urls>
       <bt:ShortStrings>
         <bt:String id="groupLabel" DefaultValue="Humely" />
@@ -108,6 +113,8 @@ export class AddinAssetsController {
   </VersionOverrides>
 </OfficeApp>`;
     res.set('Content-Type', 'application/xml; charset=utf-8');
+    // The manifest of an organisation carries its key: never kept by a shared cache.
+    res.set('Cache-Control', 'no-store');
     res.send(xml);
   }
 
@@ -137,6 +144,15 @@ export class AddinAssetsController {
   commandsJs(@Res() res: Response) {
     res.set('Content-Type', 'application/javascript; charset=utf-8');
     res.send(`const HUMELY_API_URL = ${JSON.stringify(apiUrl())};
+// The organisation's key, given by the manifest to this page's URL (commands.html?k=…): without it a real report is not filed.
+const HUMELY_REPORT_KEY = (function () {
+  try {
+    var key = new URLSearchParams(window.location.search).get('k');
+    return key && /^[A-Za-z0-9_-]{20,200}$/.test(key) ? key : undefined;
+  } catch (e) {
+    return undefined;
+  }
+})();
 
 Office.onReady(() => {
   // Office.js requires this global to exist before the ribbon button can invoke it.
@@ -167,6 +183,7 @@ async function reportPhishing(event) {
       body: JSON.stringify({
         reporterEmail,
         reportToken,
+        reportKey: HUMELY_REPORT_KEY,
         subject: item.subject,
         senderEmail: item.from && item.from.emailAddress,
         messageId: item.internetMessageId,

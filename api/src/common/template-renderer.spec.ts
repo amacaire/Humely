@@ -132,3 +132,27 @@ describe('renderCampaignEmailBody — the "always leaves a way to click" safety 
     expect(rendered).toContain(clickUrl);
   });
 });
+
+describe('renderTemplate — a variable can never turn a link into code', () => {
+  const vars = (first_name: string) => ({ first_name, link: 'https://app.example/t/abc' });
+
+  it('neutralises a javascript: value brought by a variable inside a URL attribute', () => {
+    expect(renderTemplate('<a href="{{first_name}}">x</a>', vars('javascript:alert(1)'))).toBe('<a href="#">x</a>');
+    expect(renderTemplate("<a href='{{first_name}}'>x</a>", vars(' JaVaScRiPt:alert(1)'))).toBe('<a href="#">x</a>');
+    expect(renderTemplate('<img src="{{first_name}}">', vars('vbscript:msgbox'))).toBe('<img src="#">');
+  });
+
+  it('sees through what browsers ignore: tabs, line breaks, entities', () => {
+    expect(renderTemplate('<a href="{{first_name}}">x</a>', vars('java\tscript:alert(1)'))).toBe('<a href="#">x</a>');
+    expect(renderTemplate('<a href="java&#x09;script:{{first_name}}">x</a>', vars('alert(1)'))).toBe('<a href="#">x</a>');
+    expect(renderTemplate('<a href="javascript&colon;{{first_name}}">x</a>', vars('1'))).toBe('<a href="#">x</a>');
+    expect(renderTemplate('<a href="{{first_name}}">x</a>', vars('data:text/html,<script>1</script>'))).toBe('<a href="#">x</a>');
+  });
+
+  it('leaves ordinary links, mailto, and a small inline image alone — and the name in text is just text', () => {
+    expect(renderTemplate('<a href="{{link}}">{{first_name}}</a>', vars('javascript:alert(1)'))).toBe('<a href="https://app.example/t/abc">javascript:alert(1)</a>');
+    expect(renderTemplate('<a href="mailto:{{first_name}}@example.com">x</a>', vars('jean'))).toBe('<a href="mailto:jean@example.com">x</a>');
+    expect(renderTemplate('<img src="data:image/png;base64,AAAA"> {{first_name}}', vars('Jean'))).toBe('<img src="data:image/png;base64,AAAA"> Jean');
+    expect(renderTemplate('<img src="data:image/svg+xml;base64,PHN2Zz4="> {{first_name}}', vars('Jean'))).toBe('<img src="data:image/svg+xml;base64,PHN2Zz4="> Jean');
+  });
+});

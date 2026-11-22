@@ -1,12 +1,13 @@
 "use client";
 
-import { AlertTriangle, ArrowRight, CheckCircle2, Paperclip, RotateCcw, XCircle, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CheckCircle2, RotateCcw, XCircle, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { countBest, type Situation, type Tone, type ReflexGuideUi } from '../../lib/learning-reflexes';
 import { Marked } from './ReflexMarked';
+import { MiniMailbox } from './MiniMailbox';
 import { PrimaryButton, SecondaryButton } from './ui';
 
-type Props = { guide: ReflexGuideUi; situations: Situation[]; reflexNames: string[] };
+type Props = { guide: ReflexGuideUi; situations: Situation[]; reflexNames: string[]; onFinished?: () => void };
 
 const TONE: Record<Tone, { icon: LucideIcon; box: string; label: string }> = {
   best: { icon: CheckCircle2, box: 'border-emerald-600 bg-emerald-50 dark:border-emerald-500 dark:bg-emerald-950/40', label: 'text-emerald-800 dark:text-emerald-300' },
@@ -18,7 +19,7 @@ const TONE: Record<Tone, { icon: LucideIcon; box: string; label: string }> = {
  * Practice, one situation at a time. Graded locally and never recorded or scored — the real, tracked check is the quiz that follows —
  * so the point is the explanation after each choice, and a closing recap that repeats the lesson of every situation.
  */
-export function ReflexSituations({ guide, situations, reflexNames }: Props) {
+export function ReflexSituations({ guide, situations, reflexNames, onFinished }: Props) {
   const [index, setIndex] = useState(0);
   const [chosen, setChosen] = useState<Array<number | null>>(() => situations.map(() => null));
   const [finished, setFinished] = useState(false);
@@ -86,26 +87,11 @@ export function ReflexSituations({ guide, situations, reflexNames }: Props) {
         </ol>
       </div>
 
-      <div key={situation.id} className="lx-rise mt-6 grid gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-14">
+      <div key={situation.id} className="lx-rise mt-6 grid gap-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-12">
         <figure className="lg:sticky lg:top-6 lg:self-start">
-          <figcaption className="flex items-center justify-between gap-3 text-sm text-slate-600 dark:text-slate-400">
-            <span>{situation.place}</span>
-          </figcaption>
-          <div className="mt-3 overflow-hidden rounded-xl border border-slate-300 bg-white shadow-sm dark:border-slate-600 dark:bg-slate-900">
-            <p className="border-b border-dashed border-slate-300 bg-slate-100 px-4 py-1.5 text-xs font-semibold text-slate-600 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-400">{guide.fictional}</p>
-            <dl className="space-y-1 border-b border-slate-200 px-4 py-3 text-sm dark:border-slate-700">
-              <div className="flex gap-2"><dt className="w-12 shrink-0 text-slate-600 dark:text-slate-400">{guide.from}</dt><dd className="min-w-0 break-all text-slate-950 dark:text-slate-50"><span className="font-semibold">{situation.mail.fromName}</span> <span className="text-slate-700 dark:text-slate-300">&lt;<Marked parts={situation.mail.fromAddress} />&gt;</span></dd></div>
-              <div className="flex gap-2"><dt className="w-12 shrink-0 text-slate-600 dark:text-slate-400">{guide.subject}</dt><dd className="min-w-0 font-semibold text-slate-950 dark:text-slate-50">{situation.mail.subject}</dd></div>
-            </dl>
-            <div className="space-y-3 px-4 py-4 text-[15px] leading-6 text-slate-800 dark:text-slate-200">
-              {situation.mail.lines.map((line) => <p key={line}>{line}</p>)}
-              {situation.mail.button && <p><span className="inline-block rounded-md bg-slate-800 px-4 py-2 text-sm font-semibold text-white dark:bg-slate-200 dark:text-slate-900">{situation.mail.button}</span></p>}
-              {situation.mail.attachment && (
-                <p className="flex w-fit items-center gap-2 rounded-md border border-slate-300 px-3 py-2 text-sm dark:border-slate-600">
-                  <Paperclip size={14} aria-hidden /><span className="sr-only">{guide.attachment} : </span>{situation.mail.attachment}
-                </p>
-              )}
-            </div>
+          <figcaption className="text-sm text-slate-600 dark:text-slate-400">{situation.place}</figcaption>
+          <div className="mt-3">
+            <MiniMailbox mail={situation.mail} received={situation.reveal?.received} revealed={answered} guide={guide} />
           </div>
         </figure>
 
@@ -165,7 +151,11 @@ export function ReflexSituations({ guide, situations, reflexNames }: Props) {
                   <p className="text-sm font-semibold text-slate-600 dark:text-slate-400">{guide.reflexToKeep}{reflexNames[situation.reflex] ? ` : ${reflexNames[situation.reflex]}` : ''}</p>
                   <p className="mt-1 text-base font-semibold leading-7 text-slate-950 dark:text-slate-50">{situation.takeaway}</p>
                 </div>
-                <PrimaryButton onClick={() => (last ? setFinished(true) : setIndex(index + 1))}>
+                <PrimaryButton onClick={() => {
+                  if (!last) return setIndex(index + 1);
+                  setFinished(true);
+                  onFinished?.();
+                }}>
                   {last ? guide.seeResult : guide.nextSituation}<ArrowRight size={16} aria-hidden className="ml-2" />
                 </PrimaryButton>
               </div>

@@ -33,7 +33,7 @@ export default function DistributionPage() {
 
   const incoming = reseller.data?.links ?? [];
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
+    <div className="mx-auto max-w-[1450px] space-y-5">
       <div>
         <h2 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-slate-100">Distribution</h2>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Le lien entre un distributeur et ses revendeurs : des compteurs agrégés, rien de plus.</p>

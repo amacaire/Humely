@@ -117,22 +117,22 @@ export class TemplateGenerationService {
       });
     } catch (cause) {
       this.logger.error(`OpenRouter call failed: ${cause instanceof Error ? cause.message : cause}`);
-      throw new Error('L’assistant est momentanément indisponible. Réessayez dans un instant.');
+      throw new ServiceUnavailableException('L’assistant est momentanément indisponible. Réessayez dans un instant.');
     }
 
     const call = response.choices[0]?.message.tool_calls?.[0];
-    if (!call || call.type !== 'function') throw new Error('Le modèle n’a renvoyé aucun contenu exploitable.');
+    if (!call || call.type !== 'function') throw new ServiceUnavailableException('Le modèle n’a renvoyé aucun contenu exploitable.');
 
     let raw: RawTemplate;
     try {
       raw = JSON.parse(call.function.arguments) as RawTemplate;
     } catch {
-      throw new Error('Réponse du modèle invalide.');
+      throw new ServiceUnavailableException('Réponse du modèle invalide.');
     }
 
     const blocks = validateBlockDocument(buildBlockDocument({ ...raw, kind }));
     // A blank canvas is a valid document, but an empty GENERATION is a failure of the model, not a result.
-    if (blocks.blocks.length === 0) throw new Error('Le modèle n’a renvoyé aucun contenu exploitable.');
+    if (blocks.blocks.length === 0) throw new ServiceUnavailableException('Le modèle n’a renvoyé aucun contenu exploitable.');
     const name = typeof raw.name === 'string' ? raw.name : '';
     const subject = typeof raw.subject === 'string' ? raw.subject : '';
     return { name, subject, blocks };
@@ -188,11 +188,11 @@ export class TemplateGenerationService {
       });
     } catch (cause) {
       this.logger.error(`OpenRouter call failed: ${cause instanceof Error ? cause.message : cause}`);
-      throw new Error('L’assistant est momentanément indisponible. Réessayez dans un instant.');
+      throw new ServiceUnavailableException('L’assistant est momentanément indisponible. Réessayez dans un instant.');
     }
 
     const text = response.choices[0]?.message.content?.trim();
-    if (!text) throw new Error('Le modèle n’a renvoyé aucun contenu exploitable.');
+    if (!text) throw new ServiceUnavailableException('Le modèle n’a renvoyé aucun contenu exploitable.');
     return text;
   }
 }

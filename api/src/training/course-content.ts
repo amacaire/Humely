@@ -156,6 +156,15 @@ export type MatchMechanism = { id: string; label: string; definition: string; re
 export type MatchCard = { id: string; text: string; source: string; mechanismId: string; explanation: string };
 export type MatchingGameItem = { id: string; type: 'MATCHING_GAME'; title: string; subtitle: string; intro: string; rules: string[]; mechanisms: MatchMechanism[]; cards: MatchCard[]; debrief: string };
 
+// Elements to link: two columns, the learner draws a line from each left element to the right one it goes with (a term and its
+// definition, a situation and the right reflex…). Each pair is one left text and the right text it is matched to; the interface shows the
+// right column in another order. Like the interactive exercises it is practice with feedback, not a graded question: the pairs travel with
+// the document and the interface checks the links in the learner's browser.
+export const MIN_ASSOCIATION_PAIRS = 2;
+export const MAX_ASSOCIATION_PAIRS = 8;
+export type AssociationPair = { id: string; left: string; right: string };
+export type AssociationItem = { id: string; type: 'ASSOCIATION'; title: string; instruction: string; pairs: AssociationPair[]; debrief: string };
+
 // A password-strength and cracking-time simulator. The calculation lives in the web app and runs in the learner's browser (the typed password never
 // reaches the server, which is why the item holds no password and no result): the document only carries the texts around it. Practice with
 // feedback, like INBOX_INVESTIGATION — not a graded question.
@@ -179,7 +188,7 @@ export const VIDEO_SOURCES = ['upload', 'embed'] as const;
 export type VideoSource = (typeof VIDEO_SOURCES)[number];
 export type VideoItem = { id: string; type: 'VIDEO'; title: string; description: string; source: VideoSource; assetId: string; embedUrl: string; posterUrl: string; captionsAssetId: string; transcript: string; mustWatch: boolean };
 
-export type CourseItem = SlideItem | KeyPointItem | SecurityTipItem | ChecklistItem | SummaryItem | QuestionItem | EmailHotspotItem | InboxInvestigationItem | ScenarioItem | MatchingGameItem | PasswordSimulatorItem | EngagementItem | DocumentItem | VideoItem;
+export type CourseItem = SlideItem | KeyPointItem | SecurityTipItem | ChecklistItem | SummaryItem | QuestionItem | EmailHotspotItem | InboxInvestigationItem | ScenarioItem | MatchingGameItem | AssociationItem | PasswordSimulatorItem | EngagementItem | DocumentItem | VideoItem;
 export type CourseSection = { id: string; title: string; items: CourseItem[] };
 export type CourseDocument = { version: 1; objectives: string[]; sections: CourseSection[]; settings?: CourseSettings };
 
@@ -220,6 +229,7 @@ export const MAX_ITEMS_PER_COURSE = 100;
 // What a whole saved course may weigh once serialised (the request body limit for the content route is set just above it, see main.ts).
 export const MAX_COURSE_CONTENT_BYTES = 1_500_000;
 const MAX_SHORT_TEXT = 200; // title, question prompt
+const MAX_ASSOCIATION_TEXT = 160; // one side of a pair to link
 const MAX_LONG_TEXT = 2000; // body, description, explanations
 const MAX_TRANSCRIPT = 20_000;
 const MAX_LIST_ITEM_TEXT = 300; // one checklist/summary line, one objective
@@ -467,6 +477,16 @@ function validateMatchCard(raw: unknown, field: string): MatchCard {
   };
 }
 
+function validateAssociationPair(raw: unknown, field: string): AssociationPair {
+  if (!isPlainObject(raw)) throw new CourseContentError(`${field}: paire invalide.`);
+  return {
+    id: checkId(raw.id, `${field}.id`),
+    // Short on purpose: each text sits in a button of a two-column layout. Completeness (both sides written) is a publish-time rule.
+    left: checkString(raw.left ?? '', `${field}.left`, MAX_ASSOCIATION_TEXT),
+    right: checkString(raw.right ?? '', `${field}.right`, MAX_ASSOCIATION_TEXT),
+  };
+}
+
 function validateItem(raw: unknown): CourseItem {
   if (!isPlainObject(raw)) throw new CourseContentError('Contenu invalide.');
   const id = checkId(raw.id, 'id');
@@ -534,6 +554,19 @@ function validateItem(raw: unknown): CourseItem {
         rules: checkStringList(raw.rules ?? [], 'rules', MAX_LIST_ITEMS, MAX_LIST_ITEM_TEXT),
         mechanisms,
         cards,
+        debrief: checkString(raw.debrief ?? '', 'debrief', MAX_LONG_TEXT),
+      };
+    }
+    case 'ASSOCIATION': {
+      if (!Array.isArray(raw.pairs) || raw.pairs.length > MAX_ASSOCIATION_PAIRS) throw new CourseContentError(`${id}: au plus ${MAX_ASSOCIATION_PAIRS} paires.`);
+      const pairs = raw.pairs.map((pair, i) => validateAssociationPair(pair, `${id}.pairs[${i}]`));
+      if (new Set(pairs.map((pair) => pair.id)).size !== pairs.length) throw new CourseContentError(`${id}: identifiants de paire en double.`);
+      return {
+        id,
+        type: 'ASSOCIATION',
+        title: checkString(raw.title ?? '', 'title', MAX_SHORT_TEXT),
+        instruction: checkString(raw.instruction ?? '', 'instruction', MAX_LONG_TEXT),
+        pairs,
         debrief: checkString(raw.debrief ?? '', 'debrief', MAX_LONG_TEXT),
       };
     }
@@ -657,6 +690,10 @@ export function validateForPublish(doc: CourseDocument): PublishValidation {
   if (games.some((g) => g.cards.some((c) => !c.explanation.trim()))) warnings.push('Une carte d’un jeu d’association n’a pas d’explication pour l’apprenant.');
   if (games.some((g) => g.mechanisms.some((m) => !m.definition.trim()))) warnings.push('Un mécanisme d’un jeu d’association n’a pas de définition.');
 
+  const associations = allItems.filter((item): item is AssociationItem => item.type === 'ASSOCIATION');
+  for (const message of associationPublishIssues(associations)) blocking.push(message);
+  if (associations.some((a) => !a.title.trim())) warnings.push('Des éléments à relier n’ont pas de titre.');
+
   const documents = allItems.filter((item): item is DocumentItem => item.type === 'DOCUMENT');
   if (documents.some((d) => !d.assetId)) blocking.push('Un document n’a pas de fichier : importez un PDF.');
   if (documents.some((d) => !d.title.trim())) warnings.push('Un document n’a pas de titre.');
@@ -680,7 +717,7 @@ export function validateForPublish(doc: CourseDocument): PublishValidation {
   let readingRun = 0;
   let longRun = false;
   for (const item of allItems) {
-    if (item.type === 'QUESTION' || item.type === 'INBOX_INVESTIGATION' || item.type === 'SCENARIO' || item.type === 'MATCHING_GAME' || item.type === 'EMAIL_HOTSPOT' || item.type === 'PASSWORD_SIMULATOR' || item.type === 'ENGAGEMENT') readingRun = 0;
+    if (item.type === 'QUESTION' || item.type === 'INBOX_INVESTIGATION' || item.type === 'SCENARIO' || item.type === 'MATCHING_GAME' || item.type === 'ASSOCIATION' || item.type === 'EMAIL_HOTSPOT' || item.type === 'PASSWORD_SIMULATOR' || item.type === 'ENGAGEMENT') readingRun = 0;
     else if (++readingRun > 8) longRun = true;
   }
   if (longRun) suggestions.push('Plus de huit contenus de lecture d’affilée : intercalez une question ou un exercice pour garder l’attention.');
@@ -688,6 +725,20 @@ export function validateForPublish(doc: CourseDocument): PublishValidation {
   if (watched !== -1 && !allItems.slice(watched + 1).some((item) => item.type === 'QUESTION')) suggestions.push('Une vidéo à regarder en entier n’est suivie d’aucune question : avoir regardé ne prouve pas avoir compris.');
 
   return { blocking, warnings, suggestions };
+}
+
+/** What makes elements to link unplayable: too few pairs, an empty side, or the same text twice on one side (the learner could not tell
+ * which one is meant). One message per kind of problem. */
+export function associationPublishIssues(items: AssociationItem[]): string[] {
+  const issues = new Set<string>();
+  const key = (text: string) => text.trim().toLowerCase();
+  for (const item of items) {
+    if (item.pairs.length < MIN_ASSOCIATION_PAIRS) issues.add(`Des éléments à relier doivent contenir au moins ${MIN_ASSOCIATION_PAIRS} paires.`);
+    if (item.pairs.some((pair) => !pair.left.trim() || !pair.right.trim())) issues.add('Des éléments à relier ont un côté sans texte.');
+    const filled = (side: 'left' | 'right') => item.pairs.map((pair) => key(pair[side])).filter(Boolean);
+    if (['left', 'right'].some((side) => new Set(filled(side as 'left' | 'right')).size !== filled(side as 'left' | 'right').length)) issues.add('Des éléments à relier ont deux éléments identiques du même côté.');
+  }
+  return [...issues];
 }
 
 /** What makes an association game unplayable: too few mechanisms or no card, an empty label or extract, a card pointing at a mechanism

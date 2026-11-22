@@ -3,6 +3,7 @@
 // organisation decides for itself (rights, hierarchy, last owner, MFA, module…), and these helpers only read the verdicts back.
 
 import type { OrgStatus, Role, SubscriptionState } from './portfolio-view';
+import { tx } from './i18n';
 
 // ── Grouped actions ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -247,11 +248,11 @@ export function paletteEntries(query: string, quick: QuickResponse | undefined, 
   const norm = (v: string) => v.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   const q = norm(query.trim());
   const client = (c: QuickClient, hint: string): PaletteEntry => ({ kind: 'client', key: `client:${c.id}`, label: c.name, hint, client: c });
-  const pageEntries = pages.filter((p) => !q || norm(`${p.label} ${p.keywords ?? ''}`).includes(q)).map((p): PaletteEntry => ({ kind: 'page', key: `page:${p.href}`, label: p.label, hint: 'Page', href: p.href }));
-  if (q) return [...(quick?.results ?? []).map((c) => client(c, c.status === 'ACTIVE' ? 'Client' : 'Client suspendu')), ...pageEntries];
+  const pageEntries = pages.filter((p) => !q || norm(`${p.label} ${p.keywords ?? ''}`).includes(q)).map((p): PaletteEntry => ({ kind: 'page', key: `page:${p.href}`, label: p.label, hint: tx('Page'), href: p.href }));
+  if (q) return [...(quick?.results ?? []).map((c) => client(c, c.status === 'ACTIVE' ? tx('Client') : tx('Client suspendu'))), ...pageEntries];
   const pinned = quick?.favorites ?? [];
   const pinnedIds = new Set(pinned.map((c) => c.id));
-  return [...pinned.map((c) => client(c, 'Épinglé')), ...(quick?.recent ?? []).filter((c) => !pinnedIds.has(c.id)).map((c) => client(c, 'Récent')), ...pageEntries];
+  return [...pinned.map((c) => client(c, tx('Épinglé'))), ...(quick?.recent ?? []).filter((c) => !pinnedIds.has(c.id)).map((c) => client(c, tx('Récent'))), ...pageEntries];
 }
 
 /** Which entry an arrow key lands on: wraps around, never out of range, safe on an empty list. */

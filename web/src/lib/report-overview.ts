@@ -1,3 +1,5 @@
+import { tr, tx } from './i18n';
+import { decimal, withPercent } from './format-locale';
 import type { FunnelStep } from '../components/analytics/FunnelChart';
 
 /** `previous`/`delta` are null when there is nothing to compare with (api/src/reports/comparison.ts) — never a misleading 0. */
@@ -6,9 +8,9 @@ export type Kpi = { value: number; previous: number | null; delta: number | null
 export type ComparisonReason = 'NO_PREVIOUS_DATA' | 'CAMPAIGN_SELECTION' | 'SINGLE_CAMPAIGN';
 /** Same wording as api/src/reports/comparison.ts, shown when a report carries no evolution. */
 export const COMPARISON_REASON_LABELS: Record<ComparisonReason, string> = {
-  NO_PREVIOUS_DATA: 'aucune simulation envoyée sur la période précédente',
-  CAMPAIGN_SELECTION: 'comparaison indisponible pour une sélection de campagnes',
-  SINGLE_CAMPAIGN: 'rapport d’une seule campagne',
+  NO_PREVIOUS_DATA: tx('aucune simulation envoyée sur la période précédente'),
+  CAMPAIGN_SELECTION: tx('comparaison indisponible pour une sélection de campagnes'),
+  SINGLE_CAMPAIGN: tx('rapport d’une seule campagne'),
 };
 
 /** The shape ReportsService.getOverview()/getOverviewForRange() returns (api/src/reports/reports.service.ts) — shared by
@@ -55,7 +57,7 @@ export function submissionOnMeasurableSends(overview: Pick<ReportOverview, 'coun
   return { rate: overview.counts.submitted / base, base };
 }
 
-export const STATUS_LABELS: Record<string, string> = { DRAFT: 'Brouillon', SCHEDULED: 'Planifiée', QUEUED: 'En file', RUNNING: 'En cours', PAUSED: 'En pause', COMPLETED: 'Terminée', CANCELLED: 'Annulée', FAILED: 'Échec' };
+export const STATUS_LABELS: Record<string, string> = { DRAFT: tx('Brouillon'), SCHEDULED: tx('Planifiée'), QUEUED: tx('En file'), RUNNING: tx('En cours'), PAUSED: tx('En pause'), COMPLETED: tx('Terminée'), CANCELLED: tx('Annulée'), FAILED: tx('Échec') };
 
 export const BEHAVIOR_LABELS: Record<string, { label: string; color: string }> = {
   IGNORED: { label: 'Ignoré', color: '#3b82f6' },
@@ -65,8 +67,8 @@ export const BEHAVIOR_LABELS: Record<string, { label: string; color: string }> =
   REPORTED: { label: 'Signalé avant tout clic', color: '#10b981' },
 };
 
-export const percent = (v: number) => `${(v * 100).toFixed(1).replace('.', ',')} %`;
-export const points = (v: number | null) => (v === null ? '' : `${Math.abs(Math.round(v * 100))} pts`);
+export const percent = (v: number) => withPercent(decimal(v * 100));
+export const points = (v: number | null) => (v === null ? '' : tr('{count} pts', { count: Math.abs(Math.round(v * 100)) }));
 
 // --- report archive (Rapports → Archives des rapports) --------------------------------------------------------------------
 

@@ -14,19 +14,33 @@
 export const PRODUCT_MODULES = ['SIMULATOR', 'TRAINING', 'RISK', 'SENTINEL'] as const;
 export type ProductModule = (typeof PRODUCT_MODULES)[number];
 
-/** Plans a customer can buy by itself (Stripe Checkout). */
-export const SELF_SERVE_PLAN_IDS = ['essentiel', 'pro'] as const;
+/**
+ * Plans a customer can buy by itself (Stripe Checkout), at a published price that depends on the headcount. Entreprise joined them on 2026-11-17: it is priced like the
+ * other two (per collaborator, graduated, monthly floor, annual = 10 months billed) up to its own self-serve ceiling (`PlanPrice.maxSelfServeEmployees`); above it, and for
+ * special terms, the offer is still a quote. A negotiated CONTRACT (billing_mode = 'CONTRACT', set by Humely staff) remains possible and is never touched by self-serve billing.
+ */
+export const SELF_SERVE_PLAN_IDS = ['essentiel', 'pro', 'entreprise'] as const;
 export type SelfServePlanId = (typeof SELF_SERVE_PLAN_IDS)[number];
-/** Plans an organisation can hold. `entreprise` is never self-serve: it exists only as a contract set by Humely staff. */
-export const PLAN_IDS = [...SELF_SERVE_PLAN_IDS, 'entreprise'] as const;
+/** Plans an organisation can hold. */
+export const PLAN_IDS = SELF_SERVE_PLAN_IDS;
 export type PlanId = (typeof PLAN_IDS)[number];
+/**
+ * Plans a reseller can assign to a client it bills wholesale. Entreprise is NOT one of them yet: the margin guard (a minimum net price per collaborator and per tier) has
+ * no value for it, and a reseller discount on the premium plan has not been decided. A reseller client who needs Entreprise is a CONTRACT (decision, 2026-11-17).
+ */
+export const WHOLESALE_PLAN_IDS = ['essentiel', 'pro'] as const;
+export type WholesalePlanId = (typeof WHOLESALE_PLAN_IDS)[number];
 
 export type BillingPeriod = 'monthly' | 'annual';
 export const BILLING_PERIODS: readonly BillingPeriod[] = ['monthly', 'annual'];
 
 /** `upTo` is the LAST headcount (inclusive) the tier prices; null = no upper bound. `unitCents` is the monthly price of ONE person in that tier. */
 export type Tier = { upTo: number | null; unitCents: number };
-export type PlanPrice = { tiers: Tier[]; floorCents: number };
+/**
+ * `maxSelfServeEmployees`: this plan's own self-serve ceiling, when it differs from the book's (Entreprise is sold online up to 2 000 collaborators while the book's
+ * default stops lower or higher). Above it the plan has no online price: it is a quote.
+ */
+export type PlanPrice = { tiers: Tier[]; floorCents: number; maxSelfServeEmployees?: number };
 export type PriceBook = {
   version: string;
   status: 'ACTIVE' | 'DRAFT';
@@ -35,7 +49,7 @@ export type PriceBook = {
   /** Months NOT billed when paying annually: 2 means 10 months are billed for 12 of service. */
   annualMonthsOffered: number;
   minEmployees: number;
-  /** Above this headcount the self-serve price stops and the offer is a quote (Entreprise). */
+  /** Above this headcount the self-serve price stops and the offer is a quote. A plan may set its own ceiling (`PlanPrice.maxSelfServeEmployees`). */
   maxSelfServeEmployees: number;
   plans: Record<SelfServePlanId, PlanPrice>;
 };
@@ -55,6 +69,10 @@ const BOOK_V1: PriceBook = {
   plans: {
     essentiel: { tiers: [{ upTo: null, unitCents: 200 }], floorCents: 3_900 },
     pro: { tiers: [{ upTo: null, unitCents: 400 }], floorCents: 7_900 },
+    // Entreprise = Pro + 25 % per collaborator (5,00 € against 4,00 €), flat like the rest of this book, so it is never cheaper than Pro at any headcount (tested). Floor 149 €:
+    // what 30 collaborators cost, so that a very small team does not pay the premium for features it will not use. Online up to 2 000 collaborators, a quote above.
+    // PROVISIONAL like the whole book: the premium is a hypothesis (STRATEGIE_ENTREPRISE_HUMELY.md §4), not a measured willingness to pay.
+    entreprise: { tiers: [{ upTo: null, unitCents: 500 }], floorCents: 14_900, maxSelfServeEmployees: 2_000 },
   },
 };
 
@@ -75,8 +93,20 @@ const BOOK_V2_PROPOSED: PriceBook = {
   plans: {
     essentiel: { tiers: [{ upTo: 50, unitCents: 200 }, { upTo: 200, unitCents: 170 }, { upTo: 500, unitCents: 140 }], floorCents: 2_900 },
     pro: { tiers: [{ upTo: 50, unitCents: 400 }, { upTo: 200, unitCents: 340 }, { upTo: 500, unitCents: 280 }], floorCents: 5_900 },
+    // Entreprise = Pro + 25 % on each of Pro's three tiers (5,00 / 4,25 / 3,50 €), then two volume tiers that Pro does not have: Pro stops at 500 in this book, Entreprise carries
+    // on to 2 000 (3,00 € from 501, 2,60 € from 1 001). Same 149 € floor and 2 000 ceiling as in v1.
+    entreprise: {
+      tiers: [{ upTo: 50, unitCents: 500 }, { upTo: 200, unitCents: 425 }, { upTo: 500, unitCents: 350 }, { upTo: 1_000, unitCents: 300 }, { upTo: 2_000, unitCents: 260 }],
+      floorCents: 14_900,
+      maxSelfServeEmployees: 2_000,
+    },
   },
 };
+
+/** The self-serve ceiling of one plan in one book: its own when it has one, the book's otherwise. */
+export function selfServeCeiling(book: PriceBook, plan: SelfServePlanId): number {
+  return book.plans[plan].maxSelfServeEmployees ?? book.maxSelfServeEmployees;
+}
 
 export const PRICE_BOOKS: Record<string, PriceBook> = { [BOOK_V1.version]: BOOK_V1, [BOOK_V2_PROPOSED.version]: BOOK_V2_PROPOSED };
 /** The book new subscriptions and the public site use. VALIDATION: the founder's call. */
@@ -101,6 +131,7 @@ export const FEATURES = {
   'reports.archive': { label: 'Archives de rapports', description: 'Instantanés mensuels et trimestriels figés, envoyés par e-mail.' },
   'directory.sync': { label: 'Synchronisation d’annuaire', description: 'Import et mise à jour des collaborateurs depuis Microsoft Entra ID.' },
   'roles.custom': { label: 'Rôles personnalisés', description: 'Rôles et permissions fines pour votre équipe d’administration.' },
+  'audit.export': { label: 'Export du journal d’audit', description: 'Le journal des actions d’administration (qui a fait quoi, quand) téléchargeable en CSV, pour un auditeur ou un dossier de conformité.' },
 } as const;
 export type Feature = keyof typeof FEATURES;
 export const FEATURE_KEYS = Object.keys(FEATURES) as Feature[];
@@ -163,10 +194,17 @@ const UNLIMITED_BUT_SAFEGUARDED: QuotaLimits = { DAY: AI_SAFEGUARD_DAILY, MONTH:
  * (custom roles, contract terms; SSO once built). To move a feature between plans, edit the lists below: that is the whole change (then `commercial:sync`).
  */
 const EVERYTHING = { modules: PRODUCT_MODULES, features: FEATURE_KEYS } as const;
-/** AI requests per month (founder decision, PROVISIONAL until the cost per request is known): Essentiel 50, Pro 300. Entreprise: negotiated, through grants. */
-export const AI_MONTHLY_REQUESTS = { essentiel: 50, pro: 300 } as const;
+/**
+ * AI requests per month (PROVISIONAL until the cost per request is known): Essentiel 50, Pro 300 (founder decisions), Entreprise 1 000 (2026-11-17: a self-serve Entreprise
+ * needs a number to be bought on, and an open-ended quota on a plan anyone can subscribe to is an open-ended cost). Organisations under a negotiated CONTRACT keep the quota
+ * they always had (`CONTRACT_QUOTAS`): moving to a published price never takes something away from an existing contract.
+ */
+export const AI_MONTHLY_REQUESTS = { essentiel: 50, pro: 300, entreprise: 1_000 } as const;
 const AI_ESSENTIEL: QuotaLimits = { DAY: AI_SAFEGUARD_DAILY, MONTH: AI_MONTHLY_REQUESTS.essentiel };
 const AI_PRO: QuotaLimits = { DAY: AI_SAFEGUARD_DAILY, MONTH: AI_MONTHLY_REQUESTS.pro };
+const AI_ENTREPRISE: QuotaLimits = { DAY: AI_SAFEGUARD_DAILY, MONTH: AI_MONTHLY_REQUESTS.entreprise };
+/** The quotas of an organisation under a negotiated Entreprise contract: unchanged by the published Entreprise plan (only the daily technical safeguard applies; raised or lowered by grants). */
+export const CONTRACT_QUOTAS: Record<QuotaKey, QuotaLimits> = { 'ai.requests': UNLIMITED_BUT_SAFEGUARDED };
 export const PLAN_ENTITLEMENTS: Record<PlanId, PlanEntitlements> = {
   // Essentiel "prove": Simulation, Sensibilisation, and the global Risque humain score with its trend (no detail).
   essentiel: {
@@ -180,8 +218,9 @@ export const PLAN_ENTITLEMENTS: Record<PlanId, PlanEntitlements> = {
     features: ['programs.automation', 'league', 'risk.detail', 'password.health', 'course.studio', 'ai.assistant', 'reports.archive', 'directory.sync'],
     quotas: { 'ai.requests': AI_PRO },
   },
-  // Contract plan: everything, negotiated by Humely staff. Its limits come from grants (see entitlements.ts), never from this file.
-  entreprise: { ...EVERYTHING, quotas: { 'ai.requests': UNLIMITED_BUT_SAFEGUARDED } },
+  // Entreprise "governs": everything of Pro plus the governance functions (custom roles, audit-log export; SSO once built) and a larger AI quota. Sold online at a published
+  // price; a negotiated contract (billing_mode CONTRACT) resolves to the same functions but keeps its own quotas (CONTRACT_QUOTAS).
+  entreprise: { ...EVERYTHING, quotas: { 'ai.requests': AI_ENTREPRISE } },
 };
 
 /** Which plan is the cheapest one that includes each feature / module: what an upgrade message points to. */
@@ -244,11 +283,13 @@ export const COMMERCIAL_RULES = {
 
 // ── Marketing copy (read by the public pricing page; kept next to the prices it describes) ──────────────────────────────────────────
 
-export type PlanMarketing = { name: string; tagline: string; highlight: boolean; includes: string[]; ctaLabel: string };
+/** `role`: the one word that says what the plan is for (Essentiel proves, Pro steers, Entreprise governs): the first thing a visitor reads on its card. */
+export type PlanMarketing = { name: string; role: string; tagline: string; highlight: boolean; includes: string[]; ctaLabel: string };
 
 export const PLAN_MARKETING: Record<PlanId, PlanMarketing> = {
   essentiel: {
     name: 'Essentiel',
+    role: 'Lancer',
     tagline: 'Pour lancer une sensibilisation sérieuse sans y consacrer de temps.',
     highlight: false,
     includes: [
@@ -266,6 +307,7 @@ export const PLAN_MARKETING: Record<PlanId, PlanMarketing> = {
   },
   pro: {
     name: 'Pro',
+    role: 'Piloter',
     tagline: 'Pour automatiser la formation et piloter le risque humain dans la durée.',
     highlight: true,
     includes: [
@@ -287,18 +329,19 @@ export const PLAN_MARKETING: Record<PlanId, PlanMarketing> = {
     ctaLabel: 'Essayer Pro 14 jours',
   },
   // Entreprise copy: what exists today is listed as such; what is decided but not shipped (SSO) carries its availability wording. No service level, no certification, no DPA
-  // (a contract document is not listed as a feature until it exists and is ready to sign).
+  // (a contract document is not listed as a feature until it exists and is ready to sign). The terms above the self-serve ceiling are told by the pricing page, not listed here.
   entreprise: {
     name: 'Entreprise',
-    tagline: 'Pour les organisations de grande taille ou aux besoins spécifiques, sur devis.',
+    role: 'Gouverner',
+    tagline: 'Pour les organisations qui doivent encadrer les accès, rendre des comptes et former à grande échelle.',
     highlight: false,
     includes: [
       'Tout ce qui est inclus dans Pro',
-      'Tarif négocié selon votre volume',
       'Rôles personnalisés et permissions fines',
+      'Export du journal d’audit en CSV',
+      `Assistant IA : ${AI_MONTHLY_REQUESTS.entreprise.toLocaleString('fr-FR')} requêtes par mois`,
       `Authentification unique (SSO) : ${PLANNED_FEATURES.sso.availability.toLowerCase()}`,
-      'Facturation et conditions adaptées à votre organisation',
     ],
-    ctaLabel: 'Demander un devis',
+    ctaLabel: 'Essayer Entreprise 14 jours',
   },
 };

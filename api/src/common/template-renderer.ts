@@ -53,9 +53,43 @@ const VARIABLE_PATTERN = /\{\{\s*([a-zA-Z_]+)\s*\}\}/g;
  */
 export function renderTemplate(content: string, variables: TemplateVariables): string {
   const lookup: Record<string, string | undefined> = { ...variables, date: formatCampaignDate(), date_time: formatCampaignDateTime() };
-  return content.replace(VARIABLE_PATTERN, (match, name: string) => {
+  let substituted = false;
+  const rendered = content.replace(VARIABLE_PATTERN, (match, name: string) => {
     const value = lookup[name];
-    return value !== undefined ? escapeHtml(value) : match;
+    if (value === undefined) return match;
+    substituted = true;
+    return escapeHtml(value);
+  });
+  // Escaping is enough in text, not in a URL: a variable written inside href="…" takes a person's name or company as it was imported or
+  // synchronised from a directory — "javascript:…" would then be a link. The stored template was sanitised; what the variables bring is
+  // checked here, after substitution.
+  return substituted ? neutralizeDangerousUrls(rendered) : rendered;
+}
+
+const URL_ATTRIBUTE = /(\s(?:href|src|action|formaction|xlink:href|background|poster)\s*=\s*)("[^"]*"|'[^']*'|[^\s>]+)/gi;
+
+function decodeEntities(value: string): string {
+  return value
+    .replace(/&#x([0-9a-f]+);?/gi, (_m, hex: string) => String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10ffff)))
+    .replace(/&#(\d+);?/g, (_m, dec: string) => String.fromCodePoint(Math.min(Number(dec), 0x10ffff)))
+    .replace(/&colon;/gi, ':')
+    .replace(/&(tab|newline);/gi, ' ');
+}
+
+/** Whether a URL, as a browser reads it (entities decoded, invisible characters dropped), runs code instead of going somewhere. */
+export function isDangerousUrl(raw: string): boolean {
+  // eslint-disable-next-line no-control-regex -- browsers ignore these inside a scheme ("java\tscript:" is "javascript:")
+  const normalised = decodeEntities(raw).replace(/[\u0000-\u0020\u007f-\u009f]/g, '').toLowerCase();
+  // An image cannot run code from an <img>; a top-level data: navigation is blocked by browsers. Only other data: types are refused.
+  if (/^data:image\//.test(normalised)) return false;
+  return /^(javascript|vbscript|livescript|data):/.test(normalised);
+}
+
+/** Every href/src/action whose value would run code becomes "#": the page or message keeps its look, the link leads nowhere. */
+export function neutralizeDangerousUrls(html: string): string {
+  return html.replace(URL_ATTRIBUTE, (match, prefix: string, quoted: string) => {
+    const value = /^["']/.test(quoted) ? quoted.slice(1, -1) : quoted;
+    return isDangerousUrl(value) ? `${prefix}"#"` : match;
   });
 }
 

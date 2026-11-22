@@ -6,6 +6,7 @@ import { Check, ChevronsUpDown, Loader2, Plus, Search, Settings2 } from 'lucide-
 import { OrgAvatar } from './OrgAvatar';
 import { RoleBadge } from './RoleBadge';
 import { CreateOrganizationModal } from './CreateOrganizationModal';
+import { useT } from '../lib/i18n';
 
 import type { OrgSubscription } from '../lib/portfolio';
 
@@ -30,6 +31,7 @@ export function OrgSwitcher({
   /** Where the panel opens relative to the button: "above" when the switcher sits at the bottom of the sidebar. */
   placement?: 'below' | 'above';
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [switchingId, setSwitchingId] = useState<string | null>(null);
@@ -92,7 +94,7 @@ export function OrgSwitcher({
         <OrgAvatar id={currentOrgId} name={currentOrgName} logoUrl={organizations.find((o) => o.id === currentOrgId)?.logoUrl} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-xs font-semibold text-slate-800 dark:text-slate-200">{currentOrgName}</span>
-          <span className="text-[10px] text-slate-600 dark:text-slate-400">Organisation</span>
+          <span className="text-[10px] text-slate-600 dark:text-slate-400">{t('Organisation')}</span>
         </span>
         <ChevronsUpDown size={14} className="shrink-0 text-slate-400 dark:text-slate-500" />
       </button>
@@ -110,7 +112,7 @@ export function OrgSwitcher({
                   ref={searchRef}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Rechercher une organisation…"
+                  placeholder={t('Rechercher une organisation…')}
                   className="w-full bg-transparent text-xs outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500"
                 />
               </div>
@@ -118,7 +120,7 @@ export function OrgSwitcher({
           )}
 
           <div className="max-h-[280px] overflow-y-auto py-1">
-            {filtered.length === 0 && <p className="px-3.5 py-4 text-center text-xs text-slate-400 dark:text-slate-500">Aucune organisation trouvée.</p>}
+            {filtered.length === 0 && <p className="px-3.5 py-4 text-center text-xs text-slate-400 dark:text-slate-500">{t('Aucune organisation trouvée.')}</p>}
             {filtered.map((org) => {
               const isCurrent = org.id === currentOrgId;
               const isSwitching = switchingId === org.id;
@@ -151,7 +153,7 @@ export function OrgSwitcher({
                   className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   <span className="flex h-6 w-6 items-center justify-center rounded-md border border-dashed border-slate-300 dark:border-slate-700 text-slate-400 dark:text-slate-500"><Plus size={13} /></span>
-                  Créer une organisation
+                  {t('Créer une organisation')}
                 </button>
               )}
               {organizations.length > 1 && (
@@ -161,7 +163,7 @@ export function OrgSwitcher({
                   className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   <span className="flex h-6 w-6 items-center justify-center rounded-md text-slate-400 dark:text-slate-500"><Settings2 size={13} /></span>
-                  Gérer les organisations
+                  {t('Gérer les organisations')}
                 </Link>
               )}
             </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, ChevronDown, ShieldCheck } from 'lucide-react';
+import { ArrowRight, ShieldCheck } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { UiDict } from '../../lib/learning-i18n';
 import { splitHeadline } from '../../lib/learning-hero';
@@ -105,17 +105,6 @@ export function RevealScreen({ moment, ui, onStart }: { moment: TeachableMoment;
         <section aria-labelledby="lx-next" className="border-t border-slate-200 pt-12 text-center dark:border-slate-800 sm:pt-16">
           <h2 id="lx-next" className="mx-auto max-w-xl text-balance text-2xl font-bold leading-tight tracking-tight text-slate-950 dark:text-slate-50 sm:text-3xl">{ui.closingTitle}</h2>
           <div className="mt-7 flex justify-center"><StartButton onClick={onStart}>{ui.closingCta}</StartButton></div>
-          {moment.timeline.length > 0 && (
-            <details className="group mx-auto mt-10 max-w-md text-left">
-              <summary className="mx-auto flex min-h-11 w-fit cursor-pointer list-none items-center gap-1.5 text-sm font-semibold text-slate-700 outline-offset-4 focus-visible:outline-2 focus-visible:outline-(--lx-accent) dark:text-slate-300 [&::-webkit-details-marker]:hidden">
-                {ui.replayTimeline}
-                <ChevronDown size={16} aria-hidden className="transition-transform group-open:rotate-180 motion-reduce:transition-none" />
-              </summary>
-              <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm leading-6 text-slate-700 dark:text-slate-300">
-                {moment.timeline.map((step) => <li key={step.title}>{step.title}</li>)}
-              </ol>
-            </details>
-          )}
         </section>
       </div>
     </div>

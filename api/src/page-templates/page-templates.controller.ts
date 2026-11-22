@@ -9,6 +9,7 @@ import { AuditService } from '../audit/audit.service';
 import { DatabaseService } from '../db/database.service';
 import { CreatePageTemplateDto, SetActiveDto, SetNextPageDto, TranslateTemplateDto, UpdatePageTemplateDto } from './dto';
 import { PageTemplatesService } from './page-templates.service';
+import { LooseUuidPipe } from '../risk/loose-uuid.pipe';
 
 @Controller('api/v1/page-templates')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
@@ -28,7 +29,7 @@ export class PageTemplatesController {
 
   @Get(':id')
   @RequirePermissions('templates.view')
-  get(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+  get(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string) {
     return this.service.get(this.tenantService.requireTenantId(req.user), id);
   }
 
@@ -36,7 +37,7 @@ export class PageTemplatesController {
    * for why this must NOT go through PreviewController's draft-content sanitizer. */
   @Get(':id/preview')
   @RequirePermissions('templates.view')
-  preview(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+  preview(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string) {
     return this.service.renderPreview(this.tenantService.requireTenantId(req.user), id);
   }
 
@@ -51,7 +52,7 @@ export class PageTemplatesController {
 
   @Post(':id/duplicate')
   @RequirePermissions('templates.create')
-  async duplicate(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+  async duplicate(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const template = await this.service.duplicate(organizationId, req.user!.sub, id);
     await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'PAGE_TEMPLATE_CREATED', resourceType: 'page_template', resourceId: template.id, metadata: { duplicatedFrom: id } });
@@ -62,7 +63,7 @@ export class PageTemplatesController {
    * itself is copied as-is, for the caller to translate by hand (no automatic translation). */
   @Post(':id/translate')
   @RequirePermissions('templates.create')
-  async translate(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string, @Body() body: TranslateTemplateDto) {
+  async translate(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string, @Body() body: TranslateTemplateDto) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const template = await this.service.translate(organizationId, req.user!.sub, id, body.language);
     await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'PAGE_TEMPLATE_CREATED', resourceType: 'page_template', resourceId: template.id, metadata: { translatedFrom: id, language: body.language } });
@@ -74,7 +75,7 @@ export class PageTemplatesController {
   // the actual authority and denies anyone holding neither key.
   @Patch(':id')
   @AuthorizedInHandler('edit_own or edit_org, decided against the template\'s author by the service')
-  async update(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string, @Body() body: UpdatePageTemplateDto) {
+  async update(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string, @Body() body: UpdatePageTemplateDto) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const permissions = await loadEffectivePermissions(this.database, req.user!.sub, organizationId);
     const template = await this.service.update(organizationId, req.user!.sub, permissions, id, body);
@@ -84,7 +85,7 @@ export class PageTemplatesController {
 
   @Delete(':id')
   @RequirePermissions('templates.delete')
-  async delete(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+  async delete(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const result = await this.service.delete(organizationId, id);
     await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'PAGE_TEMPLATE_DELETED', resourceType: 'page_template', resourceId: id });
@@ -103,7 +104,7 @@ export class AdminPageTemplatesController {
   }
 
   @Get(':id/preview')
-  preview(@Param('id') id: string) {
+  preview(@Param('id', new LooseUuidPipe()) id: string) {
     return this.service.renderSystemPreview(id);
   }
 
@@ -113,28 +114,28 @@ export class AdminPageTemplatesController {
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() body: UpdatePageTemplateDto) {
+  update(@Param('id', new LooseUuidPipe()) id: string, @Body() body: UpdatePageTemplateDto) {
     return this.service.adminUpdate(id, body);
   }
 
   @Post(':id/translate')
-  translate(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string, @Body() body: TranslateTemplateDto) {
+  translate(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string, @Body() body: TranslateTemplateDto) {
     return this.service.adminTranslate(req.user!.sub, id, body.language);
   }
 
   @Patch(':id/active')
-  setActive(@Param('id') id: string, @Body() body: SetActiveDto) {
+  setActive(@Param('id', new LooseUuidPipe()) id: string, @Body() body: SetActiveDto) {
     return this.service.adminSetActive(id, body.isActive);
   }
 
   /** Links this page to the one shown after it (e-mail page → password page), or unlinks it with null. Changes nothing else. */
   @Patch(':id/next-page')
-  setNextPage(@Param('id') id: string, @Body() body: SetNextPageDto) {
+  setNextPage(@Param('id', new LooseUuidPipe()) id: string, @Body() body: SetNextPageDto) {
     return this.service.adminLinkNextPage(id, body.nextPageTemplateId);
   }
 
   @Delete(':id')
-  delete(@Param('id') id: string) {
+  delete(@Param('id', new LooseUuidPipe()) id: string) {
     return this.service.adminDelete(id);
   }
 }

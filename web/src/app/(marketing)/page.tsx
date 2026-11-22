@@ -77,7 +77,6 @@ const COMMITMENTS = [
 ];
 
 export default function MarketingPage() {
-  const [essentiel, pro] = PRICING_PLANS;
   const hasPhone = getAsset('employee-space-mobile') !== null;
   const hasPartner = getAsset('partner-portfolio') !== null;
 
@@ -228,41 +227,30 @@ export default function MarketingPage() {
             <p className="mt-5 max-w-2xl text-lg leading-8 text-slate-600">Prix par collaborateur et par mois, hors taxes. En facturation annuelle, {ANNUAL_MONTHS_OFFERED} mois sont offerts.</p>
 
             <div className="mt-14 grid gap-6 lg:grid-cols-3">
-              {[essentiel, pro].map((plan) => (
-                <article key={plan.id} className={`relative flex flex-col rounded-3xl border p-8 ${plan.highlight ? 'border-violet-400 bg-gradient-to-b from-violet-50 to-white shadow-2xl shadow-violet-900/10 ring-2 ring-violet-500/30' : 'border-slate-200 bg-white shadow-sm'}`}>
+              {PRICING_PLANS.map((plan) => (
+                <article key={plan.id} className={`relative flex flex-col rounded-3xl bg-white p-8 ${plan.highlight ? 'border border-violet-500 ring-2 ring-violet-500/20' : plan.id === 'entreprise' ? 'border border-slate-900' : 'border border-slate-200'}`}>
                   {plan.highlight && <span className="absolute -top-3 left-8 rounded-full bg-violet-600 px-3 py-1 text-xs font-semibold text-white">Recommandé</span>}
-                  <h3 className="text-xl font-bold text-slate-900">{plan.name}</h3>
-                  <p className="mt-2 text-sm leading-6 text-slate-600 lg:min-h-[4.5rem]">{plan.tagline}</p>
+                  <p className="text-xs font-bold uppercase tracking-[0.16em] text-slate-500">{plan.role}</p>
+                  <h3 className="mt-1 text-xl font-bold text-slate-900">{plan.name}</h3>
+                  <p className="mt-2 text-sm leading-6 text-slate-600 lg:min-h-[6rem]">{plan.tagline}</p>
                   <p className="mt-6 flex items-baseline gap-1.5 leading-[1.15]">
-                    <span className="text-5xl font-bold tracking-tight text-slate-900">{plan.perEmployee} €</span>
+                    <span className="text-5xl font-bold tracking-tight text-slate-900">{plan.perEmployee} €</span>
                     <span className="text-sm text-slate-600">par collaborateur et par mois</span>
                   </p>
-                  <p className="mt-1 text-sm text-slate-600">Minimum {plan.minimum} € par mois, hors taxes</p>
+                  <p className="mt-1 text-sm text-slate-600">Minimum {plan.minimum} € par mois, hors taxes</p>
                   <ul className="mt-7 flex-1 space-y-3 text-sm leading-6 text-slate-700">
                     {plan.includes.slice(0, 5).map((item) => (
-                      <li key={item} className="flex gap-2.5"><IncludeMark item={item} size={18} />{item}</li>
+                      <li key={item} className="flex gap-2.5"><IncludeMark item={item} size={18} /> {item}</li>
                     ))}
                   </ul>
-                  <TrackedPlanLink href={`/signup?plan=${plan.id}&billing=monthly`} plan={plan.id as 'essentiel' | 'pro'} className={`mt-8 inline-flex min-h-12 w-full items-center justify-center rounded-full px-7 py-3.5 text-base font-semibold outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${plan.highlight ? 'bg-violet-600 text-white shadow-lg shadow-violet-600/25 hover:bg-violet-500' : 'border border-slate-300 bg-white text-slate-800 hover:border-violet-300 hover:text-violet-700'}`}>Essayer 14 jours</TrackedPlanLink>
+                  <TrackedPlanLink href={`/signup?plan=${plan.id}&billing=monthly`} plan={plan.id} className={`mt-8 inline-flex min-h-12 w-full items-center justify-center rounded-full px-7 py-3.5 text-base font-semibold outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${plan.highlight ? 'bg-violet-600 text-white hover:bg-violet-500' : plan.id === 'entreprise' ? 'bg-slate-900 text-white hover:bg-slate-700' : 'border border-slate-300 bg-white text-slate-800 hover:border-slate-900'}`}>Essayer 14 jours</TrackedPlanLink>
                 </article>
               ))}
-
-              <article className="flex flex-col rounded-3xl border border-slate-200 bg-white p-8 shadow-sm">
-                <h3 className="text-xl font-bold text-slate-900">Sur devis</h3>
-                <p className="mt-2 text-sm leading-6 text-slate-600 lg:min-h-[4.5rem]">Pour les besoins particuliers, les grands volumes et la gestion de plusieurs organisations.</p>
-                <p className="mt-6 text-5xl font-bold leading-[1.15] tracking-tight text-slate-900">Sur mesure</p>
-                <p className="mt-1 text-sm text-slate-600">Réponse généralement en moins d’un jour ouvré</p>
-                <ul className="mt-7 flex-1 space-y-3 text-sm leading-6 text-slate-700">
-                  <li className="flex gap-2.5"><Check size={18} aria-hidden className="mt-0.5 shrink-0 text-violet-600" />Effectif important ou besoins spécifiques</li>
-                  <li className="flex gap-2.5"><Check size={18} aria-hidden className="mt-0.5 shrink-0 text-violet-600" />Cabinets, revendeurs et prestataires</li>
-                  <li className="flex gap-2.5"><Check size={18} aria-hidden className="mt-0.5 shrink-0 text-violet-600" />Échange avec l’équipe avant de vous engager</li>
-                </ul>
-                <ButtonLink href="/contact?sujet=devis" variant="secondary" size="lg" className="mt-8 w-full">Demander un devis</ButtonLink>
-              </article>
             </div>
 
             <p className="mt-8 text-sm leading-6 text-slate-600">
               <Link href="/tarification" className="font-semibold text-indigo-600 hover:text-indigo-500">Calculer le coût exact et comparer les offres</Link>
+              {' '}· Plus de 2 000 collaborateurs ou besoins particuliers : <Link href="/contact?sujet=devis" className="font-semibold text-indigo-600 hover:text-indigo-500">demandez un devis</Link>
             </p>
           </div>
         </section>

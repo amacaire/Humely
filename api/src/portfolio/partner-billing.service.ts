@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { Cron } from '@nestjs/schedule';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { AuditService } from '../audit/audit.service';
-import { SELF_SERVE_PLAN_IDS, type SelfServePlanId } from '../commercial/catalog';
+import { WHOLESALE_PLAN_IDS, type SelfServePlanId } from '../commercial/catalog';
 import { EntitlementsService } from '../commercial/entitlements.service';
 import { DatabaseService } from '../db/database.service';
 import { organizationMembers, organizations, partnerClientBilling, partnerOffers, partnerStatements, users } from '../db/schema';
@@ -86,7 +86,7 @@ export class PartnerBillingService {
 
   /** Bills one client wholesale (or updates its plan, cap or resale price). Every precondition is re-read from the database; the client is never trusted to exist in the portfolio. */
   async assign(actor: { sub: string; email: string }, organizationId: string, input: { plan: string; seatCap?: number | null; resaleMonthlyCents?: number | null }) {
-    if (!(SELF_SERVE_PLAN_IDS as readonly string[]).includes(input.plan)) throw new BadRequestException('Offre inconnue.');
+    if (!(WHOLESALE_PLAN_IDS as readonly string[]).includes(input.plan)) throw new BadRequestException('Offre inconnue.');
     if (input.seatCap != null && (!Number.isInteger(input.seatCap) || input.seatCap < 1 || input.seatCap > 10_000)) throw new BadRequestException('Le plafond de collaborateurs doit être un entier de 1 à 10 000.');
     if (input.resaleMonthlyCents != null && (!Number.isInteger(input.resaleMonthlyCents) || input.resaleMonthlyCents < 0 || input.resaleMonthlyCents > 100_000_000)) throw new BadRequestException('Prix de revente invalide.');
 

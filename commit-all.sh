@@ -42,8 +42,12 @@ if git diff --cached --quiet; then
 fi
 
 # Garde-fou : aucun fichier ressemblant à un secret ne doit partir sur GitHub.
-SECRET_PATTERN='(^|/)(\.env($|\.)|.*\.(pem|key|p12|pfx)$|id_rsa|id_ed25519|.*secret.*|credentials\.json)'
-SUSPECTS="$(git diff --cached --name-only | grep -E "$SECRET_PATTERN" || true)"
+SECRET_PATTERN='(^|/)(\.env($|\.(?!example$))|.*\.(pem|key|p12|pfx)$|id_rsa|id_ed25519|.*secret.*|credentials\.json)'
+SUSPECTS="$(
+  git diff --cached --name-only |
+  grep -E "$SECRET_PATTERN" |
+  grep -vE '(^|/)\.env\.example$' || true
+)"
 if [ -n "$SUSPECTS" ]; then
   git reset -q
   echo "✗ fichiers suspects en attente, commit annulé :" >&2

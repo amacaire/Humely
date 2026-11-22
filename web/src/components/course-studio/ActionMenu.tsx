@@ -16,7 +16,8 @@ export function ActionMenu({ label, items, align = 'right', buttonClassName = ''
     if (!open) return;
     const onClick = (e: MouseEvent) => { if (root.current && !root.current.contains(e.target as Node)) setOpen(false); };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { setOpen(false); button.current?.focus(); return; }
+      // The key is this menu's alone: left to travel on, it would also leave the content being edited (the studio listens for Escape on the window).
+      if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); button.current?.focus(); return; }
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
       const entries = Array.from(root.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not([disabled])') ?? []);
       if (entries.length === 0) return;

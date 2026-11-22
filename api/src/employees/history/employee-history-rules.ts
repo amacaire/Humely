@@ -5,7 +5,7 @@ export type HistoryAction =
   | 'CREATED' | 'UPDATED' | 'STATUS_CHANGED' | 'GROUPS_CHANGED' | 'ARCHIVED' | 'RESTORED' | 'LINKED_TO_DIRECTORY';
 
 /** The fields of a person whose before/after values the history keeps. */
-export const TRACKED_FIELDS = ['firstName', 'lastName', 'email', 'department', 'status', 'jobTitle', 'company'] as const;
+export const TRACKED_FIELDS = ['firstName', 'lastName', 'email', 'department', 'status', 'jobTitle', 'company', 'orgUnitPath'] as const;
 export type TrackedField = (typeof TRACKED_FIELDS)[number];
 type FieldValue = string | null;
 

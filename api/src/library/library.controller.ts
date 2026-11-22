@@ -1,4 +1,4 @@
-import { Controller, Get, Param, UseGuards } from '@nestjs/common';
+import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/permissions.guard';
 import { RequirePermissions } from '../auth/require-permissions.decorator';
@@ -19,8 +19,8 @@ export class LibraryController {
 
   @Get('templates/:id/thumbnail')
   @RequirePermissions('templates.view')
-  thumbnail(@Param('id', new LooseUuidPipe()) id: string) {
-    return this.library.thumbnail(id);
+  thumbnail(@Param('id', new LooseUuidPipe()) id: string, @Query('view') view?: string) {
+    return this.library.thumbnail(id, view === 'email' ? 'email' : 'landing');
   }
 
   @Get('templates/:id/preview')

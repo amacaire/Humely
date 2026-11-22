@@ -6,7 +6,7 @@ export type ModelOutlineEntry = { type: CourseItem['type']; label: string };
 export type ModelSummary = { contentCount: number; questionCount: number; interactiveCount: number; outline: ModelOutlineEntry[] };
 
 export const MAX_OUTLINE = 10;
-const INTERACTIVE: ReadonlyArray<CourseItem['type']> = ['EMAIL_HOTSPOT', 'INBOX_INVESTIGATION', 'SCENARIO', 'MATCHING_GAME', 'PASSWORD_SIMULATOR'];
+const INTERACTIVE: ReadonlyArray<CourseItem['type']> = ['EMAIL_HOTSPOT', 'INBOX_INVESTIGATION', 'SCENARIO', 'MATCHING_GAME', 'ASSOCIATION', 'PASSWORD_SIMULATOR'];
 
 const clip = (text: string, max = 80): string => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
 

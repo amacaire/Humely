@@ -9,7 +9,7 @@ Essentiel prouve, Pro pilote, Entreprise gouverne. **Académie retirée.** Matri
 |---|---|---|
 | Essentiel : simulation, formation, score de risque global et tendance, IA 50 req./mois | définitive | oui (403 serveur, smoke) |
 | Pro : détail du risque, programmes automatiques, Cyber League, Course Studio, annuaire, archives, Password Health, Sentinel, IA 300 req./mois | définitive | oui |
-| Entreprise : tout Pro + rôles personnalisés ; SSO (« Bientôt ») | définitive | rôles : oui ; **SSO : à construire avant la première vente** |
+| Entreprise : tout Pro + rôles personnalisés + export du journal d'audit + IA 1 000/mois ; SSO (« Bientôt ») ; **prix affiché** (voir ci-dessous) | export et IA : décision du 2026-11-18, **à confirmer** | rôles et export : oui ; **SSO : à construire avant la première vente** |
 | Rapports de progression sur la durée (Pro) | définitive | **à construire avant toute vente** (bloquant de mise en ligne) |
 | Sentinel inclus Pro et Entreprise, sans supplément, vendu **après** ses 7 critères | définitive | droits : oui ; validation : voir §8 |
 | Humely Vault dans Pro et Entreprise **à sa sortie** (audit indépendant réussi, bêta fermée sans incident, réponse à incident écrite) | définitive | déclaré dans `PLANNED_FEATURES`, **dans aucune offre** |
@@ -19,7 +19,8 @@ Essentiel prouve, Pro pilote, Entreprise gouverne. **Académie retirée.** Matri
 | Décision | Statut | Appliqué |
 |---|---|---|
 | Grille graduée (`v2-proposed`) : Essentiel 2,00 / 1,70 / 1,40 €, Pro 4,00 / 3,40 / 2,80 € (paliers 1-50, 51-200, 201-500), planchers 29 € / 59 € | structure définitive, **montants provisoires** | code prêt, **non activée** (`ACTIVE_PRICE_BOOK = 'v1'`) |
-| Libre-service jusqu'à 500 collaborateurs, devis au-delà | définitive | sur `v2-proposed` |
+| Libre-service jusqu'à 500 collaborateurs, devis au-delà | définitive | sur `v2-proposed` (Essentiel, Pro) |
+| **Entreprise à prix affiché** : Pro + 25 % (5 €), plancher 149 €, vente en ligne jusqu'à 2 000, devis au-delà ; un contrat existant n'est jamais converti d'office | **proposée le 2026-11-18, montants provisoires, à valider** | oui sur `v1` et `v2-proposed` (`STRATEGIE_ENTREPRISE_HUMELY.md`) |
 | Annuel : 2 mois offerts (10 mois facturés) | définitive | oui |
 | Fiche de coût par collaborateur | **à fournir** | conditionne les montants, le garde-fou de marge et les quotas IA |
 

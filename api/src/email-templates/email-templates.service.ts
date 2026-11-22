@@ -166,12 +166,14 @@ export class EmailTemplatesService {
 
   /** How many campaigns have ever used each of these templates — see the identical note on
    * PageTemplatesService.withUsageCounts. */
-  private async withUsageCounts<T extends { id: string }>(rows: T[]): Promise<(T & { usageCount: number })[]> {
+  /** `organizationId`: the campaigns of THAT organisation only (a shared platform template is used by every tenant: counting all of
+   * them told each organisation how many campaigns the others ran with it); `null` = the platform admin's global count. */
+  private async withUsageCounts<T extends { id: string }>(rows: T[], organizationId: string | null): Promise<(T & { usageCount: number })[]> {
     if (rows.length === 0) return [];
     const counts = await this.database.client
       .select({ templateId: campaigns.emailTemplateId, count: sql<number>`count(*)` })
       .from(campaigns)
-      .where(inArray(campaigns.emailTemplateId, rows.map((r) => r.id)))
+      .where(and(inArray(campaigns.emailTemplateId, rows.map((r) => r.id)), organizationId ? eq(campaigns.organizationId, organizationId) : undefined))
       .groupBy(campaigns.emailTemplateId);
     const byId = new Map(counts.map((c) => [c.templateId, Number(c.count)]));
     return rows.map((row) => ({ ...row, usageCount: byId.get(row.id) ?? 0 }));
@@ -189,7 +191,7 @@ export class EmailTemplatesService {
       .from(emailTemplates)
       .where(or(and(isNull(emailTemplates.organizationId), eq(emailTemplates.isActive, true)), ownVisibility))
       .orderBy(desc(emailTemplates.createdAt));
-    return this.withUsageCounts(rows);
+    return this.withUsageCounts(rows, organizationId);
   }
 
   async get(organizationId: string, id: string) {
@@ -351,7 +353,7 @@ export class EmailTemplatesService {
   async duplicate(organizationId: string, userId: string, id: string) {
     const source = await this.get(organizationId, id);
     return this.insertTrustedCopy(organizationId, userId, {
-      name: `${source.name} (copie)`,
+      name: `${source.name} (copie)`.slice(0, 255),
       subject: source.subject,
       category: source.category,
       contentType: source.contentType,
@@ -393,7 +395,7 @@ export class EmailTemplatesService {
       .from(emailTemplates)
       .where(isNull(emailTemplates.organizationId))
       .orderBy(desc(emailTemplates.createdAt));
-    return this.withUsageCounts(rows);
+    return this.withUsageCounts(rows, null);
   }
 
   async adminCreate(userId: string, input: CreateEmailTemplateDto) {

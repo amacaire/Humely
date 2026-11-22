@@ -6,6 +6,7 @@ import type { ClientEvent } from '../../lib/learning-api';
 import { LOCALES, UI } from '../../lib/learning-i18n';
 import type { AssignedTraining, LearningProgress, Locale, QuizFeedbackData, TeachableMoment } from '../../lib/learning-types';
 import { tourFlagsOf } from './GuidedTour';
+import { LanguageSwitch } from './LanguageSwitch';
 import { MessageStep } from './MessageStep';
 import { QuizStep } from './QuizStep';
 import { ReflexStep } from './ReflexStep';
@@ -105,12 +106,8 @@ export function PostPhishingExperience({ moment, progress, mode, onLocaleChange,
     }
   };
 
-  const languageSwitch = (light: boolean) => (
-    <div role="group" aria-label={ui.language} className={`flex shrink-0 overflow-hidden rounded-lg text-xs font-semibold ${light ? 'border border-white/40' : 'border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900'}`}>
-      {LOCALES.map((locale) => (
-        <button key={locale} type="button" aria-pressed={moment.locale === locale} onClick={() => locale !== moment.locale && onLocaleChange(locale)} className={`min-h-9 min-w-9 px-2.5 uppercase ${light ? (moment.locale === locale ? 'bg-white text-slate-950' : 'text-white hover:bg-white/15') : moment.locale === locale ? 'bg-(--lx-accent) text-white' : 'text-slate-600 hover:bg-slate-50 dark:text-slate-400 dark:hover:bg-slate-800'}`}>{locale}</button>
-      ))}
-    </div>
+  const languageSwitch = (onDark: boolean) => (
+    <LanguageSwitch locales={LOCALES} locale={moment.locale} onChange={onLocaleChange} label={ui.language} onDark={onDark} />
   );
 
   // The tour is an application of its own and takes the whole screen; the other steps are pages to read.
@@ -185,13 +182,10 @@ export function PostPhishingExperience({ moment, progress, mode, onLocaleChange,
           </>
         )}
         {step === STEP_QUIZ && (
-          <>
+          <div className="mx-auto w-full max-w-3xl">
             {canGoBack && renderBack()}
-            <h1 className="mb-5 text-2xl font-semibold tracking-tight text-slate-950 dark:text-slate-50">{ui.stepTitles.quiz}</h1>
-            <div className="max-w-3xl">
-              <QuizStep moment={moment} ui={ui} onAnswer={services.answer} onStarted={() => emit('quiz', { type: 'QUIZ_STARTED' })} onFinish={finishQuiz} />
-            </div>
-          </>
+            <QuizStep moment={moment} ui={ui} onAnswer={services.answer} onStarted={() => emit('quiz', { type: 'QUIZ_STARTED' })} onFinish={finishQuiz} />
+          </div>
         )}
         {step === STEP_SUMMARY && canGoBack && renderBack()}
         {step === STEP_SUMMARY && <SummaryStep moment={moment} ui={ui} completed={completed} reviewed={reviewed} training={training} reward={reward} furtherLinks={furtherLinks} />}

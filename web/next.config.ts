@@ -1,8 +1,8 @@
 import type { NextConfig } from "next";
 import path from "node:path";
 
-// Password Health handles a secret in the page: give it a tight, explicit policy. `connect-src` lists ONLY this app,
-// the Humely API (feature flag + anonymous usage counters — never the password) and the Pwned Passwords range API.
+// The password tester handles a secret in the page: give it a tight, explicit policy. `connect-src` lists ONLY this app,
+// the Humely API (the site's anonymous page-view counter — never the password) and the Pwned Passwords range API.
 // Never `connect-src *`.
 const apiOrigin = (() => {
   try {
@@ -29,7 +29,7 @@ const passwordHealthCsp = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
   "font-src 'self' data:",
-  `connect-src 'self' ${apiOrigin} https://api.pwnedpasswords.com ${extra.join(' ')}${dev ? ' ws: http://localhost:* http://127.0.0.1:*' : ''}`.trim(),
+  `connect-src 'self' ${apiOrigin} https://api.pwnedpasswords.com ${extra.join(' ')}${dev ? ' ws: http://*:3001 http://localhost:* http://127.0.0.1:*' : ''}`.trim(),
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -106,14 +106,15 @@ const nextConfig: NextConfig = {
           { key: 'X-Robots-Tag', value: 'noindex' },
         ],
       })),
+      // The public password tester: a secret is typed in this page, so it gets the tight policy above. The page carries no secret itself
+      // (the visitor's input never leaves the browser), so it stays cacheable and indexable.
       {
-        source: '/password-health',
+        source: '/ressources/testeur-de-mot-de-passe',
         headers: [
           { key: 'Content-Security-Policy', value: passwordHealthCsp },
           { key: 'Referrer-Policy', value: 'no-referrer' },
           { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=(), usb=()' },
           { key: 'X-Content-Type-Options', value: 'nosniff' },
-          { key: 'Cache-Control', value: 'no-store' },
         ],
       },
     ];

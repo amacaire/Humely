@@ -93,12 +93,33 @@ describe('estimatePrice — unknown plan', () => {
 });
 
 describe('PRICING_PLANS', () => {
-  it('has exactly the two self-serve plans, each with a positive rate and minimum', () => {
-    expect(PRICING_PLANS.map((p) => p.id)).toEqual(['essentiel', 'pro']);
+  it('has exactly the three self-serve plans, each with a positive rate and minimum', () => {
+    expect(PRICING_PLANS.map((p) => p.id)).toEqual(['essentiel', 'pro', 'entreprise']);
     for (const plan of PRICING_PLANS) {
       expect(plan.perEmployee).toBeGreaterThan(0);
       expect(plan.minimum).toBeGreaterThan(0);
       expect(plan.includes.length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('estimatePrice — Entreprise (5 € per collaborator, 149 € minimum, online up to 2 000)', () => {
+  it('prices it like the other plans: minimum below break-even, then the per-collaborator rate', () => {
+    expect(estimatePrice('entreprise', 10, 'monthly')).toMatchObject({ rawMonthly: 50, minimumApplied: true, baseMonthly: 149 });
+    expect(estimatePrice('entreprise', 100, 'monthly')).toMatchObject({ baseMonthly: 500, minimumApplied: false, quoteOnly: false });
+  });
+  it('annual: 10 months billed for 12, the saving is two months', () => {
+    expect(estimatePrice('entreprise', 100, 'annual')).toMatchObject({ chargePerCycle: 5_000, annualSavings: 1_000, annualTotal: 5_000 });
+  });
+  it('is a quote above its own ceiling of 2 000, while Pro and Essentiel are still sold online there', () => {
+    expect(estimatePrice('entreprise', 2_000, 'monthly').quoteOnly).toBe(false);
+    expect(estimatePrice('entreprise', 2_001, 'monthly')).toMatchObject({ quoteOnly: true, ceiling: 2_000 });
+    expect(estimatePrice('pro', 2_001, 'monthly').quoteOnly).toBe(false);
+    expect(PRICING_PLANS.find((p) => p.id === 'entreprise')!.maxSelfServe).toBe(2_000);
+  });
+  it('costs more than Pro for the same team at every size the page can show', () => {
+    for (const n of [1, 10, 25, 50, 100, 250, 500, 1_000, 2_000]) {
+      expect(estimatePrice('entreprise', n, 'monthly').baseMonthly).toBeGreaterThan(estimatePrice('pro', n, 'monthly').baseMonthly);
     }
   });
 });

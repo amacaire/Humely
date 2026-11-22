@@ -20,7 +20,7 @@ export function TemplateVariablesPanel({ variables, onInsert }: { variables: Tem
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => onInsert?.(v.token)}
               disabled={!onInsert}
-              className="w-full rounded-md px-2 py-1.5 text-left font-mono text-[11px] text-violet-700 dark:text-violet-300 outline-offset-2 hover:bg-violet-50 dark:hover:bg-violet-500/15 focus-visible:outline-2 focus-visible:outline-violet-500 disabled:cursor-default disabled:hover:bg-transparent"
+              className="flex min-h-9 w-full items-center rounded-md px-2 text-left font-mono text-xs text-violet-700 dark:text-violet-300 outline-offset-2 hover:bg-violet-50 dark:hover:bg-violet-500/15 focus-visible:outline-2 focus-visible:outline-violet-500 disabled:cursor-default disabled:hover:bg-transparent"
             >
               {'{{' + v.token + '}}'}
             </button>

@@ -5,7 +5,7 @@
 // One function, one source of truth (catalog.ts): no `if (plan === 'pro')` anywhere else. The server enforces what this returns; the interface only
 // reflects it. Grants are the traceable exceptions (a beta, a contract, a temporary extra); each carries a reason, an author and an end date.
 import {
-  BETA_MODULES, COMMERCIAL_RULES, FEATURE_KEYS, PLAN_ENTITLEMENTS, PLAN_IDS, PRODUCT_MODULES, QUOTA_PERIODS, TRIAL_ENTITLEMENTS,
+  BETA_MODULES, COMMERCIAL_RULES, CONTRACT_QUOTAS, FEATURE_KEYS, PLAN_ENTITLEMENTS, PLAN_IDS, PRODUCT_MODULES, QUOTA_PERIODS, TRIAL_ENTITLEMENTS,
   type Feature, type PlanId, type ProductModule, type QuotaKey, type QuotaLimits,
 } from './catalog';
 
@@ -145,7 +145,8 @@ export function resolveEntitlements(state: CommercialState, grants: readonly Gra
     else if (typeof g.value === 'number' && seatLimit !== null) seatLimit = Math.max(seatLimit, g.value);
   }
 
-  const quotas = JSON.parse(JSON.stringify(base.quotas)) as Record<QuotaKey, QuotaLimits>;
+  // A negotiated contract keeps the quotas it always had, whatever the published Entreprise plan allows (only its functions come from the plan).
+  const quotas = JSON.parse(JSON.stringify(phase === 'CONTRACT' ? CONTRACT_QUOTAS : base.quotas)) as Record<QuotaKey, QuotaLimits>;
   for (const g of live) {
     if (g.kind !== 'QUOTA') continue;
     const dot = g.key.lastIndexOf('.');

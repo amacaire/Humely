@@ -3,7 +3,7 @@ import { Throttle } from '@nestjs/throttler';
 import { IsBoolean, IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
 import type { Request, Response } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { SELF_SERVE_PLAN_IDS } from '../commercial/catalog';
+import { WHOLESALE_PLAN_IDS } from '../commercial/catalog';
 import type { AuthenticatedUser } from '../tenant/tenant.service';
 import { PartnerBillingService } from './partner-billing.service';
 import { periodOf } from './wholesale';
@@ -12,7 +12,7 @@ type Req_ = Request & { user?: AuthenticatedUser };
 const actorOf = (req: Req_) => ({ sub: req.user!.sub, email: req.user!.email });
 
 class AssignDto {
-  @IsIn([...SELF_SERVE_PLAN_IDS]) plan!: string;
+  @IsIn([...WHOLESALE_PLAN_IDS]) plan!: string;
   @IsOptional() @IsInt() @Min(1) @Max(10_000) seatCap?: number | null;
   @IsOptional() @IsInt() @Min(0) resaleMonthlyCents?: number | null;
 }

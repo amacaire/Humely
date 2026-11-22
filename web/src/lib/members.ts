@@ -1,6 +1,7 @@
 // Pure helpers (Vitest-testable) of the "Membres & rôles" screens: who may act on whom, the combined members + invitations list with its filter
 // and pages, and how a pasted list of addresses is read. The API re-checks every rule; these only keep the interface honest.
 
+import { tx } from './i18n';
 export type MemberRole = 'OWNER' | 'ADMIN' | 'ANALYST';
 const RANK: Record<MemberRole, number> = { OWNER: 3, ADMIN: 2, ANALYST: 1 };
 
@@ -49,11 +50,12 @@ export function parseEmails(raw: string): { valid: string[]; invalid: string[] }
   return { valid, invalid };
 }
 
+/** French source keys (`tx`): displayed with `t(…)`. */
 export const INVITE_STATUS_LABEL: Record<string, string> = {
-  SENT: 'Invitation envoyée',
-  REFRESHED: 'Invitation renvoyée (le lien précédent ne fonctionne plus)',
-  NOT_SENT: 'Invitation créée, mais l’e-mail n’a pas pu partir — renvoyez-la depuis la liste',
-  ALREADY_MEMBER: 'Déjà membre de l’organisation',
-  INVALID: 'Adresse invalide',
-  TOO_MANY_SENDS: 'Trop de renvois : annulez l’invitation et créez-en une nouvelle',
+  SENT: tx('Invitation envoyée'),
+  REFRESHED: tx('Invitation renvoyée (le lien précédent ne fonctionne plus)'),
+  NOT_SENT: tx('Invitation créée, mais l’e-mail n’a pas pu partir — renvoyez-la depuis la liste'),
+  ALREADY_MEMBER: tx('Déjà membre de l’organisation'),
+  INVALID: tx('Adresse invalide'),
+  TOO_MANY_SENDS: tx('Trop de renvois : annulez l’invitation et créez-en une nouvelle'),
 };

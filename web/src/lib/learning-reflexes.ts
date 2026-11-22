@@ -13,12 +13,28 @@ export type Gesture = { why: string; how: string; demo?: Demo };
 
 export type Tone = 'best' | 'partial' | 'risky';
 export type SituationOption = { text: string; tone: Tone; why: string };
+/**
+ * A message as the miniature mail client shows it. What a real client hides behind a hover or a click is data here: the sender's address
+ * and where replies go (sender card), where a link really leads (status bar), what an attachment really is (its properties).
+ */
+export type SituationMail = {
+  fromName: string;
+  fromAddress: string;
+  replyTo?: string;
+  date: string;
+  subject: string;
+  lines: string[];
+  link?: { text: string; href: string; as: 'button' | 'text' };
+  attachment?: { name: string; kind: string; size: string };
+  signature?: string[];
+};
+
 export type Situation = {
   id: string;
   /** Index (in the server-built list) of the reflex this situation trains. */
   reflex: number;
   place: string;
-  mail: { fromName: string; fromAddress: Part[]; subject: string; lines: string[]; button?: string; attachment?: string };
+  mail: SituationMail;
   question: string;
   options: [SituationOption, SituationOption, SituationOption];
   takeaway: string;
@@ -37,6 +53,23 @@ export type ReflexGuideUi = {
   gesturesTitle: string;
   gesturesLead: string;
   gesturesAria: string;
+  /** The guided walk through the four reflexes. */
+  stepOf: (n: number, total: number) => string;
+  gotIt: string;
+  gotItNext: string;
+  previous: string;
+  allSeenTitle: string;
+  allSeenBody: string;
+  revisit: string;
+  /** The four parts of the page, in order, and what is still missing before the next one opens. */
+  partNames: [string, string, string, string];
+  partOf: (n: number, total: number) => string;
+  continueNext: string;
+  partBack: string;
+  lockGestures: string;
+  lockPractice: string;
+  lockMistake: string;
+  mistakeProgress: (seen: number) => string;
   seenCount: (seen: number, total: number) => string;
   seen: string;
   what: string;
@@ -49,9 +82,6 @@ export type ReflexGuideUi = {
   practiceLead: string;
   fictional: string;
   situationOf: (n: number, total: number) => string;
-  from: string;
-  subject: string;
-  attachment: string;
   tone: Record<Tone, string>;
   yourChoice: string;
   reflexToKeep: string;
@@ -65,6 +95,32 @@ export type ReflexGuideUi = {
   resultSome: string;
   retry: string;
   recapTitle: string;
+  /** The miniature mail client around each situation. */
+  mail: {
+    window: string;
+    folders: { inbox: string; sent: string; drafts: string; spam: string; trash: string };
+    actions: { reply: string; forward: string; delete: string; report: string };
+    toMe: string;
+    me: string;
+    from: string;
+    name: string;
+    details: string;
+    hideDetails: string;
+    senderCard: string;
+    address: string;
+    replyTo: string;
+    to: string;
+    date: string;
+    destination: string;
+    attachmentProps: string;
+    kind: string;
+    size: string;
+    hint: string;
+    seen: string;
+    items: { sender: string; link: string; attachment: string };
+    linkNotice: string;
+    attachmentNotice: string;
+  };
   mistakeTitle: string;
   mistakeLead: string;
   mistakeTabsAria: string;
@@ -97,6 +153,21 @@ const FR: ReflexGuide = {
     gesturesTitle: 'Les 4 réflexes',
     gesturesLead: 'Choisissez un geste pour voir pourquoi il compte et comment l’appliquer.',
     gesturesAria: 'Les quatre réflexes',
+    stepOf: (n, total) => `Réflexe ${n} sur ${total}`,
+    gotIt: 'J’ai compris',
+    gotItNext: 'J’ai compris, réflexe suivant',
+    previous: 'Réflexe précédent',
+    allSeenTitle: 'Les 4 réflexes sont vus',
+    allSeenBody: 'Vous les avez parcourus un par un. Passez maintenant aux situations pour les mettre en pratique.',
+    revisit: 'Revoir le premier réflexe',
+    partNames: ['Les 4 réflexes', 'Entraînez-vous', 'Si vous avez cliqué', 'L’essentiel'],
+    partOf: (n, total) => `Étape ${n} sur ${total}`,
+    continueNext: 'Continuer',
+    partBack: 'Étape précédente',
+    lockGestures: 'Parcourez les 4 réflexes, un par un, pour continuer.',
+    lockPractice: 'Répondez aux 4 situations pour continuer.',
+    lockMistake: 'Consultez les deux parcours (cliqué et saisi) pour continuer.',
+    mistakeProgress: (seen) => `${seen} sur 2 parcours consultés`,
     seenCount: (seen, total) => `${seen} sur ${total} découverts`,
     seen: 'déjà vu',
     what: 'Ce qu’il faut faire',
@@ -109,9 +180,6 @@ const FR: ReflexGuide = {
     practiceLead: 'Quatre situations de bureau. Choisissez ce que vous feriez : il n’y a pas de note, seulement des explications.',
     fictional: 'Exemple fictif',
     situationOf: (n, total) => `Situation ${n} sur ${total}`,
-    from: 'De',
-    subject: 'Objet',
-    attachment: 'Pièce jointe',
     tone: { best: 'Le bon réflexe', partial: 'Insuffisant', risky: 'À éviter' },
     yourChoice: 'Votre choix',
     reflexToKeep: 'Réflexe à retenir',
@@ -125,6 +193,31 @@ const FR: ReflexGuide = {
     resultSome: 'Ces situations sont précisément faites pour hésiter : l’important est de savoir pourquoi, pour le refaire au bon moment.',
     retry: 'Refaire les situations',
     recapTitle: 'À retenir de ces situations',
+    mail: {
+      window: 'Messagerie fictive',
+      folders: { inbox: 'Boîte de réception', sent: 'Envoyés', drafts: 'Brouillons', spam: 'Courrier indésirable', trash: 'Corbeille' },
+      actions: { reply: 'Répondre', forward: 'Transférer', delete: 'Supprimer', report: 'Signaler' },
+      toMe: 'à moi',
+      me: 'moi',
+      from: 'De',
+      name: 'Nom',
+      details: 'Afficher les détails',
+      hideDetails: 'Masquer les détails',
+      senderCard: 'Détails de l’expéditeur',
+      address: 'Adresse',
+      replyTo: 'Réponses envoyées à',
+      to: 'À',
+      date: 'Date',
+      destination: 'Destination du lien',
+      attachmentProps: 'Propriétés de la pièce jointe',
+      kind: 'Type',
+      size: 'Taille',
+      hint: 'Comme dans une vraie messagerie, vous pouvez tout examiner avant de choisir : survolez ou touchez l’expéditeur, le lien, la pièce jointe.',
+      seen: 'examiné',
+      items: { sender: 'Expéditeur', link: 'Lien', attachment: 'Pièce jointe' },
+      linkNotice: 'Exemple fictif : rien ne s’ouvre. Dans un vrai message, ce clic vous aurait emmené sur la page indiquée en bas.',
+      attachmentNotice: 'Exemple fictif : le fichier ne s’ouvre pas. Dans un vrai message, ce clic l’aurait ouvert.',
+    },
     mistakeTitle: 'Et si vous avez déjà cliqué ?',
     mistakeLead: 'Cela arrive à tout le monde, même aux personnes les plus prudentes. Ce qui compte, c’est de prévenir vite : une alerte rapide permet souvent d’éviter les conséquences.',
     mistakeTabsAria: 'Votre situation',
@@ -184,10 +277,12 @@ const FR: ReflexGuide = {
       place: 'Mardi, 9 h 40 — vous prenez votre premier café.',
       mail: {
         fromName: 'Support informatique',
-        fromAddress: ['assistance@it-securite-compte.example'],
+        fromAddress: 'assistance@it-securite-compte.example',
+        date: 'Mar. 9 h 38',
         subject: 'Votre mot de passe expire dans 30 minutes',
         lines: ['Bonjour,', 'Votre mot de passe arrive à expiration. Sans action de votre part, votre compte sera bloqué dans 30 minutes.'],
-        button: 'Conserver mon accès',
+        link: { text: 'Conserver mon accès', href: 'https://connexion-it-securite-compte.example/reinitialiser?ref=8F3K2', as: 'button' },
+        signature: ['Le support informatique'],
       },
       question: 'Que faites-vous ?',
       options: [
@@ -203,10 +298,12 @@ const FR: ReflexGuide = {
       place: 'Jeudi, 14 h 15 — un message d’une collègue que vous connaissez bien.',
       mail: {
         fromName: 'Marie Durand',
-        fromAddress: ['marie.durand@soclete.example'], // not emphasised here: the difference is revealed after the answer
+        fromAddress: 'marie.durand@soclete.example', // not emphasised in the mailbox: the difference is revealed after the answer
+        date: 'Jeu. 14 h 12',
         subject: 'Planning du trimestre à valider',
         lines: ['Salut, je te partage le planning du trimestre. Tu peux le valider avant ce soir ?'],
-        button: 'Ouvrir le document',
+        link: { text: 'Ouvrir le document', href: 'https://partage-documents-soclete.example/s/planning-t4', as: 'button' },
+        signature: ['Marie'],
       },
       question: 'Que faites-vous ?',
       options: [
@@ -223,14 +320,17 @@ const FR: ReflexGuide = {
       place: 'Vendredi, 17 h 50 — vous finissez la semaine.',
       mail: {
         fromName: 'Direction générale',
-        fromAddress: ['j.martin@direction-societe.example'],
+        fromAddress: 'j.martin@direction-societe.example',
+        replyTo: 'j.martin.direction@messagerie-privee.example',
+        date: 'Ven. 17 h 46',
         subject: 'Urgent et confidentiel',
         lines: ['Je suis en réunion et je ne peux pas appeler. Envoie-moi dès maintenant la liste des coordonnées bancaires de nos fournisseurs, par retour de mail.', 'Merci de rester discret.'],
+        signature: ['Jean Martin', 'Envoyé depuis mon téléphone'],
       },
       question: 'Que faites-vous ?',
       options: [
         { text: 'J’envoie les informations : c’est la direction, je ne peux pas refuser.', tone: 'risky', why: 'Le titre de l’expéditeur crée une pression, pas de la légitimité. Une fois les informations envoyées, impossible de les reprendre.' },
-        { text: 'Je réponds : « C’est bien vous ? »', tone: 'partial', why: 'Si l’adresse est usurpée, la réponse arrive à l’auteur du message, qui confirmera. Le contrôle doit se faire par un autre canal.' },
+        { text: 'Je réponds : « C’est bien vous ? »', tone: 'partial', why: 'Si l’adresse est usurpée, la réponse arrive à l’auteur du message, qui confirmera. Ici, les réponses partiraient même vers une autre adresse que celle de l’expéditeur affiché. Le contrôle doit se faire par un autre canal.' },
         { text: 'Je ne réponds pas dans le message : je confirme la demande par un autre canal (appel, messagerie interne) avant tout envoi.', tone: 'best', why: 'Urgence, confidentialité, autorité : un grand classique. Un appel à un numéro que vous connaissez lève le doute en une minute.' },
       ],
       takeaway: 'Plus une demande presse et vient de haut, plus elle mérite un contrôle.',
@@ -241,16 +341,18 @@ const FR: ReflexGuide = {
       place: 'Lundi, 11 h 05 — vous n’attendiez aucune facture.',
       mail: {
         fromName: 'Comptabilité fournisseurs',
-        fromAddress: ['factures@compta-fournisseurs.example'],
+        fromAddress: 'factures@compta-fournisseurs.example',
+        date: 'Lun. 11 h 02',
         subject: 'Facture n° 2026-0412 — règlement sous 48 h',
         lines: ['Bonjour, veuillez trouver ci-joint la facture en attente de règlement.', 'Sans paiement sous 48 h, des pénalités seront appliquées.'],
-        attachment: 'Facture_2026-0412.pdf',
+        attachment: { name: 'Facture_2026-0412.pdf.zip', kind: 'Archive compressée (.zip)', size: '214 Ko' },
+        signature: ['Service comptabilité'],
       },
       question: 'Que faites-vous ?',
       options: [
         { text: 'Je la transfère à un collègue de la comptabilité pour qu’il regarde.', tone: 'partial', why: 'Vous passez le risque à quelqu’un d’autre, sans le prévenir. Mieux vaut signaler le message que le faire circuler.' },
         { text: 'Je ne l’ouvre pas, je signale le message avec la procédure de mon organisation, et je vérifie auprès du fournisseur par un contact que je connais.', tone: 'best', why: 'Vous protégez votre poste, et le signalement permet de bloquer le message chez les autres destinataires.' },
-        { text: 'J’ouvre la pièce jointe pour voir de quelle facture il s’agit.', tone: 'risky', why: 'Ouvrir une pièce jointe inattendue est l’un des gestes les plus risqués : cela peut suffire à compromettre votre poste.' },
+        { text: 'J’ouvre la pièce jointe pour voir de quelle facture il s’agit.', tone: 'risky', why: 'Ouvrir une pièce jointe inattendue est l’un des gestes les plus risqués : cela peut suffire à compromettre votre poste. Ici, le nom se termine par « .pdf.zip » : ce n’est pas un simple PDF.' },
       ],
       takeaway: 'Pièce jointe inattendue : on ne l’ouvre pas, on signale.',
     },
@@ -281,6 +383,21 @@ const EN: ReflexGuide = {
     gesturesTitle: 'The 4 reflexes',
     gesturesLead: 'Pick a move to see why it matters and how to apply it.',
     gesturesAria: 'The four reflexes',
+    stepOf: (n, total) => `Reflex ${n} of ${total}`,
+    gotIt: 'I understand',
+    gotItNext: 'I understand, next reflex',
+    previous: 'Previous reflex',
+    allSeenTitle: 'All 4 reflexes are covered',
+    allSeenBody: 'You went through them one by one. Now move on to the situations to put them into practice.',
+    revisit: 'Review the first reflex',
+    partNames: ['The 4 reflexes', 'Practise', 'If you clicked', 'The essentials'],
+    partOf: (n, total) => `Step ${n} of ${total}`,
+    continueNext: 'Continue',
+    partBack: 'Previous step',
+    lockGestures: 'Go through the 4 reflexes, one by one, to continue.',
+    lockPractice: 'Answer the 4 situations to continue.',
+    lockMistake: 'Look at both paths (clicked and entered) to continue.',
+    mistakeProgress: (seen) => `${seen} of 2 paths viewed`,
     seenCount: (seen, total) => `${seen} of ${total} discovered`,
     seen: 'already seen',
     what: 'What to do',
@@ -293,9 +410,6 @@ const EN: ReflexGuide = {
     practiceLead: 'Four workplace situations. Choose what you would do: there is no grade, only explanations.',
     fictional: 'Fictional example',
     situationOf: (n, total) => `Situation ${n} of ${total}`,
-    from: 'From',
-    subject: 'Subject',
-    attachment: 'Attachment',
     tone: { best: 'The right reflex', partial: 'Not enough', risky: 'Avoid' },
     yourChoice: 'Your choice',
     reflexToKeep: 'Reflex to keep',
@@ -309,6 +423,31 @@ const EN: ReflexGuide = {
     resultSome: 'These situations are made to make you hesitate: what matters is knowing why, so you can do it again at the right moment.',
     retry: 'Do the situations again',
     recapTitle: 'To remember from these situations',
+    mail: {
+      window: 'Fictional mailbox',
+      folders: { inbox: 'Inbox', sent: 'Sent', drafts: 'Drafts', spam: 'Junk email', trash: 'Bin' },
+      actions: { reply: 'Reply', forward: 'Forward', delete: 'Delete', report: 'Report' },
+      toMe: 'to me',
+      me: 'me',
+      from: 'From',
+      name: 'Name',
+      details: 'Show details',
+      hideDetails: 'Hide details',
+      senderCard: 'Sender details',
+      address: 'Address',
+      replyTo: 'Replies go to',
+      to: 'To',
+      date: 'Date',
+      destination: 'Link destination',
+      attachmentProps: 'Attachment properties',
+      kind: 'Type',
+      size: 'Size',
+      hint: 'As in a real mailbox, you can examine everything before choosing: hover or tap the sender, the link, the attachment.',
+      seen: 'examined',
+      items: { sender: 'Sender', link: 'Link', attachment: 'Attachment' },
+      linkNotice: 'Fictional example: nothing opens. In a real message, this click would have taken you to the page shown at the bottom.',
+      attachmentNotice: 'Fictional example: the file does not open. In a real message, this click would have opened it.',
+    },
     mistakeTitle: 'What if you already clicked?',
     mistakeLead: 'It happens to everyone, even the most careful people. What matters is to tell someone quickly: a fast alert often prevents the consequences.',
     mistakeTabsAria: 'Your situation',
@@ -368,10 +507,12 @@ const EN: ReflexGuide = {
       place: 'Tuesday, 9:40 am — you are having your first coffee.',
       mail: {
         fromName: 'IT support',
-        fromAddress: ['assistance@it-securite-compte.example'],
+        fromAddress: 'assistance@it-securite-compte.example',
+        date: 'Tue. 9:38 am',
         subject: 'Your password expires in 30 minutes',
         lines: ['Hello,', 'Your password is about to expire. Unless you act, your account will be locked in 30 minutes.'],
-        button: 'Keep my access',
+        link: { text: 'Keep my access', href: 'https://connexion-it-securite-compte.example/reinitialiser?ref=8F3K2', as: 'button' },
+        signature: ['IT support'],
       },
       question: 'What do you do?',
       options: [
@@ -387,10 +528,12 @@ const EN: ReflexGuide = {
       place: 'Thursday, 2:15 pm — a message from a colleague you know well.',
       mail: {
         fromName: 'Marie Durand',
-        fromAddress: ['marie.durand@soclete.example'], // not emphasised here: the difference is revealed after the answer
+        fromAddress: 'marie.durand@soclete.example',
+        date: 'Thu. 2:12 pm',
         subject: 'Quarter schedule to approve',
         lines: ['Hi, I am sharing the quarter schedule with you. Can you approve it before tonight?'],
-        button: 'Open the document',
+        link: { text: 'Open the document', href: 'https://partage-documents-soclete.example/s/planning-t4', as: 'button' },
+        signature: ['Marie'],
       },
       question: 'What do you do?',
       options: [
@@ -407,14 +550,17 @@ const EN: ReflexGuide = {
       place: 'Friday, 5:50 pm — you are wrapping up the week.',
       mail: {
         fromName: 'General management',
-        fromAddress: ['j.martin@direction-societe.example'],
+        fromAddress: 'j.martin@direction-societe.example',
+        replyTo: 'j.martin.direction@messagerie-privee.example',
+        date: 'Fri. 5:46 pm',
         subject: 'Urgent and confidential',
         lines: ['I am in a meeting and cannot call. Send me the list of our suppliers’ bank details right now, by return email.', 'Please keep this discreet.'],
+        signature: ['Jean Martin', 'Sent from my phone'],
       },
       question: 'What do you do?',
       options: [
         { text: 'I send the information: it is management, I cannot refuse.', tone: 'risky', why: 'The sender’s title creates pressure, not legitimacy. Once the information is sent, it cannot be taken back.' },
-        { text: 'I reply: “Is this really you?”', tone: 'partial', why: 'If the address is spoofed, your reply reaches the author of the message, who will confirm. The check must go through another channel.' },
+        { text: 'I reply: “Is this really you?”', tone: 'partial', why: 'If the address is spoofed, your reply reaches the author of the message, who will confirm. Here, replies would even go to a different address from the sender shown. The check must go through another channel.' },
         { text: 'I do not reply in the message: I confirm the request through another channel (call, internal messaging) before sending anything.', tone: 'best', why: 'Urgency, confidentiality, authority: a classic. A call to a number you know clears the doubt in a minute.' },
       ],
       takeaway: 'The more a request rushes you and comes from above, the more it deserves a check.',
@@ -425,16 +571,18 @@ const EN: ReflexGuide = {
       place: 'Monday, 11:05 am — you were not expecting any invoice.',
       mail: {
         fromName: 'Supplier accounts',
-        fromAddress: ['factures@compta-fournisseurs.example'],
+        fromAddress: 'factures@compta-fournisseurs.example',
+        date: 'Mon. 11:02 am',
         subject: 'Invoice no. 2026-0412 — payment within 48 h',
         lines: ['Hello, please find attached the invoice awaiting payment.', 'Without payment within 48 h, penalties will apply.'],
-        attachment: 'Invoice_2026-0412.pdf',
+        attachment: { name: 'Invoice_2026-0412.pdf.zip', kind: 'Compressed archive (.zip)', size: '214 KB' },
+        signature: ['Accounts department'],
       },
       question: 'What do you do?',
       options: [
         { text: 'I forward it to an accounting colleague so they can look.', tone: 'partial', why: 'You pass the risk to someone else without warning them. It is better to report the message than to circulate it.' },
         { text: 'I do not open it, I report the message with my organisation’s procedure, and I check with the supplier through a contact I know.', tone: 'best', why: 'You protect your computer, and reporting lets the message be blocked for the other recipients.' },
-        { text: 'I open the attachment to see which invoice it is.', tone: 'risky', why: 'Opening an unexpected attachment is one of the riskiest moves: it can be enough to compromise your computer.' },
+        { text: 'I open the attachment to see which invoice it is.', tone: 'risky', why: 'Opening an unexpected attachment is one of the riskiest moves: it can be enough to compromise your computer. Here the name ends in “.pdf.zip”: it is not a plain PDF.' },
       ],
       takeaway: 'Unexpected attachment: do not open it, report it.',
     },

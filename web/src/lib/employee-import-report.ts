@@ -1,11 +1,14 @@
 // The import's per-line report, as the screen words it and as the downloadable file holds it. The API decides every line's outcome
 // (api/src/employees/import-plan.ts); this only words and exports it.
 
+import { inFrench, type Translator } from './employee-i18n';
+import { tx } from './i18n';
+
 export type ImportAction = 'create' | 'restore' | 'update' | 'skip' | 'invalid';
 export type ImportRow = { row: number; email: string; action: ImportAction; message: string; warnings: string[] };
 export type ImportCounts = { create: number; restore: number; update: number; skip: number; invalid: number; toComplete?: number; people?: number };
 
-export const ACTION_LABELS: Record<ImportAction, string> = { create: 'Nouveau', restore: 'Restauré', update: 'Mis à jour', skip: 'Ignoré', invalid: 'Refusé' };
+export const ACTION_LABELS: Record<ImportAction, string> = { create: tx('Nouveau'), restore: tx('Restauré'), update: tx('Mis à jour'), skip: tx('Ignoré'), invalid: tx('Refusé') };
 
 /** Lines worth showing on screen: everything but a plain new person with nothing to say. */
 export function notableRows(rows: ImportRow[]): ImportRow[] {
@@ -25,13 +28,13 @@ export function buildImportReport(rows: ImportRow[]): string {
 }
 
 /** "3 nouveaux, 1 restauré…" for a heading. */
-export function summaryWords(counts: ImportCounts): string {
+export function summaryWords(counts: ImportCounts, t: Translator = inFrench): string {
   const parts: string[] = [];
-  const add = (n: number, one: string, many: string) => { if (n > 0) parts.push(`${n} ${n > 1 ? many : one}`); };
-  add(counts.create, 'nouvelle personne', 'nouvelles personnes');
-  add(counts.restore, 'restaurée', 'restaurées');
-  add(counts.update, 'mise à jour', 'mises à jour');
-  add(counts.skip, 'ignorée', 'ignorées');
-  add(counts.invalid, 'refusée', 'refusées');
-  return parts.join(', ') || 'rien à importer';
+  const add = (n: number, text: string) => { if (n > 0) parts.push(t(text, { count: n })); };
+  add(counts.create, '{count, plural, one {# nouvelle personne} other {# nouvelles personnes}}');
+  add(counts.restore, '{count, plural, one {# restaurée} other {# restaurées}}');
+  add(counts.update, '{count, plural, one {# mise à jour} other {# mises à jour}}');
+  add(counts.skip, '{count, plural, one {# ignorée} other {# ignorées}}');
+  add(counts.invalid, '{count, plural, one {# refusée} other {# refusées}}');
+  return parts.join(', ') || t('rien à importer');
 }

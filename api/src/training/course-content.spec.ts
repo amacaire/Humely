@@ -291,6 +291,39 @@ describe('SCENARIO — branching decision scenario', () => {
   });
 });
 
+describe('ASSOCIATION — elements to link', () => {
+  const pair = (over: Record<string, unknown> = {}) => ({ id: 'p1', left: 'Hameçonnage', right: 'Message qui imite un tiers de confiance', ...over });
+  const linking = (over: Record<string, unknown> = {}) => ({
+    id: 'a1', type: 'ASSOCIATION', title: 'Reliez les notions', instruction: 'Reliez chaque terme à sa définition.', debrief: '',
+    pairs: [pair(), pair({ id: 'p2', left: 'Rançongiciel', right: 'Logiciel qui chiffre vos fichiers contre une rançon' })], ...over,
+  });
+  const linkingDoc = (over: Record<string, unknown> = {}): CourseDocument => validateCourseDocument(doc([section([slide(), linking(over)])]));
+  const blocking = (over: Record<string, unknown> = {}) => validateForPublish(linkingDoc(over)).blocking;
+
+  it('stores well-formed elements to link as given', () => {
+    const item = linkingDoc().sections[0].items[1];
+    expect(item).toMatchObject({ type: 'ASSOCIATION', title: 'Reliez les notions' });
+    expect((item as { pairs: unknown[] }).pairs).toHaveLength(2);
+  });
+  it('refuses duplicate pair ids, more than 8 pairs and a text that is too long', () => {
+    expect(() => linkingDoc({ pairs: [pair(), pair()] })).toThrow(CourseContentError);
+    expect(() => linkingDoc({ pairs: Array.from({ length: 9 }, (_, i) => pair({ id: `p${i}`, left: `L${i}`, right: `R${i}` })) })).toThrow(CourseContentError);
+    expect(() => linkingDoc({ pairs: [pair({ left: 'x'.repeat(161) }), pair({ id: 'p2' })] })).toThrow(CourseContentError);
+  });
+  it('lets a draft in progress be saved (empty) but not published', () => {
+    expect(blocking({ pairs: [] })).toEqual(expect.arrayContaining([expect.stringContaining('au moins 2 paires')]));
+    expect(blocking({ pairs: [pair({ left: '' }), pair({ id: 'p2', left: 'B', right: 'C' })] })).toEqual(expect.arrayContaining([expect.stringContaining('côté sans texte')]));
+  });
+  it('blocks the same text twice on one side (the learner could not tell which is meant)', () => {
+    expect(blocking({ pairs: [pair(), pair({ id: 'p2', right: 'Autre définition' })] })).toEqual(expect.arrayContaining([expect.stringContaining('deux éléments identiques')]));
+    expect(blocking({ pairs: [pair({ right: ' Même ' }), pair({ id: 'p2', left: 'Autre', right: 'même' })] })).toEqual(expect.arrayContaining([expect.stringContaining('deux éléments identiques')]));
+  });
+  it('publishes a complete exercise, and only warns when it has no title', () => {
+    expect(blocking()).toEqual([]);
+    expect(validateForPublish(linkingDoc({ title: '' })).warnings).toEqual(expect.arrayContaining([expect.stringContaining('pas de titre')]));
+  });
+});
+
 describe('MATCHING_GAME — association game', () => {
   const mech = (over: Record<string, unknown> = {}) => ({ id: 'm1', label: 'Urgence artificielle', definition: 'Une contrainte de temps.', reflex: 'Prendre du recul.', icon: 'clock', tone: 'rose', ...over });
   const card = (over: Record<string, unknown> = {}) => ({ id: 'c1', text: 'Avant 16 h.', source: 'E-mail', mechanismId: 'm1', explanation: 'Une contrainte de temps.', ...over });

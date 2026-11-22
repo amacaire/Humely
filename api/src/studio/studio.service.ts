@@ -4,7 +4,7 @@ import sharp from 'sharp';
 import { AppException } from '../common/app-exception';
 import { ComponentRuleError, copyName, CustomBlockKind, MAX_CUSTOM_BLOCKS_PER_ORG, normaliseCategory, normaliseComponentName, validateComponentBlocks } from './custom-block';
 import { DatabaseService } from '../db/database.service';
-import { campaigns, emailTemplates, pageTemplates, studioAssets, studioBrandKits, studioCustomBlocks, templateFavorites, templateVersions } from '../db/schema';
+import { campaigns, emailTemplates, pageTemplates, scenarios, studioAssets, studioBrandKits, studioCustomBlocks, templateFavorites, templateVersions } from '../db/schema';
 
 export type TemplateKind = 'page' | 'email';
 const KIND_CODE: Record<TemplateKind, 'PAGE' | 'EMAIL'> = { page: 'PAGE', email: 'EMAIL' };
@@ -18,6 +18,9 @@ export const ASSET_MAX_BYTES = 2 * 1024 * 1024;
 const ASSET_MAX_PIXELS = 16_000_000;
 const ASSET_FORMATS = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' } as const;
 export const ASSET_CATEGORIES = ['Logos', 'Illustrations', 'Arrière-plans', 'Icônes', 'Images'] as const;
+/** Per organisation. The library lists at most this many (listAssets): beyond it, older images silently disappeared from the screen while
+ * the bytes kept piling up in the database with no bound at all. */
+export const MAX_ASSETS_PER_ORG = 500;
 
 const tableFor = (kind: TemplateKind) => (kind === 'page' ? pageTemplates : emailTemplates);
 
@@ -148,16 +151,20 @@ export class StudioService {
     return row;
   }
 
-  async favoriteIds(userId: string, kind: 'page' | 'email' | 'asset'): Promise<string[]> {
+  async favoriteIds(userId: string, kind: 'page' | 'email' | 'asset' | 'scenario'): Promise<string[]> {
     const rows = await this.database.client.select({ itemId: templateFavorites.itemId }).from(templateFavorites).where(and(eq(templateFavorites.userId, userId), eq(templateFavorites.kind, kind.toUpperCase())));
     return rows.map((r) => r.itemId);
   }
 
-  /** Bookmarks a template the person can SEE (their own, or an active platform one), or an asset of their organisation / the platform. */
-  async setFavorite(userId: string, organizationId: string, kind: 'page' | 'email' | 'asset', itemId: string, on: boolean) {
+  /** Bookmarks a template the person can SEE (their own, or an active platform one), an asset of their organisation / the platform, or a published scenario of the Humely library. */
+  async setFavorite(userId: string, organizationId: string, kind: 'page' | 'email' | 'asset' | 'scenario', itemId: string, on: boolean) {
     if (on) {
       if (kind === 'asset') await this.requireVisibleAsset(organizationId, itemId);
-      else {
+      else if (kind === 'scenario') {
+        // Library scenarios are platform content: global (no organisation) and published — exactly what GET /library/templates lists.
+        const [row] = await this.database.client.select({ id: scenarios.id }).from(scenarios).where(and(eq(scenarios.id, itemId), isNull(scenarios.organizationId), eq(scenarios.status, 'PUBLISHED')));
+        if (!row) throw new NotFoundException('Modèle introuvable.');
+      } else {
         const table = tableFor(kind);
         const [row] = await this.database.client.select({ id: table.id }).from(table).where(and(eq(table.id, itemId), or(eq(table.organizationId, organizationId), and(isNull(table.organizationId), eq(table.isActive, true)))));
         if (!row) throw new NotFoundException('Template introuvable.');
@@ -193,7 +200,7 @@ export class StudioService {
       .from(studioAssets)
       .where(and(...where))
       .orderBy(desc(studioAssets.createdAt))
-      .limit(500);
+      .limit(MAX_ASSETS_PER_ORG + 100);
     const usage = await this.assetUsageCounts(organizationId, rows.map((r) => r.id));
     return rows.map((r) => ({ ...r, isSystem: r.organizationId === null, usageCount: usage.get(r.id) ?? 0 }));
   }
@@ -206,6 +213,8 @@ export class StudioService {
   async createAsset(organizationId: string, userId: string, file: { buffer: Buffer; originalname: string; size: number }, input: { name?: string; category?: string }) {
     if (!file?.buffer || file.size === 0) throw new AppException('ASSET_EMPTY', 'Aucun fichier reçu.');
     if (file.size > ASSET_MAX_BYTES) throw new AppException('ASSET_TOO_LARGE', 'Image trop volumineuse (2 Mo maximum).');
+    const [{ n }] = await this.database.client.select({ n: count() }).from(studioAssets).where(eq(studioAssets.organizationId, organizationId));
+    if (Number(n) >= MAX_ASSETS_PER_ORG) throw new AppException('ASSET_LIMIT', `Votre bibliothèque contient déjà ${MAX_ASSETS_PER_ORG} images : supprimez celles qui ne servent plus avant d’en importer d’autres.`, 409);
     let meta: sharp.Metadata;
     let output: Buffer;
     let format: keyof typeof ASSET_FORMATS;
@@ -246,18 +255,25 @@ export class StudioService {
     return row;
   }
 
-  /** How many templates (pages and e-mails of this organisation) and frozen campaign copies refer to each asset. */
+  /**
+   * How many templates (pages and e-mails of this organisation) and frozen campaign copies refer to each asset. One pass over each
+   * table, whatever the number of assets: every identifier written in a body is extracted once and matched against the requested ids
+   * (it used to be three LIKE scans of the bodies PER asset — 1 500 queries for a library of 500 images).
+   */
   private async assetUsageCounts(organizationId: string, ids: string[]) {
-    const out = new Map<string, number>();
-    for (const id of ids) {
-      const needle = `%${id}%`;
-      const [[pages], [emails], [snapshots]] = await Promise.all([
-        this.database.client.select({ n: count() }).from(pageTemplates).where(and(eq(pageTemplates.organizationId, organizationId), sql`${pageTemplates.body} like ${needle}`)),
-        this.database.client.select({ n: count() }).from(emailTemplates).where(and(eq(emailTemplates.organizationId, organizationId), sql`${emailTemplates.body} like ${needle}`)),
-        this.database.client.select({ n: count() }).from(campaigns).where(and(eq(campaigns.organizationId, organizationId), or(sql`${campaigns.landingPageTemplateSnapshot}::text like ${needle}`, sql`${campaigns.emailTemplateSnapshot}::text like ${needle}`))),
-      ]);
-      out.set(id, Number(pages?.n ?? 0) + Number(emails?.n ?? 0) + Number(snapshots?.n ?? 0));
-    }
+    const out = new Map<string, number>(ids.map((id) => [id, 0]));
+    if (ids.length === 0) return out;
+    const wanted = sql`array[${sql.join(ids.map((id) => sql`${id}`), sql`, `)}]::text[]`;
+    const uuidPattern = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+    const rows = await this.database.client.execute<{ asset_id: string; n: string | number }>(sql`
+      select asset_id, count(*) as n from (
+        select distinct 'p' || p.id::text as owner, m[1] as asset_id from ${pageTemplates} p, regexp_matches(p.body, ${uuidPattern}, 'g') m where p.organization_id = ${organizationId}::uuid
+        union
+        select distinct 'e' || e.id::text, m[1] from ${emailTemplates} e, regexp_matches(e.body, ${uuidPattern}, 'g') m where e.organization_id = ${organizationId}::uuid
+        union
+        select distinct 'c' || c.id::text, m[1] from ${campaigns} c, regexp_matches(coalesce(c.landing_page_template_snapshot::text, '') || ' ' || coalesce(c.email_template_snapshot::text, ''), ${uuidPattern}, 'g') m where c.organization_id = ${organizationId}::uuid
+      ) refs where asset_id = any(${wanted}) group by asset_id`);
+    for (const row of rows as unknown as Array<{ asset_id: string; n: string | number }>) out.set(row.asset_id, Number(row.n));
     return out;
   }
 

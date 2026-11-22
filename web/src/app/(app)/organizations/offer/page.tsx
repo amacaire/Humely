@@ -62,7 +62,7 @@ export default function OfferPage() {
   const o = offer.data?.offer ?? null;
   const st = statement.data?.statement;
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
+    <div className="mx-auto max-w-[1450px] space-y-5">
       <div>
         <h2 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-slate-100">Offre partenaire</h2>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">La grille de remise de volume, les conditions, et l’estimation consolidée de votre cabinet.</p>

@@ -213,6 +213,11 @@ import { MicrosoftIntegrationController } from './integrations/microsoft/microso
 import { MicrosoftIntegrationService } from './integrations/microsoft/microsoft-integration.service';
 import { MicrosoftSyncQueueService } from './integrations/microsoft/microsoft-sync.queue';
 import { MicrosoftAutoSyncService } from './integrations/microsoft/microsoft-auto-sync.service';
+import { GoogleWorkspaceController } from './integrations/google/google-workspace.controller';
+import { GoogleWorkspaceService } from './integrations/google/google-workspace.service';
+import { GoogleSyncQueueService } from './integrations/google/google-sync.queue';
+import { GoogleAutoSyncService } from './integrations/google/google-auto-sync.service';
+import { DirectoryPeopleService } from './integrations/directory/directory-people.service';
 import { SentinelController, SentinelMicrosoftCallbackController } from './sentinel/sentinel.controller';
 import { SentinelAgentController } from './sentinel/sentinel-agent.controller';
 import { SentinelAgentGuard, SentinelAgentService } from './sentinel/sentinel-agent.service';
@@ -348,6 +353,7 @@ import { TrainingSignalProvider } from './risk/providers/training-signal.provide
     AdminRiskController,
     ExposureController,
     MicrosoftIntegrationController,
+    GoogleWorkspaceController,
     SentinelController,
     SentinelMicrosoftCallbackController,
     SentinelAgentController,
@@ -484,6 +490,10 @@ import { TrainingSignalProvider } from './risk/providers/training-signal.provide
     ExposureService,
     ExposureQueueService,
     MicrosoftIntegrationService,
+    DirectoryPeopleService,
+    GoogleWorkspaceService,
+    GoogleSyncQueueService,
+    GoogleAutoSyncService,
     MicrosoftSyncQueueService,
     MicrosoftAutoSyncService,
     SentinelAnalysisService,

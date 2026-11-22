@@ -11,6 +11,7 @@ import { downloadReportPdf } from '../../../lib/report-pdf';
 import { isQuickStartDismissed, rememberQuickStartDismissed } from '../../../lib/quickstart-dismissal';
 import { useAuth } from '../../../lib/auth-context';
 import { useToast } from '../../../lib/toast-context';
+import { tr, useT } from '../../../lib/i18n';
 import { EmptyState } from '../../../components/analytics/EmptyState';
 import { AttentionList } from '../../../components/dashboard/AttentionList';
 import { GettingStartedCard } from '../../../components/dashboard/GettingStartedCard';
@@ -61,9 +62,8 @@ type Dashboard = {
   attention?: AttentionFacts;
 };
 
-const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
-
 export default function DashboardPage() {
+  const t = useT();
   const { user, hasPermission } = useAuth();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -98,22 +98,22 @@ export default function DashboardPage() {
   const canExport = hasPermission('reports.export');
   const exportPdf = useMutation({
     mutationFn: () => downloadReportPdf(`period=${period}`),
-    onSuccess: () => toast.success('Rapport PDF téléchargé.'),
-    onError: (cause) => toast.error(cause instanceof Error ? cause.message : 'Génération du PDF impossible'),
+    onSuccess: () => toast.success(tr('Rapport PDF téléchargé.')),
+    onError: (cause) => toast.error(cause instanceof Error ? cause.message : tr('Génération du PDF impossible')),
   });
 
   const completeOnboarding = useMutation({
     mutationFn: () => apiFetch('/onboarding/complete', { method: 'POST' }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
-    onError: (cause) => toast.error(cause instanceof Error ? cause.message : 'Impossible d’enregistrer la configuration.'),
+    onError: (cause) => toast.error(cause instanceof Error ? cause.message : tr('Impossible d’enregistrer la configuration.')),
     onSettled: () => setDismissedWelcome(true),
   });
 
   if (!canView) return null; // on the way to the member's own home page (effect above)
 
-  if (isLoading && !data) return <div role="status" aria-label="Chargement du tableau de bord" className="space-y-4"><div className="h-14 w-72 animate-pulse rounded-xl bg-slate-100 motion-reduce:animate-none dark:bg-slate-800" /><div className="h-44 animate-pulse rounded-2xl bg-slate-100 motion-reduce:animate-none dark:bg-slate-800" /><div className="grid gap-4 lg:grid-cols-2"><div className="h-72 animate-pulse rounded-2xl bg-slate-100 motion-reduce:animate-none dark:bg-slate-800" /><div className="h-72 animate-pulse rounded-2xl bg-slate-100 motion-reduce:animate-none dark:bg-slate-800" /></div></div>;
-  if (isError && error instanceof HttpError && error.status === 403) return <div role="alert" className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"><p className="font-semibold text-slate-900 dark:text-slate-100">Le tableau de bord n’est pas inclus dans votre accès.</p><p className="mt-1">Un administrateur de l’organisation peut vous accorder la permission « Voir le dashboard ».</p><Link href={homePath(user?.permissions.filter((key) => key !== 'analytics.view'))} className="mt-3 inline-flex text-xs font-semibold text-violet-700 hover:underline dark:text-violet-400">Aller à votre accueil →</Link></div>;
-  if (isError || !data) return <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-8 text-center text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"><p>Impossible de charger le tableau de bord.</p><button type="button" onClick={() => void refetch()} className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-xl border border-rose-200 bg-white px-4 font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-500/30 dark:bg-slate-900 dark:hover:bg-rose-500/10"><RotateCcw size={14} aria-hidden />Réessayer</button></div>;
+  if (isLoading && !data) return <div role="status" aria-label={t('Chargement du tableau de bord')} className="space-y-4"><div className="h-14 w-72 animate-pulse rounded-xl bg-slate-100 motion-reduce:animate-none dark:bg-slate-800" /><div className="h-44 animate-pulse rounded-2xl bg-slate-100 motion-reduce:animate-none dark:bg-slate-800" /><div className="grid gap-4 lg:grid-cols-2"><div className="h-72 animate-pulse rounded-2xl bg-slate-100 motion-reduce:animate-none dark:bg-slate-800" /><div className="h-72 animate-pulse rounded-2xl bg-slate-100 motion-reduce:animate-none dark:bg-slate-800" /></div></div>;
+  if (isError && error instanceof HttpError && error.status === 403) return <div role="alert" className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"><p className="font-semibold text-slate-900 dark:text-slate-100">{t('Le tableau de bord n’est pas inclus dans votre accès.')}</p><p className="mt-1">{t('Un administrateur de l’organisation peut vous accorder la permission « Voir le dashboard ».')}</p><Link href={homePath(user?.permissions.filter((key) => key !== 'analytics.view'))} className="mt-3 inline-flex text-xs font-semibold text-violet-700 hover:underline dark:text-violet-400">{t('Aller à votre accueil')} →</Link></div>;
+  if (isError || !data) return <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-8 text-center text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"><p>{t('Impossible de charger le tableau de bord.')}</p><button type="button" onClick={() => void refetch()} className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-xl border border-rose-200 bg-white px-4 font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-500/30 dark:bg-slate-900 dark:hover:bg-rose-500/10"><RotateCcw size={14} aria-hidden />{t('Réessayer')}</button></div>;
 
   // The score is the Reports page's, on the campaigns whose results are final (7 days after their last sending); the period's
   // other sent campaigns are "being measured" — said in the hero, never counted.
@@ -130,15 +130,15 @@ export default function DashboardPage() {
     deltas: { submissionRate: data.kpis.submissionRate.delta, clickRate: data.kpis.clickRate.delta, reportRate: data.kpis.reportRate.delta },
   });
   const scoreDelta = data.kpis.awarenessScore.delta;
-  const trend = trendPhrase(scoreDelta ?? 0, (data.comparison?.available ?? true) && scoreDelta !== null, periodMeta.vs);
-  const caption = `${plural(data.kpis.targeted.value, 'envoi mesuré', 'envois mesurés')} · ${plural(data.kpis.campaignCount.value, 'campagne', 'campagnes')} aux résultats définitifs sur ${periodMeta.label}`;
+  const trend = trendPhrase(scoreDelta ?? 0, (data.comparison?.available ?? true) && scoreDelta !== null, t(periodMeta.vs));
+  const caption = t('{sent, plural, one {{sent} envoi mesuré} other {{sent} envois mesurés}} · {campaigns, plural, one {{campaigns} campagne} other {{campaigns} campagnes}} aux résultats définitifs sur {period}', { sent: data.kpis.targeted.value, campaigns: data.kpis.campaignCount.value, period: t(periodMeta.label) });
   const heroNotice: HeroNotice | null = hidden
-    ? { title: 'Résultats masqués', text: `Moins de ${data.privacy.minGroupSize} personnes ont été testées sur la période : afficher leur score reviendrait à montrer des résultats individuels (seuil de confidentialité de l’organisation).` }
+    ? { title: t('Résultats masqués'), text: t('Moins de {min} personnes ont été testées sur la période : afficher leur score reviendrait à montrer des résultats individuels (seuil de confidentialité de l’organisation).', { min: data.privacy.minGroupSize }) }
     : !measured && pending.length > 0
-      ? { title: 'Mesure en cours', text: pendingSummary(pending), detail: measuringReason(observationDays), measuring: true }
+      ? { title: t('Mesure en cours'), text: pendingSummary(pending), detail: measuringReason(observationDays), measuring: true }
       : null;
   const teams = data.humanRisk?.teams ?? [];
-  const pilotage = <PilotageTiles coverage={data.coverage} training={data.training} humanRisk={data.humanRisk} showRisk={hasPermission('risk.view')} periodLabel={periodMeta.label} />;
+  const pilotage = <PilotageTiles coverage={data.coverage} training={data.training} humanRisk={data.humanRisk} showRisk={hasPermission('risk.view')} periodLabel={t(periodMeta.label)} />;
 
   return (
     <div className={`space-y-5 transition-opacity motion-reduce:transition-none ${isPlaceholderData ? 'opacity-60' : ''}`}>
@@ -152,17 +152,17 @@ export default function DashboardPage() {
       />
       <header data-tour="dash-header" className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-slate-100">Tableau de bord</h2>
+          <h2 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-slate-100">{t('Tableau de bord')}</h2>
           {/* The period every figure below covers, said in words — not only by the selected button. */}
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Vigilance de vos équipes face au phishing, sur les {periodMeta.label} écoulés{data?.restrictedToGroups ? ` — résultats limités à vos groupes : ${data.restrictedToGroups.join(', ') || 'aucun groupe'}` : ''}.</p>
-          <p className="mt-2"><HelpLink slug="lire-tableau-de-bord" label="Guide : lire le tableau de bord" /></p>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{t('Vigilance de vos équipes face au phishing, sur les {period} écoulés', { period: t(periodMeta.label) })}{data?.restrictedToGroups ? ` — ${t('résultats limités à vos groupes : {groups}', { groups: data.restrictedToGroups.join(', ') || t('aucun groupe') })}` : ''}.</p>
+          <p className="mt-2"><HelpLink slug="lire-tableau-de-bord" label={t('Guide : lire le tableau de bord')} /></p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
-          <div role="group" aria-label="Période" className="flex rounded-xl border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-900">
-            {PERIODS.map((p) => <button key={p.id} type="button" aria-pressed={period === p.id} onClick={() => setPeriod(p.id)} className={`min-h-9 rounded-lg px-3 text-xs font-semibold outline-offset-2 focus-visible:outline-2 focus-visible:outline-violet-500 ${period === p.id ? 'bg-slate-900 text-white dark:bg-violet-600' : 'text-slate-600 hover:bg-slate-50 dark:text-slate-400 dark:hover:bg-slate-800'}`}>{p.label}</button>)}
+          <div role="group" aria-label={t('Période')} className="flex rounded-xl border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-900">
+            {PERIODS.map((p) => <button key={p.id} type="button" aria-pressed={period === p.id} onClick={() => setPeriod(p.id)} className={`min-h-9 rounded-lg px-3 text-xs font-semibold outline-offset-2 focus-visible:outline-2 focus-visible:outline-violet-500 ${period === p.id ? 'bg-slate-900 text-white dark:bg-violet-600' : 'text-slate-600 hover:bg-slate-50 dark:text-slate-400 dark:hover:bg-slate-800'}`}>{t(p.label)}</button>)}
           </div>
-          {canExport && measured && !hidden && <button type="button" onClick={() => exportPdf.mutate()} disabled={exportPdf.isPending} title="Le rapport PDF de la période, pour la direction" className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"><Download size={15} aria-hidden />{exportPdf.isPending ? 'Génération…' : 'Exporter (PDF)'}</button>}
-          {canCreate && !nothingStarted && <Link href="/campaigns?create=1" className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-slate-950 px-4 text-sm font-semibold text-white shadow-lg shadow-slate-900/10 hover:bg-slate-800 dark:bg-violet-600 dark:shadow-violet-950/40 dark:hover:bg-violet-500"><Plus size={16} aria-hidden />Nouvelle campagne</Link>}
+          {canExport && measured && !hidden && <button type="button" onClick={() => exportPdf.mutate()} disabled={exportPdf.isPending} title={t('Le rapport PDF de la période, pour la direction')} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"><Download size={15} aria-hidden />{exportPdf.isPending ? t('Génération…') : t('Exporter (PDF)')}</button>}
+          {canCreate && !nothingStarted && <Link href="/campaigns?create=1" className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-slate-950 px-4 text-sm font-semibold text-white shadow-lg shadow-slate-900/10 hover:bg-slate-800 dark:bg-violet-600 dark:shadow-violet-950/40 dark:hover:bg-violet-500"><Plus size={16} aria-hidden />{t('Nouvelle campagne')}</Link>}
         </div>
       </header>
 
@@ -175,7 +175,7 @@ export default function DashboardPage() {
           {nothingStarted ? <GettingStartedCard canCreate={canCreate} /> : <AttentionList items={attention} />}
           {/* Nobody tested in the period is itself the answer to "is the whole company covered?" — once there are people. */}
           {(data.coverage.population > 0 || data.training.assigned > 0) && pilotage}
-          {!nothingStarted && <EmptyState icon={Target} title="Aucun résultat sur cette période" description={period === '90d' ? 'Aucune campagne n’a été envoyée sur les 90 derniers jours.' : 'Aucune campagne n’a été envoyée sur cette période : élargissez-la pour voir vos résultats passés.'} />}
+          {!nothingStarted && <EmptyState icon={Target} title={t('Aucun résultat sur cette période')} description={period === '90d' ? t('Aucune campagne n’a été envoyée sur les 90 derniers jours.') : t('Aucune campagne n’a été envoyée sur cette période : élargissez-la pour voir vos résultats passés.')} />}
         </>
       ) : (
         <>

@@ -1,6 +1,9 @@
+"use client";
+
 import Link from 'next/link';
 import { AlertCircle, ArrowRight, Loader2, ShieldCheck } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { useT } from '../../lib/i18n';
 import { HumelyLogo } from '../brand/HumelyLogo';
 import { LoginBrandPanel } from './LoginBrandPanel';
 
@@ -58,13 +61,14 @@ export function SubmitButton({ loading, disabled, idle, busy, arrow = true }: { 
  * brand panel on the right from `lg`. `contentKey` replays the entrance when the content changes (a new step).
  */
 export function AuthShell({ headerAside, contentKey, children }: { headerAside?: ReactNode; contentKey?: string; children: ReactNode }) {
+  const t = useT();
   return (
     <div className="grid min-h-dvh bg-white text-slate-900 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] dark:bg-[#0f1320] dark:text-slate-100">
       <div className="relative flex min-h-dvh flex-col px-6 sm:px-10 lg:px-14 xl:px-20">
         {/* Below lg the brand panel is gone: the same quiet grid, fading out under the header, keeps a trace of it. */}
         <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[460px] bg-[linear-gradient(rgba(15,23,42,0.055)_1px,transparent_1px),linear-gradient(90deg,rgba(15,23,42,0.055)_1px,transparent_1px)] bg-[size:40px_40px] [mask-image:radial-gradient(ellipse_70%_75%_at_50%_0%,black,transparent)] lg:hidden dark:bg-[linear-gradient(rgba(255,255,255,0.05)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.05)_1px,transparent_1px)]" />
         <header className="relative flex items-center justify-between gap-4 py-7 sm:py-9">
-          <Link href="/" aria-label="Humely, accueil" className="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-violet-500">
+          <Link href="/" aria-label={t('Humely, accueil')} className="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-violet-500">
             <HumelyLogo height={34} priority className="dark:hidden" />
             <HumelyLogo height={34} variant="white" className="hidden dark:block" />
           </Link>
@@ -78,10 +82,10 @@ export function AuthShell({ headerAside, contentKey, children }: { headerAside?:
         </main>
 
         <footer className="relative flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-slate-100 py-6 text-xs text-slate-400 dark:border-slate-800/80 dark:text-slate-500">
-          <span className="inline-flex items-center gap-1.5"><ShieldCheck size={14} aria-hidden className="text-slate-400 dark:text-slate-500" />Votre espace est isolé et protégé.</span>
+          <span className="inline-flex items-center gap-1.5"><ShieldCheck size={14} aria-hidden className="text-slate-400 dark:text-slate-500" />{t('Votre espace est isolé et protégé.')}</span>
           <span className="flex gap-4">
-            <Link href="/rgpd" className="rounded outline-none hover:text-slate-700 focus-visible:ring-2 focus-visible:ring-violet-500 dark:hover:text-slate-300">Confidentialité</Link>
-            <Link href="/contact" className="rounded outline-none hover:text-slate-700 focus-visible:ring-2 focus-visible:ring-violet-500 dark:hover:text-slate-300">Aide</Link>
+            <Link href="/rgpd" className="rounded outline-none hover:text-slate-700 focus-visible:ring-2 focus-visible:ring-violet-500 dark:hover:text-slate-300">{t('Confidentialité')}</Link>
+            <Link href="/contact" className="rounded outline-none hover:text-slate-700 focus-visible:ring-2 focus-visible:ring-violet-500 dark:hover:text-slate-300">{t('Aide')}</Link>
           </span>
         </footer>
       </div>

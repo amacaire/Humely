@@ -1,158 +1,125 @@
 "use client";
 
 import { useParams } from 'next/navigation';
-import Link from 'next/link';
-import { MousePointerClick, ShieldCheck, Target } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
+import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { HumelyMark } from '../../../components/brand/HumelyLogo';
 import { publicApiFetch, PublicApiError } from '../../../lib/api';
-import { FunnelChart, type FunnelStep } from '../../../components/analytics/FunnelChart';
-import { DonutChart } from '../../../components/analytics/DonutChart';
-import { BEHAVIOR_LABELS } from '../../../lib/report-overview';
+import { useT } from '../../../lib/i18n';
+import { CARD, Skeleton } from '../../../components/campaign-report/parts';
+import { ReportNav, type NavItem } from '../../../components/campaign-report/ReportNav';
+import { buildIndicators, positiveFacts, reportSplit } from '../../../components/campaign-report/report-model';
+import { SharedCover } from '../../../components/shared-report/SharedCover';
+import { SharedFrame, SharedNotice } from '../../../components/shared-report/SharedFrame';
+import { SharedJourney } from '../../../components/shared-report/SharedJourney';
+import { SharedLessons } from '../../../components/shared-report/SharedLessons';
+import { SharedMethod } from '../../../components/shared-report/SharedMethod';
+import { SharedReactions } from '../../../components/shared-report/SharedReactions';
+import { SharedSummary } from '../../../components/shared-report/SharedSummary';
+import { lessonsOf, readingOf, type SharedReport } from '../../../components/shared-report/shared-model';
 
-type SharedReport = {
-  organization: { name: string; logoDataUrl: string | null };
-  campaign: {
-    id: string;
-    name: string;
-    status: string;
-    objective: string;
-    startedAt: string | null;
-    completedAt: string | null;
-    scenario: { name: string; category: string } | null;
-  };
-  funnel: FunnelStep[];
-  behaviorBreakdown: Record<string, number>;
-  kpis: {
-    targeted: number;
-    openRate: number;
-    openDetectedUnique: number;
-    openInferredUnique: number;
-    clickRate: number;
-    submissionRate: number;
-    reportRate: number;
-    awarenessScore: number;
-    scoreExplanation: string;
-  };
-  narrative: string[];
-  insights: string[];
-};
+/** An unknown, revoked, expired or deactivated link all answer the same way (410): the page never says which. */
+const isGone = (error: unknown) => error instanceof PublicApiError && (error.status === 410 || error.status === 404);
 
-const pct = (v: number) => `${Math.round(v * 100)}%`;
-const dateFmt = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
-
-function Shell({ children }: { children: React.ReactNode }) {
+function LoadingReport() {
+  const t = useT();
   return (
-    <main className="min-h-screen bg-slate-50">
-      <div className="mx-auto w-full max-w-4xl space-y-6 px-4 py-10 sm:px-6">{children}</div>
-      <footer className="border-t border-slate-200 bg-white py-6 text-center text-xs text-slate-400">
-        <a href="https://humely.io" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 font-semibold text-slate-500 hover:text-slate-700">
-          <HumelyMark height={16} decorative />Rapport généré avec Humely — en savoir plus sur nos simulations
-        </a>
-      </footer>
-    </main>
-  );
-}
-
-function Notice({ title, description }: { title: string; description: string }) {
-  return (
-    <Shell>
-      <div role="status" className="rounded-3xl border border-slate-200 bg-white p-10 text-center">
-        <h1 className="text-lg font-bold text-slate-900">{title}</h1>
-        <p className="mt-2 text-sm leading-6 text-slate-600">{description}</p>
+    <div role="status" aria-busy="true" className="space-y-10">
+      <span className="sr-only">{t('Chargement du rapport…')}</span>
+      <div><Skeleton className="h-4 w-48" /><Skeleton className="mt-5 h-10 w-3/4 max-w-xl" /><Skeleton className="mt-4 h-4 w-full max-w-2xl" /><Skeleton className="mt-2 h-4 w-2/3 max-w-xl" /></div>
+      <div className={`${CARD} overflow-hidden`}>
+        <div className="p-8"><Skeleton className="h-4 w-40" /><Skeleton className="mt-4 h-8 w-4/5" /><Skeleton className="mt-4 h-4 w-3/5" /></div>
+        <div className="grid divide-y divide-slate-100 border-t border-slate-100 md:grid-cols-3 md:divide-x md:divide-y-0">
+          {[0, 1, 2].map((i) => <div key={i} className="p-8"><Skeleton className="h-4 w-32" /><Skeleton className="mt-5 h-12 w-24" /><Skeleton className="mt-3 h-4 w-40" /><Skeleton className="mt-5 h-2 w-full" /></div>)}
+        </div>
       </div>
-    </Shell>
+    </div>
   );
 }
 
 export default function SharedCampaignReportPage() {
+  const t = useT();
   const { token } = useParams<{ token: string }>();
 
-  const { data, isLoading, error } = useQuery<SharedReport, PublicApiError>({
+  const { data, isLoading, error, refetch } = useQuery<SharedReport, PublicApiError>({
     queryKey: ['public-campaign-report', token],
     queryFn: () => publicApiFetch<SharedReport>(`/public/report/${token}`),
-    retry: false,
+    // A link that is gone stays gone; a network hiccup is worth one more try.
+    retry: (count, cause) => !isGone(cause) && !(cause instanceof PublicApiError && cause.status === 429) && count < 1,
   });
 
-  if (isLoading) return <Notice title="Chargement…" description="Le rapport arrive dans un instant." />;
-  if (error) return <Notice title="Lien invalide" description="Ce lien de partage n’est plus valide. Demandez-en un nouveau à la personne qui vous l’a envoyé." />;
-  if (!data) return null;
+  useEffect(() => {
+    if (data) document.title = `${data.campaign.name} — ${t('Rapport de simulation de phishing')} | Humely`;
+  }, [data, t]);
 
-  const hasSent = data.kpis.targeted > 0 && data.funnel.some((s) => s.key === 'sent' && s.unique > 0);
-  const behaviorSlices = Object.entries(data.behaviorBreakdown)
-    .filter(([, v]) => v > 0)
-    .map(([key, value]) => ({ key, value, label: BEHAVIOR_LABELS[key]?.label ?? key, color: BEHAVIOR_LABELS[key]?.color ?? '#94a3b8' }));
+  if (isLoading) return <SharedFrame><LoadingReport /></SharedFrame>;
+  if (isGone(error)) {
+    return (
+      <SharedFrame>
+        <SharedNotice title={t('Ce lien n’est plus valide')} description={t('Le rapport a peut-être expiré ou été désactivé par la personne qui vous l’a envoyé. Demandez-lui un nouveau lien.')} />
+      </SharedFrame>
+    );
+  }
+  if (error || !data) {
+    const busy = error instanceof PublicApiError && error.status === 429;
+    return (
+      <SharedFrame>
+        <SharedNotice
+          title={busy ? t('Trop de consultations en peu de temps') : t('Le rapport n’a pas pu être chargé')}
+          description={busy ? t('Patientez une minute, puis réessayez.') : t('Une erreur est survenue. Vérifiez votre connexion et réessayez dans un instant.')}
+          action={<button type="button" onClick={() => refetch()} className="inline-flex h-10 items-center rounded-lg bg-slate-950 px-4 text-sm font-semibold text-white outline-none hover:bg-slate-800 focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2">{t('Réessayer')}</button>}
+        />
+      </SharedFrame>
+    );
+  }
+
+  const results = data.results;
+  const analysis = results?.analysis ?? null;
+  const partition = analysis?.reactions ?? null;
+  const indicators = results
+    ? buildIndicators({ kpis: { ...results.kpis, sent: results.sent }, submissionMeasurable: results.submissionMeasurable }, results.thresholds, results.samplePolicy)
+    : [];
+  const facts = results ? positiveFacts({ kpis: { sent: results.sent, submittedUnique: results.kpis.submittedUnique }, submissionMeasurable: results.submissionMeasurable }, partition, results.samplePolicy) : [];
+
+  const lessons = results ? lessonsOf({ reading: readingOf(indicators), reportedUnique: results.kpis.reportedUnique, submittedUnique: results.kpis.submittedUnique, split: partition ? reportSplit(partition) : null, facts }) : { positives: [], vigilance: [] };
+
+  const nav: NavItem[] = results ? [
+    { id: 'synthese', label: t('Synthèse') },
+    ...(partition ? [{ id: 'reactions', label: t('Réactions') }] : []),
+    { id: 'parcours', label: t('Parcours') },
+    ...(analysis ? [{ id: 'enseignements', label: t('Enseignements') }] : []),
+    { id: 'methode', label: t('Lecture des chiffres') },
+  ] : [];
 
   return (
-    <Shell>
-      <header className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          {data.organization.logoDataUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element -- a stored data: URL, never a remote host next/image would need to be configured for.
-            <img src={data.organization.logoDataUrl} alt="" className="h-9 w-9 rounded-lg object-contain" />
-          ) : (
-            <span aria-hidden className="flex h-9 w-9 items-center justify-center rounded-lg bg-violet-600 text-sm font-bold text-white">{data.organization.name.charAt(0).toUpperCase()}</span>
-          )}
+    <SharedFrame nav={nav.length > 0 ? <ReportNav items={nav} variant="public" /> : undefined} onPrint={results ? () => window.print() : undefined}>
+      <SharedCover report={data} />
+
+      {data.privacy.suppressed ? (
+        <div role="status" className={`${CARD} flex items-start gap-4 p-6 sm:p-8`}>
+          <ShieldCheck size={22} aria-hidden className="mt-0.5 shrink-0 text-slate-500" />
           <div>
-            <p className="text-sm font-bold text-slate-900">{data.organization.name}</p>
-            <p className="text-xs text-slate-400">Rapport de simulation de phishing — partagé en lecture seule</p>
+            <h2 className="text-lg font-semibold text-slate-950">{t('Résultats non affichés')}</h2>
+            <p className="mt-2 max-w-2xl text-[15px] leading-7 text-slate-600">{t('Cette campagne compte moins de {count} destinataires. Publier ses résultats reviendrait à montrer le comportement de personnes identifiables : ils ne sont donc pas affichés dans ce rapport partagé.', { count: data.privacy.minGroupSize })}</p>
           </div>
         </div>
-        <Link href="/" className="hidden items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-slate-600 sm:flex"><HumelyMark height={16} decorative />Humely</Link>
-      </header>
-
-      <div className="rounded-3xl border border-slate-200 bg-white p-6">
-        <h1 className="text-2xl font-bold tracking-tight text-slate-950">{data.campaign.name}</h1>
-        <p className="mt-1.5 text-sm text-slate-500">
-          {data.kpis.targeted} destinataires
-          {data.campaign.scenario && <> · Scénario : {data.campaign.scenario.name}</>}
-          {data.campaign.completedAt && <> · Terminée le {dateFmt.format(new Date(data.campaign.completedAt))}</>}
-        </p>
-      </div>
-
-      {!hasSent ? (
-        <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">Cette campagne n’a pas encore été lancée.</div>
+      ) : !results ? (
+        <div role="status" className={`${CARD} p-6 sm:p-8`}>
+          <h2 className="text-lg font-semibold text-slate-950">{t('Aucun résultat à présenter')}</h2>
+          <p className="mt-2 text-[15px] leading-7 text-slate-600">{t('Cette campagne n’a pas encore envoyé de message : ses résultats apparaîtront ici dès les premières réactions.')}</p>
+        </div>
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-3">
-            {[
-              { label: 'Taux de clic', value: pct(data.kpis.clickRate), icon: MousePointerClick },
-              { label: 'Taux de signalement', value: pct(data.kpis.reportRate), icon: ShieldCheck },
-              { label: 'Score de sensibilisation', value: `${data.kpis.awarenessScore}/100`, icon: Target },
-            ].map(({ label, value, icon: Icon }) => (
-              <div key={label} className="rounded-2xl border border-slate-200 bg-white p-4">
-                <div className="flex items-center justify-between">
-                  <p className="text-2xl font-bold text-slate-950">{value}</p>
-                  <span aria-hidden className="flex h-7 w-7 items-center justify-center rounded-lg bg-violet-50 text-violet-600"><Icon size={14} /></span>
-                </div>
-                <p className="mt-1 text-xs font-medium text-slate-400">{label}</p>
-              </div>
-            ))}
-          </div>
-          <p className="text-xs leading-5 text-slate-500">Ouvertures (indicatif) : {pct(data.kpis.openRate)}. Chiffre peu fiable : certaines messageries préchargent les images, d’autres bloquent le pixel de suivi.</p>
-
-          <div className="grid gap-4 md:grid-cols-[1.3fr_1fr]">
-            <section className="rounded-2xl border border-slate-200 bg-white p-6">
-              <h2 className="text-sm font-bold text-slate-900">Parcours des destinataires</h2>
-              <div className="mt-5"><FunnelChart steps={data.funnel} /></div>
-            </section>
-            <section className="rounded-2xl border border-slate-200 bg-white p-6">
-              <h2 className="text-sm font-bold text-slate-900">Répartition des comportements</h2>
-              <div className="mt-5 flex justify-center">
-                {behaviorSlices.length === 0 ? <p className="py-8 text-sm text-slate-400">Pas de données.</p> : <DonutChart slices={behaviorSlices} />}
-              </div>
-            </section>
-          </div>
-
-          <section className="rounded-2xl border border-slate-200 bg-white p-6">
-            <h2 className="text-sm font-bold text-slate-900">Analyse</h2>
-            <ul className="mt-3 space-y-2 text-sm text-slate-600">{data.narrative.map((line) => <li key={line}>{line}</li>)}</ul>
-            {data.insights.length > 0 && (
-              <ul className="mt-4 space-y-2 border-t border-slate-100 pt-4 text-sm text-amber-900">{data.insights.map((line) => <li key={line}>• {line}</li>)}</ul>
-            )}
-          </section>
+          {data.campaign.status !== 'COMPLETED' && (
+            <p role="status" className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900 print:border-slate-300 print:bg-white">{t('Cette campagne n’est pas terminée : les résultats peuvent encore évoluer pendant la période d’observation.')}</p>
+          )}
+          <SharedSummary results={results} indicators={indicators} facts={facts} />
+          {partition && <SharedReactions partition={partition} />}
+          <SharedJourney results={results} />
+          {analysis && <SharedLessons analysis={analysis} positives={lessons.positives} vigilance={lessons.vigilance} />}
+          <SharedMethod results={results} minGroupSize={data.privacy.minGroupSize} />
         </>
       )}
-    </Shell>
+    </SharedFrame>
   );
 }

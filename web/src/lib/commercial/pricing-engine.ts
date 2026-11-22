@@ -9,7 +9,7 @@
 //  - Graduated: each tier prices only the people that fall in it. Adding one person never lowers the bill.
 //  - Floor: the monthly base is never below the plan's floor.
 //  - Annual: one charge = monthly base × (12 − months offered); the monthly equivalent is that charge ÷ 12.
-import { ACTIVE_PRICE_BOOK, priceBook, type BillingPeriod, type PriceBook, type SelfServePlanId, type Tier } from './catalog';
+import { ACTIVE_PRICE_BOOK, priceBook, selfServeCeiling, type BillingPeriod, type PriceBook, type SelfServePlanId, type Tier } from './catalog';
 
 /** Hard ceiling on any headcount the system accepts, whatever the book: a hostile or malformed number never produces a bogus charge. */
 export const HARD_MAX_EMPLOYEES = 10_000;
@@ -21,8 +21,10 @@ export type Quote = {
   employees: number;
   billing: BillingPeriod;
   currency: 'EUR';
-  /** True above the book's self-serve ceiling: no price is computed, the offer is a quote (Entreprise). */
+  /** True above this plan's self-serve ceiling (its own, else the book's): there is no online price, the offer is a quote. The amounts are still computed for display. */
   quoteOnly: boolean;
+  /** The most collaborators this plan sells online in this book. */
+  selfServeCeiling: number;
   lines: QuoteLine[];
   /** Sum of the tier lines, before the floor. */
   rawMonthlyCents: number;
@@ -74,6 +76,7 @@ export function quote(input: { plan: SelfServePlanId; employees: unknown; billin
   const price = book.plans[input.plan];
   if (!price) throw new Error(`Offre inconnue : ${String(input.plan)}`);
   const employees = clampEmployees(input.employees, book);
+  const ceiling = selfServeCeiling(book, input.plan);
   const lines = tierLines(price.tiers, employees);
   const rawMonthlyCents = lines.reduce((sum, l) => sum + l.subtotalCents, 0);
   const floorApplied = rawMonthlyCents < price.floorCents;
@@ -87,7 +90,8 @@ export function quote(input: { plan: SelfServePlanId; employees: unknown; billin
     employees,
     billing: input.billing,
     currency: book.currency,
-    quoteOnly: employees > book.maxSelfServeEmployees,
+    quoteOnly: employees > ceiling,
+    selfServeCeiling: ceiling,
     lines,
     rawMonthlyCents,
     floorCents: price.floorCents,

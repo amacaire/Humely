@@ -55,8 +55,8 @@ function asKind(value: string): TemplateKind {
   if (value !== 'page' && value !== 'email') throw new NotFoundException();
   return value;
 }
-function asFavoriteKind(value: string): 'page' | 'email' | 'asset' {
-  if (value !== 'page' && value !== 'email' && value !== 'asset') throw new NotFoundException();
+function asFavoriteKind(value: string): 'page' | 'email' | 'asset' | 'scenario' {
+  if (value !== 'page' && value !== 'email' && value !== 'asset' && value !== 'scenario') throw new NotFoundException();
   return value;
 }
 
@@ -154,8 +154,8 @@ export class StudioController {
   @RequirePermissions('templates.view')
   async favorites(@Req() req: Authed) {
     const userId = req.user!.sub;
-    const [page, email, asset] = await Promise.all([this.studio.favoriteIds(userId, 'page'), this.studio.favoriteIds(userId, 'email'), this.studio.favoriteIds(userId, 'asset')]);
-    return { page, email, asset };
+    const [page, email, asset, scenario] = await Promise.all([this.studio.favoriteIds(userId, 'page'), this.studio.favoriteIds(userId, 'email'), this.studio.favoriteIds(userId, 'asset'), this.studio.favoriteIds(userId, 'scenario')]);
+    return { page, email, asset, scenario };
   }
 
   @Put('favorites/:kind/:id')

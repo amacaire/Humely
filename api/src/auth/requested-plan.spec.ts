@@ -12,6 +12,10 @@ describe('sanitizeRequestedPlan', () => {
     });
   });
 
+  it('accepts the Entreprise plan now that it has a published price', () => {
+    expect(sanitizeRequestedPlan({ plan: 'entreprise', employees: 300, billing: 'annual' }, NOW)).toMatchObject({ plan: 'entreprise', employees: 300, billing: 'annual' });
+  });
+
   it('returns null when no plan is given at all — no requested plan is recorded', () => {
     expect(sanitizeRequestedPlan({}, NOW)).toBeNull();
     expect(sanitizeRequestedPlan({ employees: 50, billing: 'monthly' }, NOW)).toBeNull();

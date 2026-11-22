@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowDown, ArrowRight, ArrowUp, Hourglass, Shield, ShieldAlert, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { useT } from '../../lib/i18n';
 import { SCORE_BANDS, type ScoreLevel, type TrendPhrase, type Verdict } from './dashboard-utils';
 
 const LEVEL_ICON: Record<ScoreLevel, LucideIcon> = { SOLID: ShieldCheck, TO_REINFORCE: Shield, FRAGILE: ShieldAlert };
@@ -19,6 +20,7 @@ export type HeroNotice = { title: string; text: string; measuring?: boolean; /**
 /** The single answer to "how are we doing?": one score, one word, one sentence, and where the score sits on the scale.
  * `pendingNote`: the period's campaigns still being measured, outside the score — said, never silently left out. */
 export function VigilanceHero({ score, verdict, trend, caption, notice, pendingNote }: { score: number | null; verdict: Verdict | null; trend: TrendPhrase; caption: string; notice?: HeroNotice | null; pendingNote?: string | null }) {
+  const t = useT();
   if (score === null || !verdict) {
     // The page always says why there is no score (being measured, or hidden under the threshold); with nothing at all to say
     // it shows its empty state instead of this card — so no generic fallback text that no screen could ever reach.
@@ -26,13 +28,13 @@ export function VigilanceHero({ score, verdict, trend, caption, notice, pendingN
     const shown = notice;
     return (
       <section data-tour="dash-score" aria-labelledby="hero-title" className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_2px_10px_rgba(15,23,42,0.025)] dark:border-slate-800 dark:bg-slate-900 dark:shadow-none">
-        <h3 id="hero-title" className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Score de vigilance</h3>
+        <h3 id="hero-title" className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">{t('Score de vigilance')}</h3>
         <p className="mt-3 flex items-center gap-2 text-lg font-semibold text-slate-900 dark:text-slate-100">{shown.measuring && <Hourglass size={17} aria-hidden className="text-slate-400" />}{shown.title}</p>
         <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600 dark:text-slate-400">{shown.text}</p>
         {shown.detail && (
           <details className="group mt-2 max-w-2xl text-xs leading-5 text-slate-500 dark:text-slate-400">
             <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded font-medium text-slate-700 outline-none hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-violet-400 dark:text-slate-300 dark:hover:text-slate-100 [&::-webkit-details-marker]:hidden">
-              <span aria-hidden className="transition-transform group-open:rotate-90 motion-reduce:transition-none">›</span>Pourquoi attendre ?
+              <span aria-hidden className="transition-transform group-open:rotate-90 motion-reduce:transition-none">›</span>{t('Pourquoi attendre ?')}
             </summary>
             <p className="mt-1.5">{shown.detail}</p>
           </details>
@@ -48,7 +50,7 @@ export function VigilanceHero({ score, verdict, trend, caption, notice, pendingN
   return (
     <section data-tour="dash-score" aria-labelledby="hero-title" className="grid gap-6 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_2px_10px_rgba(15,23,42,0.025)] lg:grid-cols-[auto_minmax(0,1fr)_minmax(0,1.1fr)] lg:items-center lg:gap-10 dark:border-slate-800 dark:bg-slate-900 dark:shadow-none">
       <div>
-        <h3 id="hero-title" className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Score de vigilance</h3>
+        <h3 id="hero-title" className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">{t('Score de vigilance')}</h3>
         <p className="mt-1 flex items-baseline gap-1.5 leading-none">
           <span className="text-[64px] font-bold tracking-tight text-slate-950 dark:text-slate-100">{score}</span>
           <span className="text-lg font-medium text-slate-300 dark:text-slate-600">/100</span>
@@ -75,7 +77,7 @@ export function VigilanceHero({ score, verdict, trend, caption, notice, pendingN
       </div>
 
       <div>
-        <div className="relative pt-5" role="img" aria-label={`Score ${score} sur 100, niveau ${verdict.headline.replace('Vigilance ', '')}. Fragile jusqu’à 40, à renforcer de 40 à 75, solide à partir de 75.`}>
+        <div className="relative pt-5" role="img" aria-label={t('Score {score} sur 100, niveau {level}. Fragile jusqu’à 40, à renforcer de 40 à 75, solide à partir de 75.', { score, level: t(SCORE_BANDS.find((b) => b.level === verdict.level)!.label).toLowerCase() })}>
           <div className="absolute -translate-x-1/2 text-center" style={{ left: `${score}%`, top: 0 }}>
             <span className="mx-auto block h-0 w-0 border-x-[6px] border-t-[8px] border-x-transparent border-t-slate-900 dark:border-t-slate-300" aria-hidden />
           </div>
@@ -91,7 +93,7 @@ export function VigilanceHero({ score, verdict, trend, caption, notice, pendingN
           <div className="mt-1.5 flex text-[11px] font-medium text-slate-500 dark:text-slate-400" aria-hidden>
             {SCORE_BANDS.map((band) => (
               <div key={band.level} style={{ width: `${band.to - band.from}%` }} className={verdict.level === band.level ? 'font-bold text-slate-900 dark:text-slate-100' : ''}>
-                {band.label}
+                {t(band.label)}
                 <span className="ml-1 hidden font-normal text-slate-400 sm:inline dark:text-slate-500">{band.from}–{band.to}</span>
               </div>
             ))}

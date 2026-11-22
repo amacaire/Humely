@@ -154,7 +154,7 @@ export class ScenariosService {
     if (!version) throw new NotFoundException('Version introuvable.');
 
     const copy = await this.create(organizationId, userId, {
-      name: `${source.name} (copie)`,
+      name: `${source.name} (copie)`.slice(0, 255),
       category: source.category,
       difficulty: source.difficulty,
       objective: source.objective ?? undefined,
@@ -181,8 +181,11 @@ export class ScenariosService {
    * create()): a new version is created (or the still-open draft updated) and immediately
    * published, so the tenant experience stays "edit, save, done" while every edit is still a real,
    * separately-addressable, immutable version underneath. */
-  async update(organizationId: string, userId: string, id: string, input: UpdateScenarioMetadataDto & UpdateScenarioContentDto) {
+  async update(organizationId: string, userId: string, id: string, input: UpdateScenarioMetadataDto & UpdateScenarioContentDto, actorPermissions: string[]) {
     const scenario = await this.requireOwnedByOrg(organizationId, id);
+    if (!actorPermissions.includes('templates.edit_org') && !(actorPermissions.includes('templates.edit_own') && scenario.createdBy === userId)) {
+      throw new ForbiddenException('Vous ne pouvez modifier que vos propres scénarios.');
+    }
     if (input.trainingId) await this.assertTrainingVisible(organizationId, input.trainingId);
 
     const metadataPatch: Partial<ScenarioRow> = {};

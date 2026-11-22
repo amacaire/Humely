@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from 'react';
+import { useT } from '../../lib/i18n';
 
 export type DonutSlice = { key: string; label: string; value: number; color: string };
 
@@ -20,6 +21,7 @@ export function DonutChart({
   onSelect?: (key: string) => void;
   selectedKey?: string | null;
 }) {
+  const t = useT();
   const id = useId();
   const [hovered, setHovered] = useState<string | null>(null);
   const total = slices.reduce((sum, s) => sum + s.value, 0);
@@ -29,7 +31,7 @@ export function DonutChart({
   const circumference = 2 * Math.PI * innerRadius;
 
   if (total === 0) {
-    return <div className="flex items-center justify-center text-xs text-slate-400 dark:text-slate-500" style={{ width: size, height: size }}>Pas de données</div>;
+    return <div className="flex items-center justify-center text-xs text-slate-400 dark:text-slate-500" style={{ width: size, height: size }}>{t('Pas de données')}</div>;
   }
 
   const active = hovered ?? selectedKey ?? null;
@@ -73,7 +75,7 @@ export function DonutChart({
         </svg>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
           <span className="text-lg font-bold text-slate-900 dark:text-slate-100">{active ? slices.find((s) => s.key === active)?.value : total}</span>
-          <span className="text-[9px] font-medium text-slate-400 dark:text-slate-500">{active ? Math.round(((slices.find((s) => s.key === active)?.value ?? 0) / total) * 100) + '%' : 'total'}</span>
+          <span className="text-[9px] font-medium text-slate-400 dark:text-slate-500">{active ? Math.round(((slices.find((s) => s.key === active)?.value ?? 0) / total) * 100) + '%' : t('total')}</span>
         </div>
       </div>
       <ul className="space-y-1.5">

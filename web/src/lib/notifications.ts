@@ -1,4 +1,5 @@
 // Pure module (Vitest-testable): what the notification centre shows and says. Types and severities mirror api/src/notifications/notification-rules.ts.
+import { currentLocale, tr, tx } from './i18n';
 
 export type NotificationType =
   | 'CAMPAIGN_COMPLETED' | 'REAL_PHISHING_REPORT' | 'PROGRAM_APPROVAL_NEEDED' | 'DIRECTORY_SYNC_ATTENTION' | 'ORGANIZATION_DELETION' | 'SECURITY_POLICY_CHANGED'
@@ -27,22 +28,22 @@ export type UnreadCount = { count: number; critical: number; others: Array<{ org
 export type ListFilter = 'open' | 'unread' | 'archived';
 
 export const TYPE_LABEL: Record<NotificationType, string> = {
-  CAMPAIGN_COMPLETED: 'Campagne',
-  CAMPAIGN_REPORT_READY: 'Rapport de campagne',
-  CAMPAIGN_FAILED: 'Campagne en échec',
-  REAL_PHISHING_REPORT: 'Signalement',
-  PROGRAM_APPROVAL_NEEDED: 'Approbation',
-  PROGRAM_RUN_FAILED: 'Programme en échec',
-  DIRECTORY_SYNC_ATTENTION: 'Annuaire',
-  SENTINEL_ATTENTION: 'Sentinel',
-  ORGANIZATION_DELETION: 'Organisation',
-  SECURITY_POLICY_CHANGED: 'Sécurité',
-  BILLING_ATTENTION: 'Facturation',
-  TRIAL_ENDING: 'Essai gratuit',
-  SEAT_LIMIT_REACHED: 'Collaborateurs',
+  CAMPAIGN_COMPLETED: tx('Campagne'),
+  CAMPAIGN_REPORT_READY: tx('Rapport de campagne'),
+  CAMPAIGN_FAILED: tx('Campagne en échec'),
+  REAL_PHISHING_REPORT: tx('Signalement'),
+  PROGRAM_APPROVAL_NEEDED: tx('Approbation'),
+  PROGRAM_RUN_FAILED: tx('Programme en échec'),
+  DIRECTORY_SYNC_ATTENTION: tx('Annuaire'),
+  SENTINEL_ATTENTION: tx('Sentinel'),
+  ORGANIZATION_DELETION: tx('Organisation'),
+  SECURITY_POLICY_CHANGED: tx('Sécurité'),
+  BILLING_ATTENTION: tx('Facturation'),
+  TRIAL_ENDING: tx('Essai gratuit'),
+  SEAT_LIMIT_REACHED: tx('Collaborateurs'),
 };
 
-export const SEVERITY_LABEL: Record<Severity, string> = { CRITICAL: 'Critique', ACTION: 'À traiter', INFO: 'Information' };
+export const SEVERITY_LABEL: Record<Severity, string> = { CRITICAL: tx('Critique'), ACTION: tx('À traiter'), INFO: tx('Information') };
 
 /** The badge: nothing for zero, the number up to 99, then "99+". The exact number is in the button's accessible name. */
 export function badgeText(count: number): string {
@@ -52,25 +53,26 @@ export function badgeText(count: number): string {
 
 /** What a screen reader says for the bell: the count and, when it matters, that part of it is critical. */
 export function bellLabel(count: number, critical: number): string {
-  if (count <= 0) return 'Notifications, aucune non lue';
-  const unread = `${count} non lue${count > 1 ? 's' : ''}`;
-  return critical > 0 ? `Notifications, ${unread} dont ${critical} critique${critical > 1 ? 's' : ''}` : `Notifications, ${unread}`;
+  if (count <= 0) return tr('Notifications, aucune non lue');
+  return critical > 0
+    ? tr('Notifications, {count} {count, plural, one {non lue} other {non lues}} dont {critical} {critical, plural, one {critique} other {critiques}}', { count, critical })
+    : tr('Notifications, {count} {count, plural, one {non lue} other {non lues}}', { count });
 }
 
 export function formatRelativeTime(iso: string, now = Date.now()): string {
   const minutes = Math.floor((now - new Date(iso).getTime()) / 60_000);
-  if (minutes < 1) return 'à l’instant';
-  if (minutes < 60) return `il y a ${minutes} min`;
+  if (minutes < 1) return tr('à l’instant');
+  if (minutes < 60) return tr('il y a {n} min', { n: minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `il y a ${hours} h`;
+  if (hours < 24) return tr('il y a {n} h', { n: hours });
   const days = Math.floor(hours / 24);
-  if (days < 7) return `il y a ${days} j`;
-  return new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: new Date(iso).getFullYear() === new Date(now).getFullYear() ? undefined : 'numeric' });
+  if (days < 7) return tr('il y a {n} j', { n: days });
+  return new Date(iso).toLocaleDateString(currentLocale(), { day: 'numeric', month: 'short', year: new Date(iso).getFullYear() === new Date(now).getFullYear() ? undefined : 'numeric' });
 }
 
 /** The exact moment, for the tooltip: a relative date alone ("il y a 3 j") cannot be quoted. */
 export function formatAbsolute(iso: string): string {
-  return new Date(iso).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' });
+  return new Date(iso).toLocaleString(currentLocale(), { dateStyle: 'long', timeStyle: 'short' });
 }
 
 /**
@@ -91,5 +93,5 @@ export function countLabel(eventCount: number): string | null {
 
 /** What a screen reader hears before the title: its state and how serious it is, since a dot or a colour is not said. */
 export function stateLabel(n: Pick<Notification, 'readAt' | 'severity' | 'archivedAt'>): string {
-  return [n.archivedAt ? 'Traitée.' : n.readAt ? '' : 'Non lue.', n.severity === 'CRITICAL' ? 'Critique.' : n.severity === 'ACTION' ? 'À traiter.' : ''].filter(Boolean).join(' ');
+  return [n.archivedAt ? tr('Traitée.') : n.readAt ? '' : tr('Non lue.'), n.severity === 'CRITICAL' ? tr('Critique.') : n.severity === 'ACTION' ? tr('À traiter.') : ''].filter(Boolean).join(' ');
 }

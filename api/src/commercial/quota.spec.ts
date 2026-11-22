@@ -29,14 +29,15 @@ describe('commercial/quota', () => {
     const month = checkQuota(limitsToWindows({ DAY: null, MONTH: 50 }, { DAY: 0, MONTH: 50 }), 1, now);
     if (month.ok) throw new Error('expected a refusal');
     expect(quotaMessage('ai.requests', month, 'essentiel')).toContain(`Pro en inclut ${AI_MONTHLY_REQUESTS.pro}`);
-    expect(quotaMessage('ai.requests', month, 'pro')).toContain('Entreprise');
+    expect(quotaMessage('ai.requests', month, 'pro')).toContain('Entreprise en inclut');
+    expect(quotaMessage('ai.requests', month, 'entreprise')).toContain('contactez-nous');
     expect(quotaMessage('ai.requests', month, null)).not.toContain('Pro en inclut');
     expect(quotaUpgradeHint('essentiel', 'DAY')).toBeNull();
   });
-  it('the plans carry the decided monthly AI quotas (provisional): Essentiel 50, Pro 300, Entreprise by contract, the trial bounded like Pro', () => {
+  it('the plans carry the decided monthly AI quotas (provisional): Essentiel 50, Pro 300, Entreprise 1 000, the trial bounded like Pro', () => {
     expect(PLAN_ENTITLEMENTS.essentiel.quotas['ai.requests'].MONTH).toBe(50);
     expect(PLAN_ENTITLEMENTS.pro.quotas['ai.requests'].MONTH).toBe(300);
-    expect(PLAN_ENTITLEMENTS.entreprise.quotas['ai.requests'].MONTH).toBeNull();
+    expect(PLAN_ENTITLEMENTS.entreprise.quotas['ai.requests'].MONTH).toBe(1_000);
     expect(TRIAL_ENTITLEMENTS.quotas['ai.requests'].MONTH).toBe(300);
   });
 });

@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, ForbiddenException, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { Request } from 'express';
 import { LooseUuidPipe } from '../risk/loose-uuid.pipe';
+import { REPORT_MAIL_FORBIDDEN, reportMailChangeAllowed } from '../campaigns/report-mail-permission';
 import { AppException } from '../common/app-exception';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PermissionsGuard, loadEffectivePermissions } from '../auth/permissions.guard';
@@ -25,6 +26,13 @@ export class AwarenessProgramsController {
     private readonly database: DatabaseService,
   ) {}
 
+  /** E-mailing each cycle's PDF report is an export: setting or widening it takes reports.export (campaigns/report-mail-permission.ts). */
+  private async assertReportMailAllowed(userId: string, organizationId: string, body: { sendReportEmail?: boolean; reportRecipients?: string[] }, stored: { sendReportEmail: boolean; reportRecipients: string[] } | null) {
+    if (!body.sendReportEmail && !stored?.sendReportEmail) return;
+    const canExport = (await loadEffectivePermissions(this.database, userId, organizationId)).includes('reports.export');
+    if (!reportMailChangeAllowed(canExport, body, stored)) throw new ForbiddenException(REPORT_MAIL_FORBIDDEN);
+  }
+
   @Get()
   @RequirePermissions('programs.view')
   list(@Req() req: Request & { user?: AuthenticatedUser }) {
@@ -44,6 +52,7 @@ export class AwarenessProgramsController {
         throw new ForbiddenException('Vous n’avez pas les droits nécessaires pour créer un programme en mode automatique.');
       }
     }
+    await this.assertReportMailAllowed(req.user!.sub, organizationId, body, null);
     const program = await this.programsService.create(organizationId, req.user!.sub, body);
     await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'PROGRAM_CREATED', resourceType: 'awareness_program', resourceId: program.id });
     return program;
@@ -92,6 +101,10 @@ export class AwarenessProgramsController {
   @RequirePermissions('programs.edit')
   async update(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string, @Body() body: UpdateAwarenessProgramDto) {
     const organizationId = this.tenantService.requireTenantId(req.user);
+    if (body.sendReportEmail !== undefined || body.reportRecipients !== undefined) {
+      const stored = await this.programsService.findOrThrow(organizationId, id);
+      await this.assertReportMailAllowed(req.user!.sub, organizationId, body, { sendReportEmail: stored.sendReportEmail, reportRecipients: (stored.reportRecipients as string[] | null) ?? [] });
+    }
     const program = await this.programsService.update(organizationId, id, body);
     await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'PROGRAM_UPDATED', resourceType: 'awareness_program', resourceId: id });
     return program;
@@ -128,7 +141,8 @@ export class AwarenessProgramsController {
   @RequirePermissions('programs.create')
   async duplicate(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
-    const program = await this.programsService.duplicate(organizationId, req.user!.sub, id);
+    const canMailReport = (await loadEffectivePermissions(this.database, req.user!.sub, organizationId)).includes('reports.export');
+    const program = await this.programsService.duplicate(organizationId, req.user!.sub, id, { keepReportEmail: canMailReport });
     await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'PROGRAM_DUPLICATED', resourceType: 'awareness_program', resourceId: program.id, metadata: { duplicatedFrom: id } });
     return program;
   }

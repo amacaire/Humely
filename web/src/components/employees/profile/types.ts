@@ -10,6 +10,8 @@ export type EmployeeDetail = {
   department?: string | null;
   jobTitle?: string | null;
   company?: string | null;
+  /** Google Workspace organisational unit ("/Ventes/Paris"), read from the directory. */
+  orgUnitPath?: string | null;
   avatarUrl?: string | null;
   remindersEnabled?: boolean;
   source?: string | null;

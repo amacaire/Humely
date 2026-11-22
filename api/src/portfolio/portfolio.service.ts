@@ -1,8 +1,8 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, desc, eq, gt, inArray, isNull, isNotNull, ne, notLike, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, isNotNull, ne, notLike, or, sql } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service';
 import { hiddenBy, minGroupSizes } from './risk-privacy-floor';
-import { auditLogs, campaigns, customRoles, employees, microsoftConnections, organizationInvitations, organizationMembers, organizationPrivateMeta, organizations, realPhishingReports, riskAggregateSnapshots, users } from '../db/schema';
+import { auditLogs, campaigns, customRoles, employees, googleWorkspaceConnections, microsoftConnections, organizationInvitations, organizationMembers, organizationPrivateMeta, organizations, realPhishingReports, riskAggregateSnapshots, users } from '../db/schema';
 import { AuditService } from '../audit/audit.service';
 import { loadEffectivePermissions } from '../auth/permissions.guard';
 import { hasProductAccess } from '../modules/subscription-access';
@@ -89,7 +89,7 @@ export class PortfolioService {
     const none = Promise.resolve([] as Array<{ organizationId: string; value: number }>);
     const count = sql<number>`count(*)::int`;
 
-    const [members, meta, employeeCounts, failed, directory, reports, activity] = await Promise.all([
+    const [members, meta, employeeCounts, failed, directory, googleDirectory, reports, activity] = await Promise.all([
       this.database.client.select({ organizationId: organizationMembers.organizationId, value: count }).from(organizationMembers).innerJoin(users, eq(users.id, organizationMembers.userId))
         .where(and(inArray(organizationMembers.organizationId, ids), eq(organizationMembers.status, 'ACTIVE'), eq(users.isActive, true))).groupBy(organizationMembers.organizationId),
       this.database.client.select({ organizationId: organizationPrivateMeta.organizationId, tags: organizationPrivateMeta.tags, commercialStatus: organizationPrivateMeta.commercialStatus, favorite: organizationPrivateMeta.favorite }).from(organizationPrivateMeta)
@@ -101,6 +101,9 @@ export class PortfolioService {
         .where(and(inArray(campaigns.organizationId, managed), eq(campaigns.status, 'FAILED'), gt(campaigns.updatedAt, cutoff))).groupBy(campaigns.organizationId) : none,
       managed.length ? this.database.client.select({ organizationId: microsoftConnections.organizationId, value: count }).from(microsoftConnections)
         .where(and(inArray(microsoftConnections.organizationId, managed), eq(microsoftConnections.status, 'ACTIVE'), isNotNull(microsoftConnections.lastSyncErrorCode))).groupBy(microsoftConnections.organizationId) : none,
+      // Google Workspace directories too: a failing sync or an authorisation to renew is the same signal for the reseller.
+      managed.length ? this.database.client.select({ organizationId: googleWorkspaceConnections.organizationId, value: count }).from(googleWorkspaceConnections)
+        .where(and(inArray(googleWorkspaceConnections.organizationId, managed), eq(googleWorkspaceConnections.status, 'ACTIVE'), or(isNotNull(googleWorkspaceConnections.lastSyncErrorCode), ne(googleWorkspaceConnections.authStatus, 'OK')))).groupBy(googleWorkspaceConnections.organizationId) : none,
       managed.length ? this.database.client.select({ organizationId: realPhishingReports.organizationId, value: count }).from(realPhishingReports)
         .where(and(inArray(realPhishingReports.organizationId, managed), eq(realPhishingReports.verdict, 'PENDING'))).groupBy(realPhishingReports.organizationId) as unknown as Promise<Array<{ organizationId: string; value: number }>> : none,
       managed.length ? this.database.client.select({ organizationId: auditLogs.organizationId, last: sql<Date | null>`max(${auditLogs.createdAt})` }).from(auditLogs)
@@ -111,7 +114,12 @@ export class PortfolioService {
     const memberCount = tally(members);
     const employeeCount = tally(employeeCounts);
     const failedCount = tally(failed);
-    const directoryCount = tally(directory);
+    const directoryCount = tally([...directory, ...googleDirectory].reduce<Array<{ organizationId: string; value: number }>>((all, row) => {
+      const same = all.find((r) => r.organizationId === row.organizationId);
+      if (same) same.value = Number(same.value) + Number(row.value);
+      else all.push({ organizationId: row.organizationId as string, value: Number(row.value) });
+      return all;
+    }, []));
     const reportCount = tally(reports);
     const lastActivity = new Map(activity.map((r) => [r.organizationId as string, r.last ? new Date(r.last) : null]));
     const tagsOf = new Map(meta.map((m) => [m.organizationId, normalizeTags(m.tags)]));

@@ -29,7 +29,7 @@ export default function ActivityPage() {
   const groups = groupByBatch(data?.items ?? []);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
+    <div className="mx-auto max-w-[1450px] space-y-5">
       <div>
         <h2 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-slate-100">Mon activité</h2>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Mes actions sur tous mes clients, de la plus récente à la plus ancienne.</p>

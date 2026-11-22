@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from 'react';
+import { useT } from '../../lib/i18n';
 
 const W = 600;
 const H = 180;
@@ -14,8 +15,9 @@ const MAX_BAR = 26;
  * values are in a visually hidden table.
  */
 export function CampaignScoreChart({ points }: { points: Array<{ campaignId: string; name: string; score: number }> }) {
+  const t = useT();
   const [active, setActive] = useState<number | null>(null);
-  if (points.length === 0) return <p className="py-8 text-sm text-slate-500 dark:text-slate-400">Aucune campagne terminée sur cette période.</p>;
+  if (points.length === 0) return <p className="py-8 text-sm text-slate-500 dark:text-slate-400">{t('Aucune campagne terminée sur cette période.')}</p>;
   const plotW = W - M.left - M.right;
   const plotH = H - M.top - M.bottom;
   const band = plotW / points.length;
@@ -28,10 +30,10 @@ export function CampaignScoreChart({ points }: { points: Array<{ campaignId: str
   return (
     <div>
       <p className="min-h-5 text-xs text-slate-600 dark:text-slate-300" aria-live="polite">
-        <span className="font-semibold text-slate-950 dark:text-slate-100">{current.score}/100</span> · {current.name}{active === null ? ' (dernière campagne)' : ''}
-        <span className="text-slate-500 dark:text-slate-400"> — moyenne {average}/100 sur {points.length} campagne{points.length > 1 ? 's' : ''}</span>
+        <span className="font-semibold text-slate-950 dark:text-slate-100">{current.score}/100</span> · {current.name}{active === null ? ` (${t('dernière campagne')})` : ''}
+        <span className="text-slate-500 dark:text-slate-400"> — {t('moyenne {average}/100 sur {count, plural, one {{count} campagne} other {{count} campagnes}}', { average, count: points.length })}</span>
       </p>
-      <svg viewBox={`0 0 ${W} ${H}`} className="mt-2 h-auto w-full" role="img" aria-label={`Score de sensibilisation de ${points.length} campagnes terminées, de la plus ancienne à la plus récente. Moyenne ${average}/100.`}>
+      <svg viewBox={`0 0 ${W} ${H}`} className="mt-2 h-auto w-full" role="img" aria-label={t('Score de sensibilisation de {count} campagnes terminées, de la plus ancienne à la plus récente. Moyenne {average}/100.', { count: points.length, average })}>
         {[0, 50, 100].map((t) => (
           <g key={t}>
             <line x1={M.left} x2={W - M.right} y1={y(t)} y2={y(t)} className="stroke-slate-200 dark:stroke-slate-700" strokeWidth={1} />
@@ -51,19 +53,19 @@ export function CampaignScoreChart({ points }: { points: Array<{ campaignId: str
                 className={active === null || active === i ? 'fill-violet-600 dark:fill-violet-400' : 'fill-violet-600/35 dark:fill-violet-400/35'} />
               {i === points.length - 1 && active === null && <text x={cx} y={top - 6} textAnchor="middle" className="fill-slate-700 text-[10px] font-semibold tabular-nums dark:fill-slate-200">{p.score}</text>}
               {/* Hit target: the whole band and plot height, far bigger than the column. */}
-              <rect x={M.left + band * i} y={M.top} width={band} height={plotH} fill="transparent" tabIndex={0} aria-label={`${p.name} : ${p.score}/100`}
+              <rect x={M.left + band * i} y={M.top} width={band} height={plotH} fill="transparent" tabIndex={0} aria-label={t('{name} : {score}/100', { name: p.name, score: p.score })}
                 className="outline-none focus-visible:stroke-violet-400" onPointerEnter={() => setActive(i)} onPointerLeave={() => setActive(null)} onFocus={() => setActive(i)} onBlur={() => setActive(null)} />
             </g>
           );
         })}
-        <text x={M.left} y={H - 6} className="fill-slate-500 text-[10px] dark:fill-slate-400">Plus ancienne</text>
-        <text x={W - M.right} y={H - 6} textAnchor="end" className="fill-slate-500 text-[10px] dark:fill-slate-400">Plus récente</text>
+        <text x={M.left} y={H - 6} className="fill-slate-500 text-[10px] dark:fill-slate-400">{t('Plus ancienne')}</text>
+        <text x={W - M.right} y={H - 6} textAnchor="end" className="fill-slate-500 text-[10px] dark:fill-slate-400">{t('Plus récente')}</text>
       </svg>
       {/* sr-only on the wrapper: a <table> ignores the 1px width and would widen the page on a phone. */}
       <div className="sr-only">
         <table>
-        <caption>Score de sensibilisation par campagne terminée</caption>
-        <thead><tr><th scope="col">Campagne</th><th scope="col">Score</th></tr></thead>
+        <caption>{t('Score de sensibilisation par campagne terminée')}</caption>
+        <thead><tr><th scope="col">{t('Campagne')}</th><th scope="col">{t('Score')}</th></tr></thead>
         <tbody>{points.map((p) => <tr key={p.campaignId}><th scope="row">{p.name}</th><td>{p.score}/100</td></tr>)}</tbody>
       </table>
       </div>

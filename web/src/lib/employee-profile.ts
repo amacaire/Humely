@@ -1,5 +1,8 @@
 // Pure rules of the employee profile page: which tabs exist for this member, where an old link lands, and how a record's origin is worded.
 
+import { inFrench, type Translator } from './employee-i18n';
+import { tx } from './i18n';
+
 export type ProfileTab = 'trainings' | 'simulations' | 'changes' | 'settings';
 
 /** Links made before the profile was reorganised keep working: they land on the tab that now holds that content. */
@@ -15,16 +18,21 @@ export function resolveTab(requested: string | null | undefined, available: Prof
   return wanted && available.includes(wanted) ? wanted : available[0] ?? 'changes';
 }
 
-export const TAB_LABELS: Record<ProfileTab, string> = { trainings: 'Formations', simulations: 'Simulations', changes: 'Historique', settings: 'Paramètres' };
+export const TAB_LABELS: Record<ProfileTab, string> = { trainings: tx('Formations'), simulations: tx('Simulations'), changes: tx('Historique'), settings: tx('Paramètres') };
 
 /** How the person came to be here, as the record says it (employees.source), with the last directory sync when there is one. */
-export function sourceWords(source: string | null | undefined, lastSyncedAt: string | null | undefined, now: Date = new Date()): string | null {
+export function sourceWords(source: string | null | undefined, lastSyncedAt: string | null | undefined, now: Date = new Date(), t: Translator = inFrench): string | null {
   if (source === 'MICROSOFT_ENTRA') {
-    if (!lastSyncedAt) return 'Synchronisé depuis Microsoft 365';
+    if (!lastSyncedAt) return t('Synchronisé depuis Microsoft 365');
     const days = Math.floor((now.getTime() - new Date(lastSyncedAt).getTime()) / 86_400_000);
-    return `Synchronisé depuis Microsoft 365 ${days <= 0 ? 'aujourd’hui' : days === 1 ? 'hier' : `il y a ${days} j`}`;
+    return t('Synchronisé depuis Microsoft 365 {when}', { when: days <= 0 ? t('aujourd’hui') : days === 1 ? t('hier') : t('il y a {days} j', { days }) });
   }
-  if (source === 'CSV') return 'Ajouté par import CSV';
-  if (source === 'MANUAL') return 'Ajouté à la main';
+  if (source === 'GOOGLE_WORKSPACE') {
+    if (!lastSyncedAt) return t('Synchronisé depuis Google Workspace');
+    const days = Math.floor((now.getTime() - new Date(lastSyncedAt).getTime()) / 86_400_000);
+    return t('Synchronisé depuis Google Workspace {when}', { when: days <= 0 ? t('aujourd’hui') : days === 1 ? t('hier') : t('il y a {days} j', { days }) });
+  }
+  if (source === 'CSV') return t('Ajouté par import CSV');
+  if (source === 'MANUAL') return t('Ajouté à la main');
   return null;
 }

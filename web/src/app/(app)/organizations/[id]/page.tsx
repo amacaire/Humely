@@ -70,7 +70,7 @@ export default function ClientPage() {
   if (error || !client) {
     const missing = error instanceof HttpError && (error.status === 404 || error.status === 403);
     return (
-      <div className="mx-auto max-w-3xl space-y-4">
+      <div className="mx-auto max-w-[1450px] space-y-4">
         <Link href="/organizations" className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 hover:text-slate-800 dark:text-slate-400"><ArrowLeft size={14} aria-hidden />Mes organisations</Link>
         <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200">
           {missing ? 'Cette organisation est introuvable, ou vous n’y avez plus accès.' : 'La fiche n’a pas pu être chargée.'} {!missing && <button type="button" onClick={() => void refetch()} className="font-semibold underline">Réessayer</button>}
@@ -95,7 +95,7 @@ export default function ClientPage() {
   const onTagKey = (e: KeyboardEvent<HTMLInputElement>) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag(); } };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5 pb-16">
+    <div className="mx-auto max-w-[1450px] space-y-5 pb-16">
       <Link href="/organizations" className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 outline-none hover:text-slate-800 focus-visible:ring-2 focus-visible:ring-violet-500 dark:text-slate-400 dark:hover:text-slate-200"><ArrowLeft size={14} aria-hidden />Mes organisations</Link>
 
       <header className="flex flex-wrap items-start justify-between gap-4">

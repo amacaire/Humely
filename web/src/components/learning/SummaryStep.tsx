@@ -1,7 +1,7 @@
 "use client";
 
-import { ChevronDown, CircleCheck, Mail, Shield } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { ChevronDown, CircleCheck, Flag, Hand, LifeBuoy, Mail, PhoneCall, SearchCheck, Shield, Link2, type LucideIcon } from 'lucide-react';
+import type { CSSProperties, ReactNode } from 'react';
 import type { UiDict } from '../../lib/learning-i18n';
 import type { AssignedTraining, TeachableMoment } from '../../lib/learning-types';
 import { LearningDefinition } from './ui';
@@ -22,6 +22,9 @@ type Props = {
 };
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** One picture per gesture, in the order the moment gives them (the gestures themselves are the organisation's and the scenario's). */
+const DOUBT_ICONS: LucideIcon[] = [Hand, SearchCheck, Link2, PhoneCall, Flag, LifeBuoy];
+
 const ACCENT_TEXT = 'text-(--lx-accent) dark:text-[color-mix(in_srgb,var(--lx-accent)_55%,white)]';
 
 function SectionTitle({ id, children }: { id: string; children: ReactNode }) {
@@ -106,47 +109,58 @@ export function SummaryStep({ moment, ui, completed, reviewed, training, reward,
           </section>
         )}
 
-        {/* 4 — a doubtful message: what to do, and how to report it here */}
-        <section aria-labelledby="lx-doubt" className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-14">
-          <div>
+        {/* 4 — a doubtful message: the gestures in order, each with its own picture, then how to report it here */}
+        <section aria-labelledby="lx-doubt" className="rounded-3xl bg-slate-50 p-6 ring-1 ring-slate-950/5 dark:bg-slate-900/50 dark:ring-white/10 sm:p-10">
+          <div className="max-w-2xl">
             <SectionTitle id="lx-doubt">{moment.actions.title}</SectionTitle>
             <p className="mt-3 text-base leading-7 text-slate-600 dark:text-slate-400">{s.doubtLead}</p>
-            <ol className="mt-6 space-y-4">
-              {moment.actions.steps.map((step, index) => (
-                <li key={step} className="flex items-start gap-4">
-                  <span aria-hidden className={`mt-0.5 grid size-8 shrink-0 place-items-center rounded-full bg-[color-mix(in_srgb,var(--lx-accent)_10%,transparent)] text-sm font-bold tabular-nums ${ACCENT_TEXT}`}>{index + 1}</span>
-                  <span className="pt-1 text-[17px] leading-7 text-slate-900 dark:text-slate-100">{step}</span>
+          </div>
+
+          <ol className="mt-8 grid gap-4 sm:grid-cols-2 lg:[grid-template-columns:repeat(var(--steps),minmax(0,1fr))]" style={{ '--steps': moment.actions.steps.length } as CSSProperties}>
+            {moment.actions.steps.map((step, index) => {
+              const Icon = DOUBT_ICONS[index % DOUBT_ICONS.length];
+              return (
+                <li key={step} className="flex gap-4 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-950/5 dark:bg-slate-900 dark:ring-white/10 sm:flex-col sm:gap-5 sm:p-6">
+                  <span aria-hidden className={`grid size-12 shrink-0 place-items-center rounded-2xl bg-[color-mix(in_srgb,var(--lx-accent)_12%,transparent)] ${ACCENT_TEXT}`}><Icon size={22} /></span>
+                  <div className="min-w-0 pt-0.5">
+                    <p className="text-xs font-semibold tabular-nums tracking-wide text-slate-500 dark:text-slate-400">{String(index + 1).padStart(2, '0')}</p>
+                    <p className="mt-1 text-[16px] font-medium leading-6 text-slate-950 dark:text-slate-50">{step}</p>
+                  </div>
                 </li>
-              ))}
-            </ol>
-          </div>
-          <div className="self-start rounded-2xl bg-slate-100 p-6 dark:bg-slate-900 sm:p-8">
-            <h3 className="flex items-center gap-2.5 text-lg font-semibold text-slate-950 dark:text-slate-50"><Shield size={20} aria-hidden className={ACCENT_TEXT} />{ui.reportingTitle}</h3>
-            {hasReporting ? (
-              <dl className="mt-4 space-y-4 text-[15px] leading-6">
-                {reporting.method && <div className="text-base font-semibold text-slate-950 dark:text-slate-50">{ui.reportingMethod[reporting.method]}</div>}
-                {reporting.contact && (
-                  <div>
-                    <dt className="text-xs font-medium text-slate-600 dark:text-slate-400">{ui.contactLabel}</dt>
-                    <dd className="mt-1 break-all font-semibold text-slate-950 dark:text-slate-50">{reporting.contact}</dd>
-                  </div>
-                )}
-                {reporting.instructions && (
-                  <div>
-                    <dt className="text-xs font-medium text-slate-600 dark:text-slate-400">{ui.instructionsLabel}</dt>
-                    <dd className="mt-1 text-slate-800 dark:text-slate-200">{reporting.instructions}</dd>
-                  </div>
-                )}
-              </dl>
-            ) : (
-              <p className="mt-3 text-[15px] leading-6 text-slate-700 dark:text-slate-300">{ui.reportingFallback}</p>
-            )}
-            {reporting.contact && EMAIL.test(reporting.contact.trim()) && (
-              <a href={`mailto:${reporting.contact.trim()}`} className="mt-6 inline-flex min-h-12 items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 text-sm font-semibold text-slate-900 outline-offset-4 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-(--lx-accent) dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:hover:bg-slate-800">
-                <Mail size={16} aria-hidden />{s.reportMail(reporting.contact.trim())}
-              </a>
-            )}
-          </div>
+              );
+            })}
+          </ol>
+
+          {hasReporting && (
+            <div className="mt-8 grid gap-6 rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-950/5 dark:bg-slate-900 dark:ring-white/10 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:p-8">
+              <div className="flex gap-4">
+                <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-2xl bg-(--lx-accent) text-white"><Shield size={22} /></span>
+                <div className="min-w-0">
+                  <h3 className="text-lg font-semibold text-slate-950 dark:text-slate-50">{ui.reportingTitle}</h3>
+                  <dl className="mt-3 space-y-3 text-[15px] leading-6">
+                    {reporting.method && <div className="font-semibold text-slate-950 dark:text-slate-50">{ui.reportingMethod[reporting.method]}</div>}
+                    {reporting.contact && (
+                      <div>
+                        <dt className="text-xs font-medium text-slate-600 dark:text-slate-400">{ui.contactLabel}</dt>
+                        <dd className="mt-0.5 break-all font-semibold text-slate-950 dark:text-slate-50">{reporting.contact}</dd>
+                      </div>
+                    )}
+                    {reporting.instructions && (
+                      <div>
+                        <dt className="text-xs font-medium text-slate-600 dark:text-slate-400">{ui.instructionsLabel}</dt>
+                        <dd className="mt-0.5 text-slate-800 dark:text-slate-200">{reporting.instructions}</dd>
+                      </div>
+                    )}
+                  </dl>
+                </div>
+              </div>
+              {reporting.contact && EMAIL.test(reporting.contact.trim()) && (
+                <a href={`mailto:${reporting.contact.trim()}`} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-(--lx-accent) px-5 text-sm font-semibold text-white shadow-sm outline-offset-4 hover:brightness-95 focus-visible:outline-2 focus-visible:outline-(--lx-accent)">
+                  <Mail size={16} aria-hidden />{s.reportMail(reporting.contact.trim())}
+                </a>
+              )}
+            </div>
+          )}
         </section>
 
         {/* 5 — where to keep going, and what happens next */}

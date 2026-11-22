@@ -1,6 +1,14 @@
-import { BadRequestException, Body, Controller, Post, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Post, Req, UseGuards } from '@nestjs/common';
+import type { Request } from 'express';
+import { eq } from 'drizzle-orm';
 import { IsIn, IsObject, IsOptional, IsString, ValidateIf } from 'class-validator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { PermissionsGuard, loadEffectivePermissions } from '../auth/permissions.guard';
+import { AuthorizedInHandler } from '../auth/require-permissions.decorator';
+import { isAdminSession } from '../auth/admin-session';
+import { DatabaseService } from '../db/database.service';
+import { users } from '../db/schema';
+import type { AuthenticatedUser } from '../tenant/tenant.service';
 import { sanitizeTemplateHtmlAllowingStyle, escapeHtml } from './html-sanitizer';
 import { compileEmailHtml } from './template-compiler/email-compiler';
 import { validateBlockDocument } from './template-compiler/block-schema';
@@ -44,10 +52,26 @@ class PreviewDto {
  * content never touches the database here, only sanitization + compilation + sample-variable
  * substitution, through the same functions used for a stored template and for a real send. */
 @Controller('api/v1/templates/preview')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class PreviewController {
+  constructor(private readonly database: DatabaseService) {}
+
+  /** Who may render drafts: a member who may see the templates, or the platform's own console (global scenarios), whose session has no
+   * organisation permissions. It used to be any signed-in member (a "training only" role included). */
+  private async assertAllowed(user: AuthenticatedUser | undefined) {
+    if (!user) throw new ForbiddenException();
+    if (isAdminSession(user)) {
+      const [row] = await this.database.client.select({ isPlatformAdmin: users.isPlatformAdmin }).from(users).where(eq(users.id, user.sub));
+      if (row?.isPlatformAdmin) return;
+    }
+    if (user.tenantId && (await loadEffectivePermissions(this.database, user.sub, user.tenantId)).includes('templates.view')) return;
+    throw new ForbiddenException('Vous n’avez pas accès aux modèles.');
+  }
+
   @Post()
-  preview(@Body() body: PreviewDto) {
+  @AuthorizedInHandler('templates.view, or the platform console (no organisation permissions), decided in the handler')
+  async preview(@Req() req: Request & { user?: AuthenticatedUser }, @Body() body: PreviewDto) {
+    await this.assertAllowed(req.user);
     if (body.editorMode === 'VISUAL') {
       let html: string;
       try {

@@ -6,6 +6,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { apiFetch } from '../../../../lib/api';
+import { useT } from '../../../../lib/i18n';
 import { EmployeeProfile } from '../../../../components/employees/EmployeeProfile';
 import { readEmployeeOrder } from '../../../../components/employees/employee-order';
 
@@ -20,6 +21,7 @@ export default function EmployeeDetailPage() {
 }
 
 function Detail() {
+  const t = useT();
   const params = useParams<{ employeeId: string }>();
   const router = useRouter();
   const { data: groups = [] } = useQuery<Group[]>({ queryKey: ['groups'], queryFn: () => apiFetch('/groups') });
@@ -45,12 +47,12 @@ function Detail() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <nav aria-label="Fil d’Ariane" className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400"><Link href={listUrl} className="font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100">Employés</Link><span aria-hidden>/</span><span className="text-slate-400 dark:text-slate-500">Fiche</span></nav>
+        <nav aria-label={t('Fil d’Ariane')} className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400"><Link href={listUrl} className="font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100">{t('Employés')}</Link><span aria-hidden>/</span><span className="text-slate-400 dark:text-slate-500">{t('Fiche')}</span></nav>
         {order && position >= 0 && order.ids.length > 1 && (
-          <div className="flex items-center gap-1.5" role="group" aria-label="Naviguer dans la liste">
-            <button type="button" onClick={() => prev && router.push(`/employees/${prev}`)} disabled={!prev} aria-label="Employé précédent" className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-30"><ChevronLeft size={16} aria-hidden /></button>
+          <div className="flex items-center gap-1.5" role="group" aria-label={t('Naviguer dans la liste')}>
+            <button type="button" onClick={() => prev && router.push(`/employees/${prev}`)} disabled={!prev} aria-label={t('Employé précédent')} className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-30"><ChevronLeft size={16} aria-hidden /></button>
             <span className="min-w-[64px] text-center text-xs font-semibold tabular-nums text-slate-500 dark:text-slate-400" aria-live="polite">{position + 1} / {order.ids.length}</span>
-            <button type="button" onClick={() => next && router.push(`/employees/${next}`)} disabled={!next} aria-label="Employé suivant" className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-30"><ChevronRight size={16} aria-hidden /></button>
+            <button type="button" onClick={() => next && router.push(`/employees/${next}`)} disabled={!next} aria-label={t('Employé suivant')} className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-30"><ChevronRight size={16} aria-hidden /></button>
           </div>
         )}
       </div>

@@ -7,11 +7,13 @@ import { Menu, X } from 'lucide-react';
 import { ProductsNavMenu, PRODUCTS } from './ProductsNavMenu';
 import { FeaturesNavMenu } from './FeaturesNavMenu';
 import { ComplianceNavMenu } from './ComplianceNavMenu';
+import { ResourcesNavMenu } from './ResourcesNavMenu';
+import { RESOURCES } from './resources-data';
 import { COMPLIANCE_PAGES } from './compliance/pages';
 import { buttonClass } from './ui';
 
 /** Which entry is highlighted. `none` for pages that are not part of the main navigation. */
-type Current = 'tarifs' | 'partenaire' | 'faq' | 'contact' | 'produits' | 'conformite' | 'none';
+type Current = 'tarifs' | 'partenaire' | 'faq' | 'contact' | 'produits' | 'conformite' | 'ressources' | 'none';
 
 const LINKS = [
   { id: 'tarifs', href: '/tarification', label: 'Tarifs' },
@@ -62,6 +64,7 @@ export function MarketingHeader({ current = 'none' }: { current?: Current }) {
           <ProductsNavMenu />
           <FeaturesNavMenu />
           <ComplianceNavMenu current={current === 'conformite'} />
+          <ResourcesNavMenu current={current === 'ressources'} />
           {DESKTOP_LINKS.map((l) => (
             <Link key={l.id} href={l.href} aria-current={current === l.id ? 'page' : undefined} className={linkClass(l.id)}>{l.label}</Link>
           ))}
@@ -100,6 +103,12 @@ export function MarketingHeader({ current = 'none' }: { current?: Current }) {
                 <li key={p.href}><Link href={p.href} onClick={() => setOpen(false)} className="flex min-h-11 items-center text-base font-medium text-slate-900">{p.name}</Link></li>
               ))}
               <li><Link href="/conformite" onClick={() => setOpen(false)} className="flex min-h-11 items-center text-base font-medium text-indigo-600">Vue d’ensemble de la conformité</Link></li>
+            </ul>
+            <p className="mt-3 border-t border-slate-200 pb-1 pt-3 text-xs font-semibold text-slate-500">Ressources</p>
+            <ul>
+              {RESOURCES.map((r) => (
+                <li key={r.href}><Link href={r.href} onClick={() => setOpen(false)} className="flex min-h-11 items-center text-base font-medium text-slate-900">{r.name}</Link></li>
+              ))}
             </ul>
             <ul className="mt-3 border-t border-slate-200 pt-2">
               {LINKS.map((l) => (

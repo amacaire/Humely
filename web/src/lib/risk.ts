@@ -1,4 +1,5 @@
 import { AlertOctagon, AlertTriangle, CircleAlert, Info, Shield, ShieldAlert, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { tx } from './i18n';
 
 export type RiskLevel = 'VERY_LOW' | 'LOW' | 'MODERATE' | 'HIGH' | 'VERY_HIGH';
 export type DataState = 'NO_DATA' | 'LOW_CONFIDENCE' | 'MEASURED' | 'HIGH_CONFIDENCE';
@@ -26,7 +27,7 @@ export const LEVEL_BOUNDS: Array<{ level: RiskLevel; from: number; to: number }>
 
 export const TREND_META: Record<RiskTrend, { label: string; tone: 'good' | 'bad' | 'neutral' }> = {
   IMPROVING: { label: 'En amélioration', tone: 'good' },
-  STABLE: { label: 'Stable', tone: 'neutral' },
+  STABLE: { label: tx('Stable'), tone: 'neutral' },
   DETERIORATING: { label: 'À surveiller', tone: 'bad' },
   INSUFFICIENT_DATA: { label: 'Tendance non mesurable', tone: 'neutral' },
 };
@@ -74,17 +75,17 @@ export const maturityBandOf = (maturity: number | null | undefined): MasteryBand
 
 /** A word AND an icon carry the band; the colour only supports them. No red: a band describes what to practise, it does not blame. */
 export const BAND_META: Record<MasteryBand, { label: string; icon: LucideIcon; chip: string; bar: string; text: string; hex: string }> = {
-  SOLID: { label: 'Solide', icon: ShieldCheck, chip: 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30', bar: 'bg-emerald-500', text: 'text-emerald-700 dark:text-emerald-300', hex: '#10b981' },
-  PRACTICE: { label: 'À pratiquer', icon: Shield, chip: 'bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30', bar: 'bg-amber-400', text: 'text-amber-800 dark:text-amber-300', hex: '#f59e0b' },
-  REINFORCE: { label: 'À renforcer', icon: CircleAlert, chip: 'bg-orange-50 text-orange-800 ring-orange-200 dark:bg-orange-500/15 dark:text-orange-300 dark:ring-orange-500/30', bar: 'bg-orange-500', text: 'text-orange-800 dark:text-orange-300', hex: '#f97316' },
-  NOT_MEASURED: { label: 'Pas encore mesuré', icon: Info, chip: 'bg-slate-100 text-slate-600 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700', bar: 'bg-slate-300', text: 'text-slate-500 dark:text-slate-400', hex: '#94a3b8' },
+  SOLID: { label: tx('Solide'), icon: ShieldCheck, chip: 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30', bar: 'bg-emerald-500', text: 'text-emerald-700 dark:text-emerald-300', hex: '#10b981' },
+  PRACTICE: { label: tx('À pratiquer'), icon: Shield, chip: 'bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30', bar: 'bg-amber-400', text: 'text-amber-800 dark:text-amber-300', hex: '#f59e0b' },
+  REINFORCE: { label: tx('À renforcer'), icon: CircleAlert, chip: 'bg-orange-50 text-orange-800 ring-orange-200 dark:bg-orange-500/15 dark:text-orange-300 dark:ring-orange-500/30', bar: 'bg-orange-500', text: 'text-orange-800 dark:text-orange-300', hex: '#f97316' },
+  NOT_MEASURED: { label: tx('Pas encore mesuré'), icon: Info, chip: 'bg-slate-100 text-slate-600 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700', bar: 'bg-slate-300', text: 'text-slate-500 dark:text-slate-400', hex: '#94a3b8' },
 };
 
 export const EVOLUTION_META: Record<Evolution, { label: string; tone: 'good' | 'bad' | 'neutral'; symbol: string }> = {
-  IMPROVING: { label: 'En progression', tone: 'good', symbol: '↗' },
+  IMPROVING: { label: tx('En progression'), tone: 'good', symbol: '↗' },
   STEADY: { label: 'Stable', tone: 'neutral', symbol: '→' },
-  DECLINING: { label: 'En recul', tone: 'bad', symbol: '↘' },
-  INSUFFICIENT_DATA: { label: 'Pas encore comparable', tone: 'neutral', symbol: '–' },
+  DECLINING: { label: tx('En recul'), tone: 'bad', symbol: '↘' },
+  INSUFFICIENT_DATA: { label: tx('Pas encore comparable'), tone: 'neutral', symbol: '–' },
 };
 
 /** Vocabulary of accompaniment: a need of support is never a fault. Several levels, none of them a badge of shame. */

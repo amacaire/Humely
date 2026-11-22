@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  createChecklist, createEngagement, createKeyPoint, createQuestion, createSection, createSecurityTip, createSlide, createSummary,
+  createAssociation, createChecklist, createEngagement, createKeyPoint, createQuestion, createSection, createSecurityTip, createSlide, createSummary,
   emptyCourseDocument, isHttpsImageUrl, validateForPublish, type CourseDocument,
 } from './course-content';
 
@@ -69,6 +69,32 @@ describe('ENGAGEMENT item', () => {
     const ok = validateForPublish(docWith({ ...createEngagement(), statement: 'Je signale.', title: '' }));
     expect(ok.blocking).toEqual([]);
     expect(ok.warnings.join(' ')).toMatch(/pas de titre/);
+  });
+});
+
+describe('ASSOCIATION item (elements to link)', () => {
+  const docWith = (item: ReturnType<typeof createAssociation>): CourseDocument => ({ ...emptyCourseDocument(), sections: [{ id: 's', title: '', items: [item] }] });
+  const filled = (...texts: Array<[string, string]>) => ({ ...createAssociation(), title: 'Notions', pairs: texts.map(([left, right], i) => ({ id: `p${i}`, left, right })) });
+  it('is created with two empty pairs and a default instruction', () => {
+    const item = createAssociation();
+    expect(item).toMatchObject({ type: 'ASSOCIATION', title: '' });
+    expect(item.pairs).toHaveLength(2);
+    expect(item.instruction).not.toBe('');
+    expect(new Set(item.pairs.map((p) => p.id)).size).toBe(2);
+  });
+  it('blocks an unfinished exercise (same rules and messages as the API)', () => {
+    expect(validateForPublish(docWith(createAssociation())).blocking.join(' ')).toMatch(/côté sans texte/);
+    expect(validateForPublish(docWith(filled(['A', 'B']))).blocking.join(' ')).toMatch(/au moins 2 paires/);
+  });
+  it('blocks the same text twice on one side, whatever the case or the spaces', () => {
+    expect(validateForPublish(docWith(filled(['A', 'x'], ['B', ' X ']))).blocking.join(' ')).toMatch(/deux éléments identiques/);
+    expect(validateForPublish(docWith(filled(['a', 'x'], [' A', 'y']))).blocking.join(' ')).toMatch(/deux éléments identiques/);
+  });
+  it('publishes a complete exercise, and only warns without a title', () => {
+    expect(validateForPublish(docWith(filled(['Hameçonnage', 'Message imitant un tiers'], ['Rançongiciel', 'Logiciel qui chiffre les fichiers']))).blocking).toEqual([]);
+    const untitled = validateForPublish(docWith({ ...filled(['A', 'a'], ['B', 'b']), title: '' }));
+    expect(untitled.blocking).toEqual([]);
+    expect(untitled.warnings.join(' ')).toMatch(/pas de titre/);
   });
 });
 

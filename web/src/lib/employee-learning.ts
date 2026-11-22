@@ -1,3 +1,6 @@
+import { inFrench, type Translator } from './employee-i18n';
+import { tx } from './i18n';
+
 // How an employee's training situation is told, everywhere the Employees pages show it (list column, profile band, group progress).
 // The API computes the numbers (api/src/employees/learning-summary.ts); this only words them, so a label is never invented here.
 
@@ -17,59 +20,59 @@ export type LearningSummary = {
 export type Tone = 'danger' | 'warning' | 'info' | 'success' | 'muted';
 
 /** The short phrase shown in a table cell, and the tone that carries its urgency (colour is never the only signal: the words say it). */
-export function learningLabel(s: Pick<LearningSummary, 'state' | 'overdue' | 'inviteFailed' | 'completed' | 'assigned'>): { label: string; tone: Tone } {
+export function learningLabel(s: Pick<LearningSummary, 'state' | 'overdue' | 'inviteFailed' | 'completed' | 'assigned'>, t: Translator = inFrench): { label: string; tone: Tone } {
   switch (s.state) {
-    case 'OVERDUE': return { label: s.overdue > 1 ? `${s.overdue} en retard` : '1 en retard', tone: 'danger' };
-    case 'INVITE_FAILED': return { label: s.inviteFailed > 1 ? `${s.inviteFailed} invitations échouées` : 'Invitation échouée', tone: 'warning' };
-    case 'NEVER_STARTED': return { label: 'Jamais démarré', tone: 'warning' };
-    case 'IN_PROGRESS': return { label: 'En cours', tone: 'info' };
-    case 'UP_TO_DATE': return { label: 'À jour', tone: 'success' };
-    default: return { label: 'Aucune formation', tone: 'muted' };
+    case 'OVERDUE': return { label: t('{count} en retard', { count: s.overdue > 1 ? s.overdue : 1 }), tone: 'danger' };
+    case 'INVITE_FAILED': return { label: s.inviteFailed > 1 ? t('{count} invitations échouées', { count: s.inviteFailed }) : t('Invitation échouée'), tone: 'warning' };
+    case 'NEVER_STARTED': return { label: t('Jamais démarré'), tone: 'warning' };
+    case 'IN_PROGRESS': return { label: t('En cours'), tone: 'info' };
+    case 'UP_TO_DATE': return { label: t('À jour'), tone: 'success' };
+    default: return { label: t('Aucune formation'), tone: 'muted' };
   }
 }
 
 /** "3 sur 5 terminées" — the progress in words, for a secondary line. */
-export function progressWords(s: Pick<LearningSummary, 'assigned' | 'completed'>): string {
-  if (s.assigned === 0) return 'Aucune formation assignée';
-  return `${s.completed} sur ${s.assigned} terminée${s.completed > 1 ? 's' : ''}`;
+export function progressWords(s: Pick<LearningSummary, 'assigned' | 'completed'>, t: Translator = inFrench): string {
+  if (s.assigned === 0) return t('Aucune formation assignée');
+  return t('{completed} sur {assigned} {completed, plural, one {terminée} other {terminées}}', { completed: s.completed, assigned: s.assigned });
 }
 
 const DAY = 86_400_000;
 /** "aujourd’hui", "hier", "il y a 41 j", "il y a 3 mois" — calendar days, so 23:50 yesterday is "hier" at 00:10. */
-export function relativeDay(iso: string | null | undefined, now: Date = new Date()): string {
+export function relativeDay(iso: string | null | undefined, now: Date = new Date(), t: Translator = inFrench): string {
   if (!iso) return '—';
   const then = new Date(iso);
   if (Number.isNaN(then.getTime())) return '—';
   const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((startOf(now) - startOf(then)) / DAY);
-  if (days <= 0) return days === 0 ? 'aujourd’hui' : 'bientôt';
-  if (days === 1) return 'hier';
-  if (days < 60) return `il y a ${days} j`;
+  if (days <= 0) return days === 0 ? t('aujourd’hui') : t('bientôt');
+  if (days === 1) return t('hier');
+  if (days < 60) return t('il y a {days} j', { days });
   const months = Math.floor(days / 30);
-  return months < 24 ? `il y a ${months} mois` : `il y a ${Math.floor(months / 12)} ans`;
+  return months < 24 ? t('il y a {months} mois', { months }) : t('il y a {years} ans', { years: Math.floor(months / 12) });
 }
 
 /** "dans 5 j", "demain", "aujourd’hui", "en retard de 3 j" for a due date. */
-export function dueWords(iso: string | null | undefined, now: Date = new Date()): string {
+export function dueWords(iso: string | null | undefined, now: Date = new Date(), t: Translator = inFrench): string {
   if (!iso) return '—';
   const due = new Date(iso);
   if (Number.isNaN(due.getTime())) return '—';
   const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((startOf(due) - startOf(now)) / DAY);
-  if (days === 0) return 'aujourd’hui';
-  if (days === 1) return 'demain';
-  if (days > 1) return `dans ${days} j`;
-  return `en retard de ${-days} j`;
+  if (days === 0) return t('aujourd’hui');
+  if (days === 1) return t('demain');
+  if (days > 1) return t('dans {days} j', { days });
+  return t('en retard de {days} j', { days: -days });
 }
 
 export type SegmentId = 'overdue' | 'never_started' | 'invite_failed' | 'arrived' | 'no_group' | 'incomplete';
 export const SEGMENTS: Array<{ id: SegmentId; label: string; hint: string; needsTraining: boolean }> = [
-  { id: 'overdue', label: 'En retard', hint: 'Au moins une formation dont l’échéance est dépassée', needsTraining: true },
-  { id: 'never_started', label: 'Jamais démarré', hint: 'Des formations assignées, aucune commencée', needsTraining: true },
-  { id: 'invite_failed', label: 'Invitation échouée', hint: 'Un e-mail de formation n’a pas pu être remis', needsTraining: true },
-  { id: 'arrived', label: 'Arrivés (30 j)', hint: 'Ajoutés au cours des 30 derniers jours', needsTraining: false },
-  { id: 'no_group', label: 'Sans groupe', hint: 'Dans aucun groupe : à placer', needsTraining: false },
-  { id: 'incomplete', label: 'À compléter', hint: 'Nom manquant (ou département, si vous en utilisez)', needsTraining: false },
+  { id: 'overdue', label: tx('En retard'), hint: tx('Au moins une formation dont l’échéance est dépassée'), needsTraining: true },
+  { id: 'never_started', label: tx('Jamais démarré'), hint: tx('Des formations assignées, aucune commencée'), needsTraining: true },
+  { id: 'invite_failed', label: tx('Invitation échouée'), hint: tx('Un e-mail de formation n’a pas pu être remis'), needsTraining: true },
+  { id: 'arrived', label: tx('Arrivés (30 j)'), hint: tx('Ajoutés au cours des 30 derniers jours'), needsTraining: false },
+  { id: 'no_group', label: tx('Sans groupe'), hint: tx('Dans aucun groupe : à placer'), needsTraining: false },
+  { id: 'incomplete', label: tx('À compléter'), hint: tx('Nom manquant (ou département, si vous en utilisez)'), needsTraining: false },
 ];
 export const isSegmentId = (value: string | null | undefined): value is SegmentId => SEGMENTS.some((s) => s.id === value);
 
@@ -78,11 +81,11 @@ export type RemindResult = { dryRun: boolean; canSend: boolean; people: number; 
 
 /** Why someone is left out of a reminder, in the words the person reads. */
 export const REMIND_REASONS: Record<RemindReason, string> = {
-  INACTIVE: 'En pause : ne reçoit aucun envoi',
-  NOTHING_TO_DO: 'Rien à relancer (tout est terminé ou rien n’est assigné)',
-  OPTED_OUT: 'A désactivé ses rappels depuis son espace',
-  RECENT: 'Déjà relancée il y a moins de 24 h',
-  COURSE_UNAVAILABLE: 'Formation retirée ou dépubliée',
+  INACTIVE: tx('En pause : ne reçoit aucun envoi'),
+  NOTHING_TO_DO: tx('Rien à relancer (tout est terminé ou rien n’est assigné)'),
+  OPTED_OUT: tx('A désactivé ses rappels depuis son espace'),
+  RECENT: tx('Déjà relancée il y a moins de 24 h'),
+  COURSE_UNAVAILABLE: tx('Formation retirée ou dépubliée'),
 };
 
 /** Two chunks of a reminder (the API takes 500 people at a time) added together. */
@@ -122,30 +125,30 @@ export type TrainingsResponse = {
   legacy: Array<{ trainingId: string; title: string; status: string; score: number | null; assignedAt: string; completedAt: string | null }>;
 };
 
-export function assignmentWords(t: Pick<EmployeeTraining, 'status' | 'overdueDays' | 'score'>): { label: string; tone: Tone } {
-  switch (t.status) {
-    case 'COMPLETED': return { label: t.score !== null ? `Terminée · ${t.score} %` : 'Terminée', tone: 'success' };
-    case 'OVERDUE': return { label: t.overdueDays > 1 ? `En retard de ${t.overdueDays} j` : 'En retard', tone: 'danger' };
-    case 'INVITE_FAILED': return { label: 'Invitation échouée', tone: 'warning' };
-    case 'RETAKE_REQUIRED': return { label: 'À recommencer', tone: 'warning' };
-    case 'IN_PROGRESS': return { label: 'En cours', tone: 'info' };
-    default: return { label: 'Pas commencée', tone: 'muted' };
+export function assignmentWords(item: Pick<EmployeeTraining, 'status' | 'overdueDays' | 'score'>, t: Translator = inFrench): { label: string; tone: Tone } {
+  switch (item.status) {
+    case 'COMPLETED': return { label: item.score !== null ? t('Terminée · {score} %', { score: item.score }) : t('Terminée'), tone: 'success' };
+    case 'OVERDUE': return { label: item.overdueDays > 1 ? t('En retard de {days} j', { days: item.overdueDays }) : t('En retard'), tone: 'danger' };
+    case 'INVITE_FAILED': return { label: t('Invitation échouée'), tone: 'warning' };
+    case 'RETAKE_REQUIRED': return { label: t('À recommencer'), tone: 'warning' };
+    case 'IN_PROGRESS': return { label: t('En cours'), tone: 'info' };
+    default: return { label: t('Pas commencée'), tone: 'muted' };
   }
 }
 
 /** Where an assignment comes from, in the words of what the data records (nothing is guessed: a course handed out at arrival reads "assignation manuelle"). */
-export function originWords(origin: EmployeeTraining['origin']): string {
-  if (origin.kind === 'PROGRAM') return origin.name ? `Programme « ${origin.name} »` : 'Programme automatique';
-  if (origin.kind === 'CAMPAIGN') return origin.name ? `Après la simulation « ${origin.name} »` : 'Après une simulation';
-  return 'Assignation manuelle';
+export function originWords(origin: EmployeeTraining['origin'], t: Translator = inFrench): string {
+  if (origin.kind === 'PROGRAM') return origin.name ? t('Programme « {name} »', { name: origin.name }) : t('Programme automatique');
+  if (origin.kind === 'CAMPAIGN') return origin.name ? t('Après la simulation « {name} »', { name: origin.name }) : t('Après une simulation');
+  return t('Assignation manuelle');
 }
 
 /** The e-mail's fate in a short phrase, or null when there is nothing worth saying (nobody asked for an e-mail). */
-export function inviteWords(invite: EmployeeTraining['invite']): string | null {
+export function inviteWords(invite: EmployeeTraining['invite'], t: Translator = inFrench): string | null {
   switch (invite.status) {
-    case 'SENT': return invite.sentAt ? `E-mail envoyé ${relativeDay(invite.sentAt)}` : 'E-mail envoyé';
-    case 'PENDING': return 'E-mail en cours d’envoi';
-    case 'FAILED': return invite.error ? `E-mail non remis : ${invite.error}` : 'E-mail non remis';
+    case 'SENT': return invite.sentAt ? t('E-mail envoyé {when}', { when: relativeDay(invite.sentAt, new Date(), t) }) : t('E-mail envoyé');
+    case 'PENDING': return t('E-mail en cours d’envoi');
+    case 'FAILED': return invite.error ? t('E-mail non remis : {error}', { error: invite.error }) : t('E-mail non remis');
     default: return null;
   }
 }

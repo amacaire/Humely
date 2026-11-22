@@ -167,7 +167,7 @@ leur suppression se fait séparément, selon la procédure d'effacement existant
 - **Aperçu limité à 50 personnes**, la recherche est une recherche par préfixe (`startswith`).
 - **Permission `User.Read.All` tenant-wide** : Microsoft n'offre pas de permission applicative restreinte à un groupe pour cette lecture.
 - **Import par ligne** : chaque personne est écrite individuellement. Un upsert groupé viendra si les volumes l'exigent.
-- **Groupes Microsoft (groupes de sécurité Entra), SSO, SCIM, Google Workspace** : non implémentés. Les groupes automatiques suivent
+- **Groupes Microsoft (groupes de sécurité Entra), SSO, SCIM** : non implémentés. **Google Workspace** : voir `google-workspace.md` (mêmes règles d'import, via `DirectoryPeopleService`). Les groupes automatiques suivent
   le **département** (section 14) ; reprendre les groupes Entra eux-mêmes demanderait une permission supplémentaire
   (`GroupMember.Read.All`) et donc un nouveau consentement de chaque client.
 

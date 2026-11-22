@@ -1,6 +1,7 @@
 // Pure (Vitest-testable): the rules of the "Créer une organisation" form — what is a valid name, where a new organisation is by default, how the
 // time zone follows the country. The API validates the same things (api/src/organizations/dto.ts); this only spares a round trip.
 import { COUNTRY_DEFAULT_TIME_ZONE, countryForTimeZone, isTimeZone } from './geo';
+import { tr } from './i18n';
 
 export const ORGANIZATION_NAME_MIN = 2;
 export const ORGANIZATION_NAME_MAX = 120;
@@ -10,9 +11,9 @@ export const normalizeOrganizationName = (raw: string): string => raw.replace(/\
 
 export function organizationNameError(raw: string): string | null {
   const name = normalizeOrganizationName(raw);
-  if (name.length === 0) return 'Donnez un nom à l’organisation.';
-  if (name.length < ORGANIZATION_NAME_MIN) return `Le nom doit contenir au moins ${ORGANIZATION_NAME_MIN} caractères.`;
-  if (name.length > ORGANIZATION_NAME_MAX) return `Le nom ne doit pas dépasser ${ORGANIZATION_NAME_MAX} caractères.`;
+  if (name.length === 0) return tr('Donnez un nom à l’organisation.');
+  if (name.length < ORGANIZATION_NAME_MIN) return tr('Le nom doit contenir au moins {min} caractères.', { min: ORGANIZATION_NAME_MIN });
+  if (name.length > ORGANIZATION_NAME_MAX) return tr('Le nom ne doit pas dépasser {max} caractères.', { max: ORGANIZATION_NAME_MAX });
   return null;
 }
 
@@ -37,4 +38,4 @@ export function timezoneAfterCountry(country: string, current: string, chosenByH
   return COUNTRY_DEFAULT_TIME_ZONE[country] ?? current;
 }
 
-export const timezoneError = (zone: string): string | null => (isTimeZone(zone) ? null : 'Choisissez un fuseau de la liste (ex. Europe/Paris).');
+export const timezoneError = (zone: string): string | null => (isTimeZone(zone) ? null : tr('Choisissez un fuseau de la liste (ex. Europe/Paris).'));

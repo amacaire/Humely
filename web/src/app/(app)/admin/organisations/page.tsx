@@ -8,10 +8,10 @@ import { useAuth } from '../../../../lib/auth-context';
 import { useToast } from '../../../../lib/toast-context';
 
 type Module = 'SIMULATOR' | 'TRAINING' | 'RISK' | 'SENTINEL';
-type RequestedPlan = { plan: 'essentiel' | 'pro' | 'academie'; employees: number | null; billing: 'monthly' | 'annual' | null; requestedAt: string } | null;
+type RequestedPlan = { plan: 'essentiel' | 'pro' | 'entreprise' | 'academie'; employees: number | null; billing: 'monthly' | 'annual' | null; requestedAt: string } | null;
 type OrganizationRow = { id: string; name: string; locked: Module[]; requestedPlan: RequestedPlan };
 
-const PLAN_LABEL: Record<'essentiel' | 'pro' | 'academie', string> = { essentiel: 'Essentiel', pro: 'Pro', academie: 'Académie seule' };
+const PLAN_LABEL: Record<'essentiel' | 'pro' | 'entreprise' | 'academie', string> = { essentiel: 'Essentiel', pro: 'Pro', entreprise: 'Entreprise', academie: 'Académie seule' };
 const BILLING_LABEL: Record<'monthly' | 'annual', string> = { monthly: 'mensuel', annual: 'annuel' };
 
 /** What this organization's owner configured on /tarification before signing up — kept even though a

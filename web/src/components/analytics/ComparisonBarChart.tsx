@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from 'react';
+import { useT } from '../../lib/i18n';
 
 export type ComparisonBarMetric = { key: string; label: string };
 export type ComparisonBarSeries = { id: string; label: string; color: string; values: Record<string, number> };
@@ -29,6 +30,7 @@ export function ComparisonBarChart({
   height?: number;
   formatValue?: (v: number) => string;
 }) {
+  const t = useT();
   const [hovered, setHovered] = useState<{ metric: string; seriesId: string } | null>(null);
   const width = 640;
   const padding = { top: 16, right: 8, bottom: 26, left: 8 };
@@ -44,7 +46,7 @@ export function ComparisonBarChart({
   const gridFractions = [0.25, 0.5, 0.75, 1];
 
   if (metrics.length === 0 || series.length === 0) {
-    return <div className="flex h-[240px] items-center justify-center text-xs text-slate-400 dark:text-slate-500">Pas encore de données à comparer.</div>;
+    return <div className="flex h-[240px] items-center justify-center text-xs text-slate-400 dark:text-slate-500">{t('Pas encore de données à comparer.')}</div>;
   }
 
   const hoveredBar = (() => {

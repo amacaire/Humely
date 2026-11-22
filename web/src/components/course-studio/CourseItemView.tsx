@@ -11,6 +11,7 @@ import { EmailHotspotView } from './EmailHotspotView';
 import { InboxInvestigationView } from './InboxInvestigationView';
 import { MatchingGameView } from './matching-game/MatchingGameView';
 import { DocumentView } from './DocumentView';
+import { AssociationView } from './AssociationView';
 import { EngagementView } from './EngagementView';
 import { VideoView } from './VideoView';
 import { PasswordSimulatorView } from './password-simulator/PasswordSimulatorView';
@@ -219,6 +220,8 @@ export function CourseItemView({ item, player = false, onItemCompleted, onAcknow
       return <ScenarioView item={item} onSolved={onItemCompleted} player={player} />;
     case 'MATCHING_GAME':
       return <MatchingGameView item={item} onSolved={onItemCompleted} />;
+    case 'ASSOCIATION':
+      return <AssociationView item={item} onSolved={onItemCompleted} player={player} />;
     case 'PASSWORD_SIMULATOR':
       return <PasswordSimulatorView item={item} />;
     case 'DOCUMENT':

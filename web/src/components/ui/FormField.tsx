@@ -1,6 +1,7 @@
 "use client";
 
 import { type ReactNode } from 'react';
+import { useT } from '../../lib/i18n';
 
 /**
  * The text input of a refined form: one height (40 px), one radius, a quiet border that darkens on hover, a soft violet halo on focus and a rose one in error.
@@ -20,11 +21,12 @@ export function inputClass({ invalid = false, icon = false }: { invalid?: boolea
 
 /** A label above a control, with what the person needs under it: the label says WHAT, "Facultatif" says it may be left empty, the hint says why or how, the error says what to fix. */
 export function Field({ id, label, optional = false, hint, error, children }: { id: string; label: string; optional?: boolean; hint?: string; error?: string | null; children: ReactNode }) {
+  const t = useT();
   return (
     <div>
       <div className="mb-1.5 flex items-baseline justify-between gap-3">
         <label htmlFor={id} className="text-[13px] font-medium text-slate-700 dark:text-slate-200">{label}</label>
-        {optional && <span className="text-xs text-slate-400 dark:text-slate-500">Facultatif</span>}
+        {optional && <span className="text-xs text-slate-400 dark:text-slate-500">{t('Facultatif')}</span>}
       </div>
       {children}
       {error ? <p id={`${id}-error`} role="alert" className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{error}</p>

@@ -8,6 +8,9 @@
  * pour test).
  */
 var HUMELY_API_URL = 'https://REPLACE_WITH_YOUR_HUMELY_API_URL';
+// La clé de votre organisation (Humely → Configuration → Bouton « Signaler »). Sans elle, un signalement de vrai phishing n'est pas
+// transmis : c'est elle qui le rattache à votre organisation.
+var HUMELY_REPORT_KEY = 'REPLACE_WITH_YOUR_REPORT_KEY';
 
 var REPORT_TOKEN_HEADER = 'X-PhishAware-Report-Token';
 
@@ -39,6 +42,7 @@ function reportPhishing(e) {
   var payload = {
     reporterEmail: Session.getActiveUser().getEmail(),
     reportToken: fetchReportTokenHeader(messageId, accessToken),
+    reportKey: HUMELY_REPORT_KEY,
     subject: message.getSubject(),
     senderEmail: extractEmailAddress(message.getFrom()),
     messageId: messageId,

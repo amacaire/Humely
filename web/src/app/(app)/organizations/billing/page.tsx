@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, bearerHeaders, getAccessToken, getApiOrigin } from '../../../../lib/api';
 import { useToast } from '../../../../lib/toast-context';
 import { PortfolioNav } from '../../../../components/portfolio/PortfolioNav';
-import { PLAN_MARKETING, SELF_SERVE_PLAN_IDS, type SelfServePlanId } from '../../../../lib/commercial/catalog';
+import { PLAN_MARKETING, WHOLESALE_PLAN_IDS, type SelfServePlanId } from '../../../../lib/commercial/catalog';
 import { ConfirmActionDialog } from '../../../../components/campaigns/ConfirmActionDialog';
 
 type Line = { organizationId: string; name: string; plan: SelfServePlanId; billableSeats: number; seatCap: number | null; billed: boolean; guarded?: boolean; listCents: number; discountCents: number; netCents: number; resaleCents: number | null; marginCents: number | null };
@@ -27,7 +27,7 @@ function LineEditor({ line, onSave, onRelease, busy }: { line: Line; onSave: (v:
   const [resale, setResale] = useState(line.resaleCents !== null ? String(line.resaleCents / 100) : '');
   return (
     <div className="flex flex-wrap items-end gap-2 border-t border-slate-100 bg-slate-50/60 px-4 py-3 dark:border-slate-800 dark:bg-slate-800/30">
-      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">Offre<select value={plan} onChange={(e) => setPlan(e.target.value)} className={`${field} mt-1 block`}>{SELF_SERVE_PLAN_IDS.map((p) => <option key={p} value={p}>{PLAN_MARKETING[p].name}</option>)}</select></label>
+      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">Offre<select value={plan} onChange={(e) => setPlan(e.target.value)} className={`${field} mt-1 block`}>{WHOLESALE_PLAN_IDS.map((p) => <option key={p} value={p}>{PLAN_MARKETING[p].name}</option>)}</select></label>
       <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">Plafond de collaborateurs<input type="number" min={1} value={cap} onChange={(e) => setCap(e.target.value)} placeholder="aucun" className={`${field} mt-1 block w-28`} /></label>
       <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">Votre prix à ce client (€ HT / mois, privé)<input type="number" min={0} step="0.01" value={resale} onChange={(e) => setResale(e.target.value)} placeholder="facultatif" className={`${field} mt-1 block w-40`} /></label>
       <button type="button" disabled={busy} onClick={() => onSave({ plan, seatCap: cap ? Number(cap) : null, resaleMonthlyCents: resale ? Math.round(Number(resale) * 100) : null })} className="min-h-9 rounded-lg bg-slate-950 px-4 text-xs font-semibold text-white disabled:opacity-50">Enregistrer</button>
@@ -133,7 +133,7 @@ export default function PartnerBillingPage() {
               {data.candidates.length === 0 ? <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">Aucun client éligible : il faut en être propriétaire ou administrateur, qu’il n’ait pas d’abonnement en cours, et qu’il ne soit pas votre propre organisation.</p> : (
                 <div className="mt-3 flex flex-wrap items-end gap-3">
                   <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">Client<select value={adding.id} onChange={(e) => setAdding({ ...adding, id: e.target.value })} className={`${field} mt-1 block min-w-56`}><option value="">Choisir…</option>{data.candidates.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-                  <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">Offre<select value={adding.plan} onChange={(e) => setAdding({ ...adding, plan: e.target.value })} className={`${field} mt-1 block`}>{SELF_SERVE_PLAN_IDS.map((p) => <option key={p} value={p}>{PLAN_MARKETING[p].name}</option>)}</select></label>
+                  <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">Offre<select value={adding.plan} onChange={(e) => setAdding({ ...adding, plan: e.target.value })} className={`${field} mt-1 block`}>{WHOLESALE_PLAN_IDS.map((p) => <option key={p} value={p}>{PLAN_MARKETING[p].name}</option>)}</select></label>
                   <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">Plafond<input type="number" min={1} value={adding.cap} onChange={(e) => setAdding({ ...adding, cap: e.target.value })} placeholder="aucun" className={`${field} mt-1 block w-24`} /></label>
                   <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">Votre prix (€ HT / mois)<input type="number" min={0} step="0.01" value={adding.resale} onChange={(e) => setAdding({ ...adding, resale: e.target.value })} placeholder="facultatif" className={`${field} mt-1 block w-32`} /></label>
                   <button type="button" disabled={!adding.id || assign.isPending} onClick={() => assign.mutate({ id: adding.id, plan: adding.plan, seatCap: adding.cap ? Number(adding.cap) : null, resaleMonthlyCents: adding.resale ? Math.round(Number(adding.resale) * 100) : null })} className="min-h-9 rounded-lg bg-slate-950 px-4 text-xs font-semibold text-white disabled:opacity-50">Facturer en gros</button>

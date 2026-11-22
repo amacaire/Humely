@@ -48,7 +48,7 @@ export const FAQ_CATEGORIES: FaqCategory[] = [
       },
       {
         q: 'Quelle offre choisir ?',
-        a: 'Essentiel suffit pour lancer des simulations et des formations en les assignant vous-même, et pour suivre votre score de risque humain. Pro ajoute ce qui évite le travail manuel et permet de piloter : programmes automatiques, détail du risque humain, Course Studio, synchronisation d’annuaire, archives de rapports et Cyber League. Pour un grand volume ou des besoins particuliers (rôles personnalisés, conditions adaptées), demandez un devis Entreprise.',
+        a: 'Essentiel suffit pour lancer des simulations et des formations en les assignant vous-même, et pour suivre votre score de risque humain. Pro ajoute ce qui évite le travail manuel et permet de piloter : programmes automatiques, détail du risque humain, Course Studio, synchronisation d’annuaire, archives de rapports et Cyber League. Entreprise ajoute ce qui sert à gouverner : rôles personnalisés pour votre équipe d’administration, export du journal d’audit, un volume d’assistant IA plus important, avec un prix affiché jusqu’à 2 000 collaborateurs.',
       },
       {
         q: 'Quelle est la différence entre la facturation mensuelle et annuelle ?',
@@ -76,7 +76,11 @@ export const FAQ_CATEGORIES: FaqCategory[] = [
       },
       {
         q: 'Existe-t-il un tarif pour les grandes organisations ?',
-        a: 'Oui : l’offre Entreprise, sur devis, pour un grand effectif ou des besoins particuliers. Demandez un devis depuis la page tarification ; l’équipe revient vers vous avec une proposition adaptée.',
+        a: 'Oui : l’offre Entreprise a un prix affiché, calculé comme celui des autres offres selon le nombre de collaborateurs, jusqu’à 2 000 collaborateurs. Au-delà, ou pour plusieurs organisations à gérer ou des conditions de contrat particulières, demandez un devis : l’équipe revient vers vous avec une proposition adaptée.',
+      },
+      {
+        q: 'Que se passe-t-il quand je passe de Pro à Entreprise, ou l’inverse ?',
+        a: 'Le passage à une offre supérieure est immédiat : les fonctions s’ouvrent tout de suite et seul le complément est facturé, au prorata de la période en cours, avec le montant exact montré avant de confirmer. Le passage à une offre inférieure prend effet au renouvellement : vous gardez ce que vous avez payé jusque-là, sans avoir ni remboursement. Un changement d’offre ne se combine pas avec une baisse d’effectif le même jour : changez d’abord d’offre, puis d’effectif.',
       },
       {
         q: 'Existe-t-il une offre pour les revendeurs et les prestataires ?',

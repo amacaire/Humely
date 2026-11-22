@@ -34,8 +34,19 @@ describe('reflex guide content', () => {
     });
 
     it(`${locale}: fictional senders use reserved example domains only`, () => {
-      for (const situation of guide.situations) expect(plain(situation.mail.fromAddress)).toMatch(/\.example$/);
+      for (const situation of guide.situations) {
+        expect(situation.mail.fromAddress).toMatch(/\.example$/);
+        if (situation.mail.replyTo) expect(situation.mail.replyTo).toMatch(/\.example$/);
+        if (situation.mail.link) expect(new URL(situation.mail.link.href).hostname).toMatch(/\.example$/);
+      }
       for (const gesture of guide.gestures) for (const row of gesture.demo?.rows ?? []) if (plain(row.value).includes('@')) expect(plain(row.value)).toMatch(/\.example$/);
+    });
+
+    it(`${locale}: every message carries what a real client would show (a date, and something to inspect)`, () => {
+      for (const situation of guide.situations) {
+        expect(situation.mail.date.trim()).not.toBe('');
+        expect(Boolean(situation.mail.link || situation.mail.attachment || situation.mail.replyTo || situation.reveal)).toBe(true);
+      }
     });
 
     it(`${locale}: both mistake paths tell to warn quickly, never to hide it`, () => {

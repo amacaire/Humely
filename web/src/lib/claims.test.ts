@@ -11,14 +11,14 @@ import { FEATURE_CATEGORIES } from './pricing';
 import { isNotShippedYet } from '../components/marketing/IncludeMark';
 
 const rows = FEATURE_CATEGORIES.flatMap((c) => c.rows);
-const plan = (id: 'essentiel' | 'pro') => PLAN_ENTITLEMENTS[id];
+const plan = (id: 'essentiel' | 'pro' | 'entreprise') => PLAN_ENTITLEMENTS[id];
 
 describe('the public comparison table says what each plan really includes', () => {
-  it('every row bound to a feature or a module matches the entitlements of Essentiel and of Pro', () => {
+  it('every row bound to a feature or a module matches the entitlements of Essentiel, of Pro and of Entreprise', () => {
     const bound = rows.filter((r) => r.feature || r.module);
     expect(bound.length).toBeGreaterThan(8);
     for (const r of bound) {
-      for (const id of ['essentiel', 'pro'] as const) {
+      for (const id of ['essentiel', 'pro', 'entreprise'] as const) {
         const has = r.feature ? (plan(id).features as readonly string[]).includes(r.feature) : (plan(id).modules as readonly string[]).includes(r.module!);
         const shown = r[id] === true || typeof r[id] === 'string';
         expect(shown, `« ${r.label} » : ${id}`).toBe(has);
@@ -31,13 +31,24 @@ describe('the public comparison table says what each plan really includes', () =
     expect(ai.pro).toBe(`${AI_MONTHLY_REQUESTS.pro} requêtes par mois`);
     expect(PLAN_ENTITLEMENTS.essentiel.quotas['ai.requests'].MONTH).toBe(AI_MONTHLY_REQUESTS.essentiel);
     expect(PLAN_ENTITLEMENTS.pro.quotas['ai.requests'].MONTH).toBe(AI_MONTHLY_REQUESTS.pro);
+    expect(ai.entreprise).toBe(`${AI_MONTHLY_REQUESTS.entreprise.toLocaleString('fr-FR')} requêtes par mois`);
+    expect(PLAN_ENTITLEMENTS.entreprise.quotas['ai.requests'].MONTH).toBe(AI_MONTHLY_REQUESTS.entreprise);
+  });
+  it('Entreprise is a strict superset of Pro, and every Entreprise-only row is one the catalogue really gates', () => {
+    for (const m of PLAN_ENTITLEMENTS.pro.modules) expect(PLAN_ENTITLEMENTS.entreprise.modules).toContain(m);
+    for (const f of PLAN_ENTITLEMENTS.pro.features) expect(PLAN_ENTITLEMENTS.entreprise.features).toContain(f);
+    const onlyEnterprise = rows.filter((r) => r.entreprise === true && r.pro === false);
+    expect(onlyEnterprise.length).toBeGreaterThanOrEqual(2);
+    for (const r of onlyEnterprise) expect(r.feature, `« ${r.label} » is sold as Entreprise-only: it must be bound to a gated feature`).toBeDefined();
   });
   it('what is not shipped carries a sanctioned wording, never a check mark', () => {
     const sentinel = rows.find((r) => r.label.startsWith('Humely Sentinel'))!;
     const vault = rows.find((r) => r.label.startsWith('Humely Vault'))!;
     expect(sentinel.pro).toBe(SENTINEL_AVAILABILITY);
     expect(vault.pro).toBe(PLANNED_FEATURES.vault.availability);
-    for (const r of [sentinel, vault]) { expect(r.essentiel).toBe(false); expect(r.pro).not.toBe(true); }
+    for (const r of [sentinel, vault]) { expect(r.essentiel).toBe(false); expect(r.pro).not.toBe(true); expect(r.entreprise).toBe(r.pro); }
+    const sso = rows.find((r) => r.label.startsWith('Authentification unique'))!;
+    expect(sso).toMatchObject({ essentiel: false, pro: false, entreprise: PLANNED_FEATURES.sso.availability });
     expect(Object.values(AVAILABILITY).sort()).toEqual(['Bientôt', 'Disponible à la commercialisation']);
   });
   it('Vault and SSO are in no plan: nothing can switch on by accident', () => {
@@ -58,7 +69,7 @@ describe('the public comparison table says what each plan really includes', () =
       expect(isNotShippedYet(item), item).toBe(notShipped);
     }
   });
-  it('only two self-serve offers exist: the retired Académie plan is nowhere in the plans', () => {
+  it('three offers exist: the retired Académie plan is nowhere in the plans', () => {
     expect(Object.keys(PLAN_MARKETING).sort()).toEqual(['entreprise', 'essentiel', 'pro']);
   });
 });
@@ -86,7 +97,6 @@ describe('no public page carries a promise the founder excluded', () => {
     ['"en production" for something not shipped', /\ben production\b/i],
     ['a certification Humely does not hold', /\b(certifié|certifiée|certified)\b[^.]{0,30}(ISO|SOC|HDS)|Humely (est|est désormais) certifi/i],
     ['the retired Académie plan, sold as an offer', /offre Acad[ée]mie|plan Acad[ée]mie|Acad[ée]mie seule|Essayer Acad[ée]mie/i],
-    ['the retired free password-leak check', /v[ée]rification gratuite des fuites de mots de passe/i],
     ['a conformity guarantee', /vous serez conforme|garantit la conformit|conformit[ée] garantie/i],
   ];
   for (const [what, pattern] of banned) {

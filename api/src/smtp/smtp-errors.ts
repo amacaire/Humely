@@ -17,6 +17,8 @@ export function friendlySmtpError(error: unknown): string {
       return 'Le serveur SMTP n’a pas répondu à temps. Vérifiez l’hôte, le port et le chiffrement.';
     case 'ECONNECTION':
       return 'Connexion interrompue avec le serveur SMTP.';
+    case 'SMTP_HOST_REFUSED':
+      return 'Cet hôte SMTP désigne un réseau interne : utilisez l’adresse publique de votre serveur d’envoi.';
     default:
       return 'Connexion au serveur SMTP impossible. Vérifiez vos paramètres.';
   }

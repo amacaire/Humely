@@ -1,5 +1,5 @@
 import { ConflictException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { and, count, countDistinct, desc, eq, inArray } from 'drizzle-orm';
+import { and, count, countDistinct, desc, eq, getTableColumns, inArray, isNull, sql } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service';
 import {
   campaignEvents,
@@ -33,8 +33,12 @@ import { sanitizeEmailList } from '../common/email-list';
 import { resolveCampaignEmail, type ResolvedCampaignEmail } from './resolve-email';
 import { EntitlementsService } from '../commercial/entitlements.service';
 import { campaignRecipientLimit } from '../commercial/entitlements';
+import { CANCELLABLE_STATUSES, FAILABLE_STATUSES, PAUSABLE_STATUSES, SENDING_STATUSES } from './delivery-state';
 
 export type { ResolvedCampaignEmail } from './resolve-email';
+
+/** Whose figures a campaign row carries: see attachMetrics. */
+export type CampaignMetricsScope = { employeeIds?: string[]; hideBelow?: number };
 
 export type CampaignStatus =
   | 'DRAFT'
@@ -166,7 +170,8 @@ export class CampaignsService {
       status,
       // Every column the setup decides, in one place: create() inserts it, update() overwrites it.
       fields: {
-        name: input.name,
+        // Bounded here too: internal callers (an automation's cycle name, a duplicate) do not pass through the DTO's limit.
+        name: input.name.slice(0, 255),
         // The field is no longer asked in the UI (it never drove sending, delivery or reports): the column keeps its default.
         ...(input.objective ? { objective: input.objective } : {}),
         scenarioId: input.scenarioId ?? null,
@@ -189,20 +194,20 @@ export class CampaignsService {
   async create(organizationId: string, createdBy: string, input: CreateCampaignDto) {
     const { recipients, fields } = await this.prepare(organizationId, input);
 
-    const [campaign] = await this.database.client
-      .insert(campaigns)
-      .values({ organizationId, createdBy, ...fields })
-      .returning();
+    // One transaction: a campaign never exists without its recipients (a failure half-way left an empty draft behind).
+    const campaign = await this.database.client.transaction(async (tx) => {
+      const [row] = await tx.insert(campaigns).values({ organizationId, createdBy, ...fields }).returning();
+      await tx.insert(campaignRecipients).values(
+        recipients.map((employee) => ({
+          campaignId: row.id,
+          employeeId: employee.id,
+          trackingTokenHash: hashToken(generateSecureToken()),
+        })),
+      );
+      return row;
+    });
 
-    await this.database.client.insert(campaignRecipients).values(
-      recipients.map((employee) => ({
-        campaignId: campaign.id,
-        employeeId: employee.id,
-        trackingTokenHash: hashToken(generateSecureToken()),
-      })),
-    );
-
-    return { ...campaign, recipientCount: recipients.length };
+    return { ...CampaignsService.publicView(campaign), recipientCount: recipients.length };
   }
 
   /**
@@ -233,7 +238,7 @@ export class CampaignsService {
     });
     if (!updated) throw new ConflictException('Cette campagne n’est plus un brouillon : elle ne peut plus être modifiée.');
 
-    return { ...updated, recipientCount: recipients.length };
+    return { ...CampaignsService.publicView(updated), recipientCount: recipients.length };
   }
 
   /** "Relaunch a variant" — a fresh DRAFT with the same setup as an existing campaign (scenario
@@ -247,7 +252,7 @@ export class CampaignsService {
    * whatever that template contains right now) and re-validates the scenario is still published —
    * a duplicate of a since-unpublished scenario fails the same way creating a new campaign with it
    * would, which is correct: there is nothing left to send. */
-  async duplicate(organizationId: string, id: string, createdBy: string) {
+  async duplicate(organizationId: string, id: string, createdBy: string, options: { keepReportEmail: boolean } = { keepReportEmail: true }) {
     const original = await this.findOrThrow(organizationId, id);
 
     const recipientRows = await this.database.client
@@ -256,7 +261,7 @@ export class CampaignsService {
       .where(eq(campaignRecipients.campaignId, original.id));
 
     return this.create(organizationId, createdBy, {
-      name: `${original.name} (copie)`,
+      name: `${original.name} (copie)`.slice(0, 255),
       // `campaigns.objective` is a plain varchar (not a DB enum — see its schema comment on why),
       // but every row was itself written through this same DTO's validation, so the cast only
       // restates a guarantee that already held.
@@ -266,24 +271,33 @@ export class CampaignsService {
       emailTemplateId: original.emailTemplateId ?? undefined,
       landingPageTemplateId: original.landingPageTemplateId ?? undefined,
       employeeIds: recipientRows.map((r) => r.employeeId),
-      sendReportEmail: original.sendReportEmail,
-      reportRecipients: (original.reportRecipients as string[] | null) ?? [],
+      sendReportEmail: options.keepReportEmail && original.sendReportEmail,
+      reportRecipients: options.keepReportEmail ? ((original.reportRecipients as string[] | null) ?? []) : [],
     });
   }
 
-  async list(organizationId: string) {
+  /** The stored report e-mail choice of one campaign of the organisation (null when it does not exist: the update then 404s). */
+  async reportMailSetting(organizationId: string, id: string) {
+    const [row] = await this.database.client.select({ sendReportEmail: campaigns.sendReportEmail, reportRecipients: campaigns.reportRecipients }).from(campaigns).where(and(eq(campaigns.id, id), eq(campaigns.organizationId, organizationId)));
+    return row ? { sendReportEmail: row.sendReportEmail, reportRecipients: (row.reportRecipients as string[] | null) ?? [] } : null;
+  }
+
+  async list(organizationId: string, scope: CampaignMetricsScope = {}) {
+    // Not the frozen template copies (whole HTML documents per campaign, read by no list screen; GET /campaigns/:id still has them)
+    // nor the share token's hash: the list used to read and send all of it for every campaign of the organisation.
+    const { emailTemplateSnapshot: _email, landingPageTemplateSnapshot: _landing, reportShareTokenHash: _hash, ...listColumns } = getTableColumns(campaigns);
     const rows = await this.database.client
-      .select()
+      .select(listColumns)
       .from(campaigns)
       .where(eq(campaigns.organizationId, organizationId))
       .orderBy(desc(campaigns.createdAt));
 
-    return this.attachMetrics(organizationId, rows);
+    return this.attachMetrics(organizationId, rows, scope);
   }
 
-  async get(organizationId: string, id: string) {
+  async get(organizationId: string, id: string, scope: CampaignMetricsScope = {}) {
     const campaign = await this.findOrThrow(organizationId, id);
-    const [withMetrics] = await this.attachMetrics(organizationId, [campaign]);
+    const [withMetrics] = await this.attachMetrics(organizationId, [campaign], scope);
     return withMetrics;
   }
 
@@ -319,31 +333,158 @@ export class CampaignsService {
   }
 
   async launch(organizationId: string, id: string) {
+    const current = await this.findOrThrow(organizationId, id);
+    if (current.status !== 'DRAFT' && current.status !== 'SCHEDULED') {
+      throw new ConflictException(`Impossible de lancer une campagne au statut ${current.status}.`);
+    }
     // Atomic claim: the status check and the transition out of it happen in one statement, so two
     // overlapping callers (a double-click, or this same campaign also being due on the scheduled-
     // campaign cron) can never both pass the check and both send — only the request whose UPDATE
-    // actually matches a row (still DRAFT/SCHEDULED at that instant) proceeds; the other gets 0 rows
+    // actually matches a row (still in the status read above at that instant) proceeds; the other gets 0 rows
     // back and reports the conflict below instead of duplicating delivery.
     const [claimed] = await this.database.client
       .update(campaigns)
       .set({ status: 'QUEUED', startedAt: new Date(), updatedAt: new Date() })
-      .where(and(eq(campaigns.id, id), eq(campaigns.organizationId, organizationId), inArray(campaigns.status, ['DRAFT', 'SCHEDULED'])))
+      .where(and(eq(campaigns.id, id), eq(campaigns.organizationId, organizationId), eq(campaigns.status, current.status)))
       .returning();
 
     if (!claimed) {
-      // Distinguishes "doesn't exist / belongs to another org" (404, via findOrThrow) from
-      // "exists but is no longer launchable" (409) without revealing which case to a cross-tenant caller.
       const campaign = await this.findOrThrow(organizationId, id);
       throw new ConflictException(`Impossible de lancer une campagne au statut ${campaign.status}.`);
     }
 
-    return this.prepareDelivery(organizationId, claimed);
+    try {
+      return await this.prepareDelivery(organizationId, claimed);
+    } catch (error) {
+      // Nothing was handed to SMTP (preparation happens before any send): the campaign goes back to where it was, with the reason
+      // in the response — never left QUEUED for ever, which also made it impossible to delete.
+      await this.database.client
+        .update(campaigns)
+        .set({ status: current.status, startedAt: current.startedAt, updatedAt: new Date() })
+        .where(and(eq(campaigns.id, id), eq(campaigns.organizationId, organizationId), eq(campaigns.status, 'QUEUED')));
+      throw error;
+    }
   }
 
   /** Used by the scheduled-campaign cron, which claims its own due campaigns in one atomic
-   * bulk UPDATE before calling this — see CampaignSchedulerService. */
+   * bulk UPDATE before calling this — see CampaignSchedulerService. Nobody is waiting for an answer there: a campaign that cannot be
+   * prepared ends FAILED with the reason (and its author is told), instead of staying QUEUED. */
   async launchClaimed(organizationId: string, claimed: typeof campaigns.$inferSelect) {
-    return this.prepareDelivery(organizationId, claimed);
+    try {
+      return await this.prepareDelivery(organizationId, claimed);
+    } catch (error) {
+      await this.markFailed(organizationId, claimed.id, error instanceof Error ? error.message : 'La campagne n’a pas pu être préparée.');
+      throw error;
+    }
+  }
+
+  /**
+   * Resumes a PAUSED campaign: claimed atomically (PAUSED → QUEUED), then prepared exactly like a launch but only for the recipients
+   * nothing was sent to yet — everyone else keeps the link they already received. `null` when nobody is left: the campaign is then
+   * completed right away.
+   */
+  async resume(organizationId: string, id: string) {
+    const [claimed] = await this.database.client
+      .update(campaigns)
+      .set({ status: 'QUEUED', failureReason: null, updatedAt: new Date() })
+      .where(and(eq(campaigns.id, id), eq(campaigns.organizationId, organizationId), eq(campaigns.status, 'PAUSED')))
+      .returning();
+    if (!claimed) {
+      await this.findOrThrow(organizationId, id);
+      throw new ConflictException('Seule une campagne en pause peut être relancée.');
+    }
+    const [left] = await this.database.client
+      .select({ n: count() })
+      .from(campaignRecipients)
+      .where(and(eq(campaignRecipients.campaignId, id), isNull(campaignRecipients.dispatchedAt)));
+    if (Number(left?.n ?? 0) === 0) {
+      await this.markRunning(organizationId, id);
+      await this.markCompleted(organizationId, id);
+      return null;
+    }
+    try {
+      return await this.prepareDelivery(organizationId, claimed);
+    } catch (error) {
+      await this.database.client
+        .update(campaigns)
+        .set({ status: 'PAUSED', updatedAt: new Date() })
+        .where(and(eq(campaigns.id, id), eq(campaigns.organizationId, organizationId), eq(campaigns.status, 'QUEUED')));
+      throw error;
+    }
+  }
+
+  /**
+   * The delivery watchdog (CampaignSchedulerService, every 5 minutes). Sending is "at most once": a crash between the claim of a recipient
+   * and the hand-over to SMTP loses that e-mail — it must not stay "pending" for ever with nobody knowing. And a campaign whose worker died
+   * (a restart in local mode, a job lost by Redis) must not stay "sending" for ever:
+   *  - a recipient claimed long ago with no outcome becomes FAILED (event FAILED, reason `interrupted`): it shows in the report;
+   *  - a queued or running campaign with no activity at all for a long time is paused with the reason (its author is told) — "Reprendre"
+   *    then sends to whoever was not reached, never twice — or completed when nobody is left.
+   */
+  async recoverStalledDeliveries(now = new Date()) {
+    const lostBefore = new Date(now.getTime() - 15 * 60 * 1000).toISOString();
+    const lost = await this.database.client.execute<{ id: string }>(sql`
+      with lost as (
+        select r.id, r.campaign_id, c.organization_id from campaign_recipients r join campaigns c on c.id = r.campaign_id
+        where r.dispatched_at < ${lostBefore}::timestamp and r.status = 'PENDING'
+          and not exists (select 1 from campaign_events e where e.campaign_recipient_id = r.id and e.event_type in ('SENT', 'FAILED'))
+        limit 1000 for update of r skip locked
+      ), failed as (
+        update campaign_recipients r set status = 'FAILED' from lost where r.id = lost.id and r.status = 'PENDING' returning r.id, lost.campaign_id, lost.organization_id
+      )
+      insert into campaign_events (campaign_id, organization_id, campaign_recipient_id, event_type, metadata)
+      select campaign_id, organization_id, id, 'FAILED', '{"reason":"interrupted"}'::jsonb from failed
+      returning id`);
+
+    const idleBefore = new Date(now.getTime() - 45 * 60 * 1000).toISOString();
+    const stalled = await this.database.client.execute<{ id: string; organization_id: string; status: string; updated_at: string; remaining: number }>(sql`
+      select c.id, c.organization_id, c.status, c.updated_at::text as updated_at,
+        (select count(*)::int from campaign_recipients r where r.campaign_id = c.id and r.dispatched_at is null) as remaining
+      from campaigns c
+      where c.status in ('QUEUED', 'RUNNING')
+        and greatest(c.updated_at, coalesce((select max(r.dispatched_at) from campaign_recipients r where r.campaign_id = c.id), c.updated_at)) < ${idleBefore}::timestamp
+      limit 100`);
+    let paused = 0;
+    let completed = 0;
+    for (const row of stalled as unknown as Array<{ id: string; organization_id: string; status: string; updated_at: string; remaining: number }>) {
+      if (Number(row.remaining) === 0) {
+        if (row.status === 'QUEUED') await this.markRunning(row.organization_id, row.id);
+        if (await this.markCompleted(row.organization_id, row.id)) completed += 1;
+        continue;
+      }
+      // Only if nothing moved since it was read (a worker waking up at that very moment wins).
+      const [campaign] = await this.database.client
+        .update(campaigns)
+        .set({ status: 'PAUSED', failureReason: `L’envoi s’est interrompu : ${row.remaining} destinataire${row.remaining > 1 ? 's' : ''} n’${row.remaining > 1 ? 'ont' : 'a'} rien reçu. Reprenez la campagne pour leur envoyer (personne ne reçoit le message deux fois).`, updatedAt: new Date() })
+        .where(and(eq(campaigns.id, row.id), eq(campaigns.status, row.status as 'QUEUED' | 'RUNNING'), sql`${campaigns.updatedAt}::text = ${row.updated_at}`))
+        .returning({ name: campaigns.name, createdBy: campaigns.createdBy });
+      if (!campaign) continue;
+      paused += 1;
+      try {
+        await this.notifications.notifyUsersWithPermission(row.organization_id, 'campaigns.launch', {
+          type: 'CAMPAIGN_FAILED',
+          title: `La campagne « ${campaign.name} » s’est interrompue`,
+          body: `${row.remaining} destinataire${row.remaining > 1 ? 's' : ''} en attente : reprenez-la pour terminer l’envoi.`,
+          link: `/campaigns/${row.id}`,
+          groupKey: groupKeys.campaignFailed(row.id),
+        }, { alsoUserIds: campaign.createdBy ? [campaign.createdBy] : [] });
+      } catch (error) {
+        this.logger.warn(`interrupted-campaign notification not sent (campaign=${row.id}): ${(error as Error).message}`);
+      }
+    }
+    return { lostRecipients: (lost as unknown as unknown[]).length, paused, completed };
+  }
+
+  /** The campaign's status right now, read by the delivery worker before every recipient. */
+  async currentStatus(organizationId: string, id: string): Promise<string | null> {
+    const [row] = await this.database.client.select({ status: campaigns.status }).from(campaigns).where(and(eq(campaigns.id, id), eq(campaigns.organizationId, organizationId)));
+    return row?.status ?? null;
+  }
+
+  /** A campaign row as an API response: never the hash of the public share token. */
+  static publicView<T extends { reportShareTokenHash?: unknown }>(row: T): Omit<T, 'reportShareTokenHash'> {
+    const { reportShareTokenHash: _hash, ...rest } = row;
+    return rest;
   }
 
   private async prepareDelivery(organizationId: string, campaign: typeof campaigns.$inferSelect) {
@@ -398,7 +539,8 @@ export class CampaignsService {
       .select({ recipient: campaignRecipients, employee: employees })
       .from(campaignRecipients)
       .innerJoin(employees, eq(employees.id, campaignRecipients.employeeId))
-      .where(eq(campaignRecipients.campaignId, campaign.id));
+      // Only the people nothing was sent to yet: everyone at a launch, what is left at a resume.
+      .where(and(eq(campaignRecipients.campaignId, campaign.id), isNull(campaignRecipients.dispatchedAt)));
 
     // Recipients are frozen at create(), but a scheduled campaign can launch days later: someone
     // deactivated (or a leaver disabled in Entra) or deleted in between must not be sent anything.
@@ -416,21 +558,21 @@ export class CampaignsService {
     }
 
     // Fresh raw tokens are minted here, at send time, and never persisted —
-    // only their hash is stored, so a link can't be reconstructed from the DB.
-    const recipientsWithTokens = [];
-    for (const row of sendable) {
-      const rawToken = generateSecureToken();
-      await this.database.client
-        .update(campaignRecipients)
-        .set({ trackingTokenHash: hashToken(rawToken) })
-        .where(eq(campaignRecipients.id, row.recipient.id));
-      recipientsWithTokens.push({
-        recipientId: row.recipient.id,
-        email: row.employee.email,
-        firstName: row.employee.firstName,
-        lastName: row.employee.lastName,
-        rawToken,
-      });
+    // only their hash is stored, so a link can't be reconstructed from the DB. Nobody listed here has received anything yet, so
+    // replacing their token can never break a link already in a mailbox. The worker writes the hash again in the very statement
+    // that claims the recipient (CampaignQueueService), so the stored hash is always the one of the link actually sent.
+    const recipientsWithTokens = sendable.map((row) => ({
+      recipientId: row.recipient.id,
+      email: row.employee.email,
+      firstName: row.employee.firstName,
+      lastName: row.employee.lastName,
+      rawToken: generateSecureToken(),
+    }));
+    // One statement for the whole audience (it was one round trip per recipient, inside the launch request).
+    for (let i = 0; i < recipientsWithTokens.length; i += 1000) {
+      const slice = recipientsWithTokens.slice(i, i + 1000);
+      const values = sql.join(slice.map((r) => sql`(${r.recipientId}::uuid, ${hashToken(r.rawToken)})`), sql`, `);
+      await this.database.client.execute(sql`update campaign_recipients as r set tracking_token_hash = v.hash from (values ${values}) as v(id, hash) where r.id = v.id and r.campaign_id = ${campaign.id}::uuid and r.dispatched_at is null`);
     }
 
     return {
@@ -446,22 +588,29 @@ export class CampaignsService {
   // already resolved from that same organizationId (see CampaignQueueService) — but scoping the
   // WHERE clause by it anyway costs nothing and means these can never become a cross-tenant write
   // primitive if a future caller ever builds a job from less-trusted input.
-  async markRunning(organizationId: string, id: string) {
-    await this.database.client
+  /** QUEUED → RUNNING (or still RUNNING, for a retried job). `false` when the campaign was paused, cancelled or failed meanwhile:
+   * the worker then sends nothing. */
+  async markRunning(organizationId: string, id: string): Promise<boolean> {
+    const rows = await this.database.client
       .update(campaigns)
       .set({ status: 'RUNNING', updatedAt: new Date() })
-      .where(and(eq(campaigns.id, id), eq(campaigns.organizationId, organizationId)));
+      .where(and(eq(campaigns.id, id), eq(campaigns.organizationId, organizationId), inArray(campaigns.status, [...SENDING_STATUSES])))
+      .returning({ id: campaigns.id });
+    return rows.length > 0;
   }
 
-  async markCompleted(organizationId: string, id: string) {
+  /** Only a RUNNING campaign completes: a pause or a cancellation that landed during the delivery is never overwritten. */
+  async markCompleted(organizationId: string, id: string): Promise<boolean> {
     const completedAt = new Date();
     const [organization] = await this.database.client.select({ privacySettings: organizations.privacySettings }).from(organizations).where(eq(organizations.id, organizationId));
     const { observationDays } = sanitizePrivacySettings(organization?.privacySettings);
-    await this.database.client
+    const rows = await this.database.client
       .update(campaigns)
       // The report e-mail is only scheduled here: it goes out once the observation window is over (CampaignReportSchedulerService).
       .set({ status: 'COMPLETED', completedAt, updatedAt: completedAt, observationDays, reportEmailDueAt: campaignReportDueAt(completedAt, observationDays), reportEmailSentAt: null })
-      .where(and(eq(campaigns.id, id), eq(campaigns.organizationId, organizationId)));
+      .where(and(eq(campaigns.id, id), eq(campaigns.organizationId, organizationId), eq(campaigns.status, 'RUNNING')))
+      .returning({ id: campaigns.id });
+    if (rows.length === 0) return false;
 
     // A finished campaign is the main source of new behavioural data: refresh the risk scores (async, debounced).
     this.riskQueue.requestRecalculation(organizationId, 'CAMPAIGN_COMPLETED');
@@ -471,13 +620,15 @@ export class CampaignsService {
     // clicks". It is sent at reportEmailDueAt, after the observation window (see reports/campaign-report-timing.ts).
     // No notification here: "completed" only means every e-mail was SENT, nobody has had time to react. The person is told when the report is
     // final (CampaignReportMailerService.announceReportReady, once the observation window is over), with its figures.
+    return true;
   }
 
+  /** Never overwrites a cancelled, paused or finished campaign (delivery-state.ts FAILABLE_STATUSES). */
   async markFailed(organizationId: string, id: string, reason: string) {
     const [campaign] = await this.database.client
       .update(campaigns)
-      .set({ status: 'FAILED', failureReason: reason, completedAt: new Date(), updatedAt: new Date() })
-      .where(and(eq(campaigns.id, id), eq(campaigns.organizationId, organizationId)))
+      .set({ status: 'FAILED', failureReason: reason.slice(0, 2000), completedAt: new Date(), updatedAt: new Date() })
+      .where(and(eq(campaigns.id, id), eq(campaigns.organizationId, organizationId), inArray(campaigns.status, [...FAILABLE_STATUSES])))
       .returning({ name: campaigns.name, createdBy: campaigns.createdBy });
     if (!campaign) return;
     // A campaign that stopped is the one thing nobody notices by looking at a list: whoever can launch campaigns is told, and its creator.
@@ -494,43 +645,33 @@ export class CampaignsService {
     }
   }
 
+  /** The worker reads the status before every recipient: once this lands, no further e-mail leaves (one already handed to the SMTP
+   * server at that instant still arrives). The status check is the UPDATE itself, so it cannot race the worker's own transitions. */
   async pause(organizationId: string, id: string) {
-    const campaign = await this.findOrThrow(organizationId, id);
-    if (campaign.status !== 'RUNNING') {
-      throw new ConflictException('Seule une campagne en cours peut être mise en pause.');
-    }
     const [updated] = await this.database.client
       .update(campaigns)
       .set({ status: 'PAUSED', updatedAt: new Date() })
-      .where(eq(campaigns.id, id))
+      .where(and(eq(campaigns.id, id), eq(campaigns.organizationId, organizationId), inArray(campaigns.status, [...PAUSABLE_STATUSES])))
       .returning();
-    return updated;
-  }
-
-  async resume(organizationId: string, id: string) {
-    const campaign = await this.findOrThrow(organizationId, id);
-    if (campaign.status !== 'PAUSED') {
-      throw new ConflictException('Seule une campagne en pause peut être relancée.');
+    if (!updated) {
+      await this.findOrThrow(organizationId, id);
+      throw new ConflictException('Seule une campagne en cours d’envoi peut être mise en pause.');
     }
-    const [updated] = await this.database.client
-      .update(campaigns)
-      .set({ status: 'RUNNING', updatedAt: new Date() })
-      .where(eq(campaigns.id, id))
-      .returning();
-    return updated;
+    return CampaignsService.publicView(updated);
   }
 
+  /** Same guarantee as pause(): whatever was not sent yet is never sent. Recipients nothing was sent to stay PENDING. */
   async cancel(organizationId: string, id: string) {
-    const campaign = await this.findOrThrow(organizationId, id);
-    if (['COMPLETED', 'CANCELLED'].includes(campaign.status)) {
-      throw new ConflictException(`Impossible d'annuler une campagne au statut ${campaign.status}.`);
-    }
     const [updated] = await this.database.client
       .update(campaigns)
       .set({ status: 'CANCELLED', updatedAt: new Date() })
-      .where(eq(campaigns.id, id))
+      .where(and(eq(campaigns.id, id), eq(campaigns.organizationId, organizationId), inArray(campaigns.status, [...CANCELLABLE_STATUSES])))
       .returning();
-    return updated;
+    if (!updated) {
+      const campaign = await this.findOrThrow(organizationId, id);
+      throw new ConflictException(`Impossible d'annuler une campagne au statut ${campaign.status}.`);
+    }
+    return CampaignsService.publicView(updated);
   }
 
   /** Campaigns that are sending right now cannot be deleted: pause or cancel them first. */
@@ -556,7 +697,9 @@ export class CampaignsService {
       if (sessions.length > 0) {
         await tx.delete(riskInterventions).where(and(eq(riskInterventions.organizationId, organizationId), eq(riskInterventions.source, 'LEARNING_SESSION'), inArray(riskInterventions.sourceId, sessions.map((s) => s.id))));
       }
-      await tx.delete(campaigns).where(and(eq(campaigns.id, id), eq(campaigns.organizationId, organizationId)));
+      // The status is checked again by the DELETE itself: a launch that started after the check above is never deleted mid-send.
+      const deleted = await tx.delete(campaigns).where(and(eq(campaigns.id, id), eq(campaigns.organizationId, organizationId), sql`${campaigns.status} not in ('RUNNING', 'QUEUED')`)).returning({ id: campaigns.id });
+      if (deleted.length === 0) throw new ConflictException('Cette campagne est en cours d’envoi : mettez-la en pause ou annulez-la avant de la supprimer.');
     });
 
     await this.cache.invalidateDashboard(organizationId);
@@ -611,14 +754,22 @@ export class CampaignsService {
     return Array.from(byIdMap.values());
   }
 
-  private async attachMetrics(organizationId: string, rows: (typeof campaigns.$inferSelect)[]) {
+  /**
+   * `scope`: a membership limited to some groups counts THOSE people only (S5, same rule as the reports and the comparison) — the counts
+   * were the whole organisation's. `hideBelow`: for such a reader without individual view, a campaign that reached fewer of its people
+   * than the confidentiality threshold shows no figure at all (`metricsWithheld`), never zeros that would read as results.
+   */
+  private async attachMetrics<T extends { id: string; reportShareTokenHash?: unknown }>(organizationId: string, rows: T[], scope: CampaignMetricsScope = {}) {
     if (rows.length === 0) return [];
     const campaignIds = rows.map((row) => row.id);
+    const inScope = scope.employeeIds
+      ? (scope.employeeIds.length ? inArray(campaignRecipients.employeeId, scope.employeeIds) : sql`false`)
+      : undefined;
 
     const recipientRows = await this.database.client
       .select({ campaignId: campaignRecipients.campaignId, total: count() })
       .from(campaignRecipients)
-      .where(inArray(campaignRecipients.campaignId, campaignIds))
+      .where(and(inArray(campaignRecipients.campaignId, campaignIds), inScope))
       .groupBy(campaignRecipients.campaignId);
     const recipientCounts = new Map(recipientRows.map((row) => [row.campaignId, Number(row.total)]));
 
@@ -631,7 +782,8 @@ export class CampaignsService {
         total: countDistinct(campaignEvents.campaignRecipientId),
       })
       .from(campaignEvents)
-      .where(and(inArray(campaignEvents.campaignId, campaignIds), eq(campaignEvents.organizationId, organizationId)))
+      .innerJoin(campaignRecipients, eq(campaignRecipients.id, campaignEvents.campaignRecipientId))
+      .where(and(inArray(campaignEvents.campaignId, campaignIds), eq(campaignEvents.organizationId, organizationId), inScope))
       .groupBy(campaignEvents.campaignId, campaignEvents.eventType);
 
     const metricsByCampaign = new Map<string, Record<string, number>>();
@@ -643,9 +795,14 @@ export class CampaignsService {
 
     return rows.map((row) => {
       const bucket = metricsByCampaign.get(row.id) ?? {};
+      const recipientCount = recipientCounts.get(row.id) ?? 0;
+      const withheld = (scope.hideBelow ?? 0) > 0 && recipientCount < (scope.hideBelow ?? 0);
+      if (withheld) {
+        return { ...CampaignsService.publicView(row), recipientCount, metricsWithheld: true as const, metrics: { sent: 0, delivered: 0, opened: 0, clicked: 0, submitted: 0, reported: 0 } };
+      }
       return {
-        ...row,
-        recipientCount: recipientCounts.get(row.id) ?? 0,
+        ...CampaignsService.publicView(row),
+        recipientCount,
         metrics: {
           sent: bucket.SENT ?? 0,
           delivered: bucket.DELIVERED ?? 0,

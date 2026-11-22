@@ -2,7 +2,11 @@ import { Injectable, Logger } from '@nestjs/common';
 import { count, desc, eq, inArray } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service';
 import { auditLogs, users } from '../db/schema';
+import { toCsv } from '../training/course-report';
 import { auditRetentionDays } from './audit-retention';
+
+/** The most entries one export carries: the log is kept 12 months by default, this is far above any honest volume and bounds the memory of a single request. */
+export const AUDIT_EXPORT_MAX_ROWS = 50_000;
 
 export type AuditEntry = {
   /** null for platform-admin actions on global content — there is no tenant to attach them to. */
@@ -78,5 +82,25 @@ export class AuditService {
       page,
       limit,
     };
+  }
+
+  /**
+   * The whole log of ONE organisation as CSV, newest first (a feature of Entreprise: the route is behind FeatureGuard). Same scoping rule as `list`: the organisation comes from
+   * the caller's token, never from the request. A cell that starts like a formula is neutralised by `toCsv`. The metadata is exported as JSON so nothing recorded is lost.
+   */
+  async exportCsv(organizationId: string): Promise<{ csv: string; rows: number; truncated: boolean }> {
+    const rows = await this.database.client
+      .select({ createdAt: auditLogs.createdAt, actorEmail: auditLogs.actorEmail, action: auditLogs.action, resourceType: auditLogs.resourceType, resourceId: auditLogs.resourceId, metadata: auditLogs.metadata })
+      .from(auditLogs)
+      .where(eq(auditLogs.organizationId, organizationId))
+      .orderBy(desc(auditLogs.createdAt))
+      .limit(AUDIT_EXPORT_MAX_ROWS + 1);
+    const truncated = rows.length > AUDIT_EXPORT_MAX_ROWS;
+    const kept = truncated ? rows.slice(0, AUDIT_EXPORT_MAX_ROWS) : rows;
+    const csv = toCsv(
+      ['Date (UTC)', 'Acteur', 'Action', 'Type de cible', 'Identifiant de la cible', 'Détails (JSON)'],
+      kept.map((r) => [r.createdAt.toISOString(), r.actorEmail, r.action, r.resourceType ?? null, r.resourceId ?? null, Object.keys(r.metadata ?? {}).length ? JSON.stringify(r.metadata) : null]),
+    );
+    return { csv, rows: kept.length, truncated };
   }
 }

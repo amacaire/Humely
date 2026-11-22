@@ -8,6 +8,7 @@ import { ArrowLeft, ArrowRight, Check, ChevronDown, Compass, Lightbulb, PartyPop
 import { apiFetch } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
 import { ACCENTS, buildTourSteps, CHAPTERS, chaptersOf, computeDock, computePlacement, nextChapterStart, resolveStartIndex, TOUR_MIN_SPOTLIGHT_WIDTH, type ChapterProgress, type Rect, type TourAccent, type TourStep } from '../../lib/product-tour';
+import { tx, useT } from '../../lib/i18n';
 import type { NavGroup, ProductModule } from '../nav/nav-groups';
 
 /* The guided tour of the product (steps, wording and placement rules: lib/product-tour.ts). It opens the real pages and lights up
@@ -147,14 +148,15 @@ export function ProductTourProvider({ enabled, children }: { enabled: boolean; c
 /* ─── Offer to pick a left-over tour back up ─────────────────────────────────────────────────────────────────────────── */
 
 function ResumePill({ position, total, onResume, onForget }: { position: number; total: number; onResume: () => void; onForget: () => void }) {
+  const t = useT();
   return (
-    <div role="region" aria-label="Visite guidée" className="pt-rise fixed bottom-4 left-4 z-40 flex max-w-[calc(100vw-2rem)] items-center gap-1 rounded-full border border-violet-200 bg-white py-1 pl-1 pr-1 shadow-lg shadow-violet-900/10 lg:left-[266px] dark:border-violet-500/30 dark:bg-slate-900 dark:shadow-black/30">
+    <div role="region" aria-label={t('Visite guidée')} className="pt-rise fixed bottom-4 left-4 z-40 flex max-w-[calc(100vw-2rem)] items-center gap-1 rounded-full border border-violet-200 bg-white py-1 pl-1 pr-1 shadow-lg shadow-violet-900/10 lg:left-[266px] dark:border-violet-500/30 dark:bg-slate-900 dark:shadow-black/30">
       <button type="button" onClick={onResume} className="inline-flex min-h-10 items-center gap-2 rounded-full px-3 text-[13px] font-semibold text-slate-800 outline-none hover:bg-violet-50 focus-visible:ring-2 focus-visible:ring-violet-400 dark:text-slate-100 dark:hover:bg-violet-500/10">
         <span className="flex h-6 w-6 items-center justify-center rounded-full bg-gradient-to-br from-violet-500 to-indigo-600 text-white"><Compass size={13} aria-hidden /></span>
-        <span>Reprendre la visite guidée</span>
+        <span>{t('Reprendre la visite guidée')}</span>
         <span className="text-xs font-medium text-slate-500 dark:text-slate-400">{position}/{total}</span>
       </button>
-      <button type="button" onClick={onForget} aria-label="Ne plus proposer la visite guidée" className="flex h-10 w-10 items-center justify-center rounded-full text-slate-400 outline-none hover:bg-slate-100 hover:text-slate-700 focus-visible:ring-2 focus-visible:ring-violet-400 dark:hover:bg-slate-800 dark:hover:text-slate-200">
+      <button type="button" onClick={onForget} aria-label={t('Ne plus proposer la visite guidée')} className="flex h-10 w-10 items-center justify-center rounded-full text-slate-400 outline-none hover:bg-slate-100 hover:text-slate-700 focus-visible:ring-2 focus-visible:ring-violet-400 dark:hover:bg-slate-800 dark:hover:text-slate-200">
         <X size={15} aria-hidden />
       </button>
     </div>
@@ -220,7 +222,7 @@ function TourOverlay({ steps, index, finished, onNext, onPrevious, onQuit, onSki
 
   // On a narrow screen the menu is a closed drawer (its entries exist, off screen): only the page's own elements can be lit there.
   const narrowScreen = view.width < TOUR_MIN_SPOTLIGHT_WIDTH;
-  const searchTargets = narrowScreen ? step.targets.filter((t) => !t.startsWith('leaf:') && !t.startsWith('nav-')) : step.targets;
+  const searchTargets = narrowScreen ? step.targets.filter((target) => !target.startsWith('leaf:') && !target.startsWith('nav-')) : step.targets;
   const lookingFor = !finished && searchTargets.length > 0;
 
   // The tour scrolls the menu to show an entry: leave it as found when the visit ends.
@@ -506,14 +508,15 @@ const ghostClass = 'inline-flex min-h-11 items-center justify-center gap-1.5 rou
 
 /** One thin segment per chapter, as wide as its steps are many, filling as the visit goes through it. Each one is a way to jump to that chapter. */
 function ChapterBar({ chapters, probe, onJump }: { chapters: ChapterProgress[]; probe: boolean; onJump: (index: number) => void }) {
+  const t = useT();
   return (
-    <ol className="flex gap-1.5" aria-label="Chapitres de la visite">
+    <ol className="flex gap-1.5" aria-label={t('Chapitres de la visite')}>
       {chapters.map((chapter) => {
         const done = chapter.reached === chapter.count;
         const current = chapter.reached > 0 && !done;
         return (
           <li key={chapter.id} className="min-w-0" style={{ flex: `${chapter.count} 1 0%`, minWidth: 24 }}>
-            <button type="button" disabled={probe} onClick={() => onJump(chapter.first)} title={chapter.label} aria-label={`Aller au chapitre « ${chapter.label} »${done ? ' (vu)' : ''}`} aria-current={current ? 'step' : undefined} className="group flex h-6 w-full items-center outline-none">
+            <button type="button" disabled={probe} onClick={() => onJump(chapter.first)} title={t(chapter.label)} aria-label={done ? t('Aller au chapitre « {chapter} » (vu)', { chapter: t(chapter.label) }) : t('Aller au chapitre « {chapter} »', { chapter: t(chapter.label) })} aria-current={current ? 'step' : undefined} className="group flex h-6 w-full items-center outline-none">
               <span className="relative block h-1.5 w-full overflow-hidden rounded-full bg-slate-200 transition-[height] group-hover:h-2 group-focus-visible:h-2 group-focus-visible:ring-2 group-focus-visible:ring-[var(--ta)] motion-reduce:transition-none dark:bg-slate-700">
                 <span className="absolute inset-y-0 left-0 rounded-full transition-[width] duration-500 ease-[var(--lx-ease)] motion-reduce:transition-none" style={{ width: `${(chapter.reached / chapter.count) * 100}%`, background: `linear-gradient(90deg, ${ACCENTS[chapter.accent].from}, ${ACCENTS[chapter.accent].to})` }} />
               </span>
@@ -533,6 +536,7 @@ function StepCard({ step, index, total, chapters, canSkipChapter, probe, variant
   folded: boolean; onUnfold: () => void;
   titleRef?: React.Ref<HTMLHeadingElement>; onNext: () => void; onPrevious: () => void; onQuit: () => void; onSkipChapter: () => void; onJump: (index: number) => void;
 }) {
+  const t = useT();
   const last = index === total - 1;
   const Icon = step.icon;
   const compact = variant === 'wide' || variant === 'sheet';
@@ -540,16 +544,16 @@ function StepCard({ step, index, total, chapters, canSkipChapter, probe, variant
   const dense = variant === 'dense';
   // A phone's panel: the back button keeps only its arrow, so that the three actions fit on one line.
   const narrow = variant === 'sheet';
-  const title = <h2 id={probe ? undefined : 'product-tour-title'} ref={titleRef} tabIndex={probe ? undefined : -1} className={`font-bold leading-tight tracking-tight text-slate-950 outline-none dark:text-white ${compact ? 'text-lg' : dense ? 'text-[19px]' : 'text-[21px]'}`}>{step.title}</h2>;
-  const counter = <span aria-label={`Étape ${index + 1} sur ${total}`}><span aria-hidden>{index + 1} / {total}</span></span>;
+  const title = <h2 id={probe ? undefined : 'product-tour-title'} ref={titleRef} tabIndex={probe ? undefined : -1} className={`font-bold leading-tight tracking-tight text-slate-950 outline-none dark:text-white ${compact ? 'text-lg' : dense ? 'text-[19px]' : 'text-[21px]'}`}>{t(step.title)}</h2>;
+  const counter = <span aria-label={t('Étape {n} sur {total}', { n: index + 1, total })}><span aria-hidden>{index + 1} / {total}</span></span>;
   const pointsList = (
     <div>
-      <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">Ce que vous pouvez faire</p>
+      <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">{t('Ce que vous pouvez faire')}</p>
       <ul className={`mt-2 ${dense ? 'space-y-1.5' : 'space-y-2'}`}>
         {step.points.map((point, i) => (
           <li key={point} className={`pt-item flex items-start gap-2.5 leading-[1.5] text-slate-700 dark:text-slate-200 ${dense ? 'text-[13px]' : 'text-[13.5px]'}`} style={{ animationDelay: `${140 + i * 90}ms` }}>
             <span aria-hidden className="mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full text-white" style={{ background: GRADIENT }}><Check size={11} strokeWidth={3.2} /></span>
-            <span>{point}</span>
+            <span>{t(point)}</span>
           </li>
         ))}
       </ul>
@@ -559,8 +563,8 @@ function StepCard({ step, index, total, chapters, canSkipChapter, probe, variant
     <div className={`pt-item flex items-start gap-3 rounded-2xl ${dense ? 'p-3' : 'p-3.5'}`} style={{ background: TINT(10), boxShadow: `inset 0 0 0 1px ${TINT(22)}`, animationDelay: `${160 + step.points.length * 90}ms` }}>
       <span aria-hidden className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white" style={{ background: 'var(--ts)' }}><Lightbulb size={15} /></span>
       <div>
-        <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-700 dark:text-slate-100">Pourquoi c’est utile</p>
-        <p className={`mt-0.5 leading-[1.5] text-slate-700 dark:text-slate-200 ${dense ? 'text-[13px]' : 'text-[13.5px]'}`}>{step.benefit}</p>
+        <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-700 dark:text-slate-100">{t('Pourquoi c’est utile')}</p>
+        <p className={`mt-0.5 leading-[1.5] text-slate-700 dark:text-slate-200 ${dense ? 'text-[13px]' : 'text-[13.5px]'}`}>{t(step.benefit)}</p>
       </div>
     </div>
   );
@@ -572,27 +576,27 @@ function StepCard({ step, index, total, chapters, canSkipChapter, probe, variant
           <div className="flex shrink-0 items-center gap-3 px-5 pb-1 pt-4">
             <span aria-hidden className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white shadow-md" style={{ background: GRADIENT }}><Icon size={22} /></span>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">{CHAPTERS[step.chapter].label} · {counter}</p>
+              <p className="truncate text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">{t(CHAPTERS[step.chapter].label)} · {counter}</p>
               {title}
             </div>
-            <button type="button" onClick={onQuit} disabled={probe} aria-label="Quitter la visite guidée" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-400 outline-none hover:bg-slate-100 hover:text-slate-700 focus-visible:ring-2 focus-visible:ring-[var(--ta)] dark:hover:bg-slate-800 dark:hover:text-slate-200"><X size={17} aria-hidden /></button>
+            <button type="button" onClick={onQuit} disabled={probe} aria-label={t('Quitter la visite guidée')} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-400 outline-none hover:bg-slate-100 hover:text-slate-700 focus-visible:ring-2 focus-visible:ring-[var(--ta)] dark:hover:bg-slate-800 dark:hover:text-slate-200"><X size={17} aria-hidden /></button>
           </div>
         </>
       ) : (
         <Band step={step} size={dense ? 'slim' : 'regular'}>
           <div className={`absolute inset-y-0 flex flex-col justify-center ${dense ? 'left-[76px] right-[170px]' : 'left-[84px] right-[200px]'}`}>
-            <p className="truncate text-[11px] font-bold uppercase tracking-[0.14em] text-white/90">{CHAPTERS[step.chapter].label}</p>
+            <p className="truncate text-[11px] font-bold uppercase tracking-[0.14em] text-white/90">{t(CHAPTERS[step.chapter].label)}</p>
             <p className="mt-0.5 text-xs font-medium text-white/80">{counter}</p>
           </div>
-          <CloseButton onClick={onQuit} label="Quitter la visite guidée" disabled={probe} />
+          <CloseButton onClick={onQuit} label={t('Quitter la visite guidée')} disabled={probe} />
         </Band>
       )}
 
       <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-2 ${compact ? 'pt-2' : dense ? 'pt-4' : 'pt-5'}`}>
         {!compact && title}
-        <p id={probe ? undefined : 'product-tour-purpose'} className={`leading-6 text-slate-600 dark:text-slate-300 ${dense ? 'text-[14px]' : 'text-[14.5px]'} ${compact ? '' : 'mt-1.5'}`}>{step.purpose}</p>
+        <p id={probe ? undefined : 'product-tour-purpose'} className={`leading-6 text-slate-600 dark:text-slate-300 ${dense ? 'text-[14px]' : 'text-[14.5px]'} ${compact ? '' : 'mt-1.5'}`}>{t(step.purpose)}</p>
         {compact && folded ? (
-          <button type="button" onClick={onUnfold} disabled={probe} aria-expanded="false" className="mt-2 inline-flex min-h-10 items-center gap-1.5 rounded-lg text-[13px] font-semibold outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[var(--ta)]" style={{ color: 'var(--ts)' }}><ChevronDown size={15} aria-hidden />Voir ce que vous pouvez faire</button>
+          <button type="button" onClick={onUnfold} disabled={probe} aria-expanded="false" className="mt-2 inline-flex min-h-10 items-center gap-1.5 rounded-lg text-[13px] font-semibold outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[var(--ta)]" style={{ color: 'var(--ts)' }}><ChevronDown size={15} aria-hidden />{t('Voir ce que vous pouvez faire')}</button>
         ) : wide ? (
           <div className="mt-3 grid grid-cols-2 items-start gap-5">{pointsList}{benefit}</div>
         ) : (
@@ -603,10 +607,10 @@ function StepCard({ step, index, total, chapters, canSkipChapter, probe, variant
       <div className={`shrink-0 px-6 pt-2 ${dense ? 'pb-3' : 'pb-4'}`}>
         <ChapterBar chapters={chapters} probe={probe} onJump={onJump} />
         <div className="mt-1 flex items-center justify-between gap-2">
-          <button type="button" onClick={onPrevious} disabled={probe || index === 0} aria-label="Précédent" className={`${ghostClass} whitespace-nowrap ${narrow ? '-ml-2 min-w-11' : '-ml-3'}`}><ArrowLeft size={15} aria-hidden />{narrow ? null : 'Précédent'}</button>
+          <button type="button" onClick={onPrevious} disabled={probe || index === 0} aria-label={t('Précédent')} className={`${ghostClass} whitespace-nowrap ${narrow ? '-ml-2 min-w-11' : '-ml-3'}`}><ArrowLeft size={15} aria-hidden />{narrow ? null : t('Précédent')}</button>
           <div className="flex items-center gap-1">
-            {canSkipChapter && <button type="button" onClick={onSkipChapter} disabled={probe} title="Passer le reste de ce chapitre" aria-label="Passer ce chapitre" className={`${ghostClass} whitespace-nowrap text-[13px] font-medium`}><SkipForward size={14} aria-hidden />{wide ? 'Passer ce chapitre' : 'Passer'}</button>}
-            <button type="button" onClick={onNext} disabled={probe} className={`${primaryClass} whitespace-nowrap`} style={{ background: 'var(--ts)' }}>{last ? 'Terminer la visite' : 'J’ai compris'}{last ? <Check size={16} aria-hidden /> : <ArrowRight size={16} aria-hidden />}</button>
+            {canSkipChapter && <button type="button" onClick={onSkipChapter} disabled={probe} title={t('Passer le reste de ce chapitre')} aria-label={t('Passer ce chapitre')} className={`${ghostClass} whitespace-nowrap text-[13px] font-medium`}><SkipForward size={14} aria-hidden />{wide ? t('Passer ce chapitre') : t('Passer')}</button>}
+            <button type="button" onClick={onNext} disabled={probe} className={`${primaryClass} whitespace-nowrap`} style={{ background: 'var(--ts)' }}>{last ? t('Terminer la visite') : t('J’ai compris')}{last ? <Check size={16} aria-hidden /> : <ArrowRight size={16} aria-hidden />}</button>
           </div>
         </div>
       </div>
@@ -615,32 +619,33 @@ function StepCard({ step, index, total, chapters, canSkipChapter, probe, variant
 }
 
 const CYCLE: Array<{ label: string; chapter: 'simulate' | 'train' | 'measure' | 'start' }> = [
-  { label: 'Simuler', chapter: 'simulate' }, { label: 'Former', chapter: 'train' }, { label: 'Mesurer', chapter: 'measure' }, { label: 'Recommencer', chapter: 'start' },
+  { label: tx('Simuler'), chapter: 'simulate' }, { label: tx('Former'), chapter: 'train' }, { label: tx('Mesurer'), chapter: 'measure' }, { label: tx('Recommencer'), chapter: 'start' },
 ];
 
 function WelcomeCard({ step, total, titleRef, onStart, onLater }: { step: TourStep; total: number; titleRef: React.Ref<HTMLHeadingElement>; onStart: () => void; onLater: () => void }) {
+  const t = useT();
   const minutes = Math.max(2, Math.round(total * 0.25));
   return (
     <>
       <Band step={step} size="tall">
-        <CloseButton onClick={onLater} label="Fermer la visite guidée" />
+        <CloseButton onClick={onLater} label={t('Fermer la visite guidée')} />
       </Band>
       <div className="min-h-0 flex-1 overflow-y-auto px-7 pb-3 pt-6 text-center">
-        <h2 id="product-tour-title" ref={titleRef} tabIndex={-1} className="text-2xl font-bold tracking-tight text-slate-950 outline-none dark:text-white">{step.title}</h2>
-        <p id="product-tour-purpose" className="mx-auto mt-2.5 max-w-md text-[14.5px] leading-6 text-slate-600 dark:text-slate-300">{step.purpose}</p>
-        <ol aria-label="Le cycle de Humely" className="mt-5 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-2">
+        <h2 id="product-tour-title" ref={titleRef} tabIndex={-1} className="text-2xl font-bold tracking-tight text-slate-950 outline-none dark:text-white">{t(step.title)}</h2>
+        <p id="product-tour-purpose" className="mx-auto mt-2.5 max-w-md text-[14.5px] leading-6 text-slate-600 dark:text-slate-300">{t(step.purpose)}</p>
+        <ol aria-label={t('Le cycle de Humely')} className="mt-5 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-2">
           {CYCLE.map((item, i) => (
             <li key={item.label} className="pt-item flex items-center gap-1.5" style={{ animationDelay: `${180 + i * 120}ms` }}>
-              <span className="rounded-full px-3 py-1.5 text-[13px] font-semibold text-white shadow-sm" style={{ background: `linear-gradient(135deg, ${ACCENTS[CHAPTERS[item.chapter].accent].from}, ${ACCENTS[CHAPTERS[item.chapter].accent].to})` }}>{item.label}</span>
+              <span className="rounded-full px-3 py-1.5 text-[13px] font-semibold text-white shadow-sm" style={{ background: `linear-gradient(135deg, ${ACCENTS[CHAPTERS[item.chapter].accent].from}, ${ACCENTS[CHAPTERS[item.chapter].accent].to})` }}>{t(item.label)}</span>
               {i < CYCLE.length - 1 && <ArrowRight size={14} aria-hidden className="text-slate-300 dark:text-slate-600" />}
             </li>
           ))}
         </ol>
-        <p className="mt-5 text-[13px] text-slate-500 dark:text-slate-400">{total} étapes · environ {minutes} minutes · à votre rythme, avec la possibilité de passer un chapitre</p>
+        <p className="mt-5 text-[13px] text-slate-500 dark:text-slate-400">{t('{total} étapes · environ {minutes} minutes · à votre rythme, avec la possibilité de passer un chapitre', { total, minutes })}</p>
       </div>
       <div className="flex shrink-0 items-center justify-center gap-2 px-7 pb-6 pt-3">
-        <button type="button" onClick={onLater} className={ghostClass}>Plus tard</button>
-        <button type="button" onClick={onStart} className={primaryClass} style={{ background: 'var(--ts)' }}>Commencer la visite<ArrowRight size={16} aria-hidden /></button>
+        <button type="button" onClick={onLater} className={ghostClass}>{t('Plus tard')}</button>
+        <button type="button" onClick={onStart} className={primaryClass} style={{ background: 'var(--ts)' }}>{t('Commencer la visite')}<ArrowRight size={16} aria-hidden /></button>
       </div>
     </>
   );
@@ -653,10 +658,12 @@ const CONFETTI = Array.from({ length: 30 }, (_, i) => {
 });
 
 function FinishCard({ steps, chapters, titleRef, onClose, onReplay }: { steps: TourStep[]; chapters: ChapterProgress[]; titleRef: React.Ref<HTMLHeadingElement>; onClose: (goHome: boolean) => void; onReplay: () => void }) {
-  const suggestions = [
-    steps.some((s) => s.id === 'people') && { href: '/employees', title: 'Ajouter vos employés', hint: 'Sans eux, aucune simulation ne peut partir.' },
-    steps.some((s) => s.id === 'campaigns') && { href: '/campaigns', title: 'Préparer votre première campagne', hint: 'Elle ne part que lorsque vous la lancez.' },
-  ].filter((s): s is { href: string; title: string; hint: string } => Boolean(s));
+  const t = useT();
+  // tx() keeps the literal type of each text: the list is typed as plain strings, then filled only with the steps the tour really showed.
+  const suggestions: Array<{ href: string; title: string; hint: string }> = [
+    ...(steps.some((s) => s.id === 'people') ? [{ href: '/employees', title: tx('Ajouter vos employés'), hint: tx('Sans eux, aucune simulation ne peut partir.') }] : []),
+    ...(steps.some((s) => s.id === 'campaigns') ? [{ href: '/campaigns', title: tx('Préparer votre première campagne'), hint: tx('Elle ne part que lorsque vous la lancez.') }] : []),
+  ];
   const band: TourStep = { id: 'finish', chapter: 'manage', accent: 'emerald', title: '', purpose: '', points: [], benefit: '', icon: PartyPopper, sparks: [Check, Compass, Lightbulb], targets: [] };
   return (
     <>
@@ -666,24 +673,24 @@ function FinishCard({ steps, chapters, titleRef, onClose, onReplay }: { steps: T
             <span key={i} className={`pt-confetti absolute block ${piece.round ? 'h-2 w-2 rounded-full' : 'h-1.5 w-3 rounded-[2px]'}`} style={{ background: piece.color, ['--dx' as string]: `${piece.dx}px`, ['--dy' as string]: `${piece.dy}px`, ['--rot' as string]: piece.rot, animationDelay: `${piece.delay}ms` }} />
           ))}
         </div>
-        <CloseButton onClick={() => onClose(true)} label="Fermer" />
+        <CloseButton onClick={() => onClose(true)} label={t('Fermer')} />
       </Band>
       <div className="min-h-0 flex-1 overflow-y-auto px-7 pb-3 pt-6 text-center">
-        <h2 id="product-tour-title" ref={titleRef} tabIndex={-1} className="text-2xl font-bold tracking-tight text-slate-950 outline-none dark:text-white">Vous avez fait le tour !</h2>
-        <p id="product-tour-purpose" className="mx-auto mt-2.5 max-w-md text-[14.5px] leading-6 text-slate-600 dark:text-slate-300">Vous savez maintenant où trouver chaque outil. Le centre d’aide et l’assistant restent à portée de main si vous hésitez.</p>
-        <ul aria-label="Chapitres parcourus" className="mt-4 flex flex-wrap justify-center gap-1.5">
+        <h2 id="product-tour-title" ref={titleRef} tabIndex={-1} className="text-2xl font-bold tracking-tight text-slate-950 outline-none dark:text-white">{t('Vous avez fait le tour !')}</h2>
+        <p id="product-tour-purpose" className="mx-auto mt-2.5 max-w-md text-[14.5px] leading-6 text-slate-600 dark:text-slate-300">{t('Vous savez maintenant où trouver chaque outil. Le centre d’aide et l’assistant restent à portée de main si vous hésitez.')}</p>
+        <ul aria-label={t('Chapitres parcourus')} className="mt-4 flex flex-wrap justify-center gap-1.5">
           {chapters.map((chapter, i) => (
-            <li key={chapter.id} className="pt-item inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200" style={{ animationDelay: `${200 + i * 70}ms` }}><Check size={12} aria-hidden strokeWidth={3} className="text-emerald-600 dark:text-emerald-400" />{chapter.label}</li>
+            <li key={chapter.id} className="pt-item inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200" style={{ animationDelay: `${200 + i * 70}ms` }}><Check size={12} aria-hidden strokeWidth={3} className="text-emerald-600 dark:text-emerald-400" />{t(chapter.label)}</li>
           ))}
         </ul>
         {suggestions.length > 0 && (
           <div className="mt-5 text-left">
-            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">Pour bien commencer</p>
+            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">{t('Pour bien commencer')}</p>
             <ul className="mt-2 space-y-2">
               {suggestions.map((s) => (
                 <li key={s.href}>
                   <Link href={s.href} onClick={() => onClose(false)} className="group flex items-center gap-3 rounded-2xl border border-slate-200 p-3 outline-none transition-colors hover:border-[var(--ta)] hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-[var(--ta)] dark:border-slate-700 dark:hover:bg-slate-800">
-                    <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-slate-900 dark:text-slate-100">{s.title}</span><span className="block text-xs text-slate-500 dark:text-slate-400">{s.hint}</span></span>
+                    <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-slate-900 dark:text-slate-100">{t(s.title)}</span><span className="block text-xs text-slate-500 dark:text-slate-400">{t(s.hint)}</span></span>
                     <ArrowRight size={16} aria-hidden className="shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" />
                   </Link>
                 </li>
@@ -693,8 +700,8 @@ function FinishCard({ steps, chapters, titleRef, onClose, onReplay }: { steps: T
         )}
       </div>
       <div className="flex shrink-0 items-center justify-center gap-2 px-7 pb-6 pt-3">
-        <button type="button" onClick={onReplay} className={ghostClass}><RotateCcw size={15} aria-hidden />Revoir la visite</button>
-        <button type="button" onClick={() => onClose(true)} className={primaryClass} style={{ background: 'var(--ts)' }}>Terminer<Check size={16} aria-hidden /></button>
+        <button type="button" onClick={onReplay} className={ghostClass}><RotateCcw size={15} aria-hidden />{t('Revoir la visite')}</button>
+        <button type="button" onClick={() => onClose(true)} className={primaryClass} style={{ background: 'var(--ts)' }}>{t('Terminer')}<Check size={16} aria-hidden /></button>
       </div>
     </>
   );

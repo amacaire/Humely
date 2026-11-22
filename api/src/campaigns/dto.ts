@@ -1,10 +1,11 @@
-import { IsArray, IsBoolean, IsDateString, IsEmail, IsIn, IsOptional, IsString, IsUUID, MinLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsEmail, IsIn, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
 
 export const OBJECTIVES = ['REDUCE_CLICKS', 'IMPROVE_REPORTING', 'TEST_TEAM', 'RAISE_AWARENESS'] as const;
 
 export class CreateCampaignDto {
   @IsString()
   @MinLength(1)
+  @MaxLength(255)
   name!: string;
 
   /** Legacy, optional: no longer asked in the UI. It never drove sending, delivery or reports — only a label — so the
@@ -54,6 +55,7 @@ export class CreateCampaignDto {
 
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(20)
   @IsEmail({}, { each: true })
   reportRecipients?: string[];
 }

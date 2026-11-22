@@ -1,5 +1,6 @@
 import { Activity, BarChart3, BookOpen, Bot, FileBarChart, FishingHook, GraduationCap, HelpCircle, LayoutDashboard, ListChecks, Mail, MousePointerClick, Radar, Rocket, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Trophy, UserPlus, Users, Workflow, type LucideIcon } from 'lucide-react';
 import { FOOTER_ITEMS, HOME_ITEM, visibleItems } from '../components/nav/nav-config';
+import { tx } from './i18n';
 import { visibleGroups, type NavGroup, type ProductModule } from '../components/nav/nav-groups';
 
 /**
@@ -26,12 +27,12 @@ export const ACCENTS: Record<TourAccent, { from: string; to: string; ring: strin
 };
 
 export const CHAPTERS: Record<TourChapterId, { label: string; accent: TourAccent }> = {
-  start: { label: 'Prise en main', accent: 'violet' },
-  people: { label: 'Vos équipes', accent: 'sky' },
-  simulate: { label: 'Simuler', accent: 'rose' },
-  train: { label: 'Former', accent: 'emerald' },
-  measure: { label: 'Mesurer', accent: 'indigo' },
-  manage: { label: 'Piloter', accent: 'teal' },
+  start: { label: tx('Prise en main'), accent: 'violet' },
+  people: { label: tx('Vos équipes'), accent: 'sky' },
+  simulate: { label: tx('Simuler'), accent: 'rose' },
+  train: { label: tx('Former'), accent: 'emerald' },
+  measure: { label: tx('Mesurer'), accent: 'indigo' },
+  manage: { label: tx('Piloter'), accent: 'teal' },
 };
 
 export type TourStep = {
@@ -68,141 +69,141 @@ export const leafTarget = (href: string) => `leaf:${href}`;
 const nav = (href: string, group: NavGroup['id']) => [leafTarget(href), `nav-${group}`];
 
 const WELCOME = step({
-  id: 'welcome', chapter: 'start', title: 'Bienvenue sur Humely',
-  purpose: 'Humely réduit le risque de phishing dans votre organisation en répétant quatre gestes : simuler une attaque, former, mesurer, recommencer.',
+  id: 'welcome', chapter: 'start', title: tx('Bienvenue sur Humely'),
+  purpose: tx('Humely réduit le risque de phishing dans votre organisation en répétant quatre gestes : simuler une attaque, former, mesurer, recommencer.'),
   points: [], benefit: '', icon: Sparkles, sparks: [FishingHook, GraduationCap, BarChart3], targets: [],
 });
 
 const DASH_SCORE = step({
-  id: 'dash-score', chapter: 'start', title: 'Votre tableau de bord', icon: LayoutDashboard, sparks: [ShieldCheck, Activity, BarChart3],
+  id: 'dash-score', chapter: 'start', title: tx('Votre tableau de bord'), icon: LayoutDashboard, sparks: [ShieldCheck, Activity, BarChart3],
   route: '/dashboard', targets: ['dash-score', 'dash-header'],
-  purpose: 'Le point de départ de chaque visite : le score de vigilance de vos équipes, calculé d’après vos campagnes terminées. Tant que rien n’est lancé, il vous guide vers la première étape.',
-  points: ['Comparer 7, 30 ou 90 jours avec les boutons de période.', 'Lire le score, sa tendance et la façon dont vos équipes réagissent face à un faux message : ignorer, cliquer ou signaler.'],
-  benefit: 'En un coup d’œil, vous savez si l’effort de sensibilisation porte ses fruits, et vous pouvez le montrer à votre direction.',
+  purpose: tx('Le point de départ de chaque visite : le score de vigilance de vos équipes, calculé d’après vos campagnes terminées. Tant que rien n’est lancé, il vous guide vers la première étape.'),
+  points: [tx('Comparer 7, 30 ou 90 jours avec les boutons de période.'), tx('Lire le score, sa tendance et la façon dont vos équipes réagissent face à un faux message : ignorer, cliquer ou signaler.')],
+  benefit: tx('En un coup d’œil, vous savez si l’effort de sensibilisation porte ses fruits, et vous pouvez le montrer à votre direction.'),
 });
 
 const DASH_TODO = step({
-  id: 'dash-todo', chapter: 'start', title: 'Ce qu’il y a à faire', icon: ListChecks, sparks: [Rocket, Mail, UserPlus],
+  id: 'dash-todo', chapter: 'start', title: tx('Ce qu’il y a à faire'), icon: ListChecks, sparks: [Rocket, Mail, UserPlus],
   route: '/dashboard', targets: ['dash-todo'],
-  purpose: 'Humely repère à votre place ce qui demande une décision, et vous indique par où commencer quand vous n’avez encore rien lancé.',
-  points: ['Voir d’abord l’essentiel : campagne à terminer, signalement réel à examiner, prochaine étape de démarrage.', 'Cliquer sur une ligne pour arriver directement sur le bon écran.'],
-  benefit: 'Vous n’avez pas besoin de fouiller le produit : la prochaine action utile est toujours devant vous.',
+  purpose: tx('Humely repère à votre place ce qui demande une décision, et vous indique par où commencer quand vous n’avez encore rien lancé.'),
+  points: [tx('Voir d’abord l’essentiel : campagne à terminer, signalement réel à examiner, prochaine étape de démarrage.'), tx('Cliquer sur une ligne pour arriver directement sur le bon écran.')],
+  benefit: tx('Vous n’avez pas besoin de fouiller le produit : la prochaine action utile est toujours devant vous.'),
 });
 
 const QUICKSTART = step({
-  id: 'quickstart', chapter: 'start', title: 'Le démarrage rapide', icon: Rocket, sparks: [Users, Mail, ShieldCheck], targets: ['quickstart'],
-  purpose: 'La fusée en haut de l’écran ouvre les trois réglages à faire avant votre première simulation, dans une fenêtre guidée.',
-  points: ['Ajouter vos collaborateurs, depuis un fichier ou votre annuaire Microsoft 365.', 'Régler l’envoi des e-mails pour que vos simulations arrivent bien.', 'Sécuriser votre propre compte avec la double authentification.'],
-  benefit: 'Elle reste disponible à tout moment : un clic suffit pour voir ce qu’il reste à configurer.',
+  id: 'quickstart', chapter: 'start', title: tx('Le démarrage rapide'), icon: Rocket, sparks: [Users, Mail, ShieldCheck], targets: ['quickstart'],
+  purpose: tx('La fusée en haut de l’écran ouvre les trois réglages à faire avant votre première simulation, dans une fenêtre guidée.'),
+  points: [tx('Ajouter vos collaborateurs, depuis un fichier ou votre annuaire Microsoft 365.'), tx('Régler l’envoi des e-mails pour que vos simulations arrivent bien.'), tx('Sécuriser votre propre compte avec la double authentification.')],
+  benefit: tx('Elle reste disponible à tout moment : un clic suffit pour voir ce qu’il reste à configurer.'),
 });
 
 const PEOPLE = step({
-  id: 'people', chapter: 'people', title: 'Vos employés', icon: Users, sparks: [UserPlus, Workflow, ShieldCheck],
+  id: 'people', chapter: 'people', title: tx('Vos employés'), icon: Users, sparks: [UserPlus, Workflow, ShieldCheck],
   route: '/employees', targets: ['emp-actions', ...nav('/employees', 'people')], focusGroup: 'people',
-  purpose: 'La liste des personnes qui reçoivent vos simulations et vos formations. Rien ne part tant qu’elle n’est pas renseignée.',
-  points: ['Ajouter quelqu’un à la main, importer un fichier CSV ou relier votre annuaire Microsoft 365.', 'Ouvrir une fiche pour voir l’historique d’une personne : clics, signalements, cours suivis.', 'Les ranger en groupes (services, sites) pour viser ou comparer.'],
-  benefit: 'Plus la liste est juste, plus les chiffres sont fiables. Les départs sont archivés avec leur historique, et restaurables.',
+  purpose: tx('La liste des personnes qui reçoivent vos simulations et vos formations. Rien ne part tant qu’elle n’est pas renseignée.'),
+  points: [tx('Ajouter quelqu’un à la main, importer un fichier CSV ou relier votre annuaire Microsoft 365.'), tx('Ouvrir une fiche pour voir l’historique d’une personne : clics, signalements, cours suivis.'), tx('Les ranger en groupes (services, sites) pour viser ou comparer.')],
+  benefit: tx('Plus la liste est juste, plus les chiffres sont fiables. Les départs sont archivés avec leur historique, et restaurables.'),
 });
 
 const CAMPAIGNS = step({
-  id: 'campaigns', chapter: 'simulate', title: 'Vos campagnes', icon: FishingHook, sparks: [Mail, MousePointerClick, ShieldCheck],
+  id: 'campaigns', chapter: 'simulate', title: tx('Vos campagnes'), icon: FishingHook, sparks: [Mail, MousePointerClick, ShieldCheck],
   route: '/campaigns', targets: ['camp-create', ...nav('/campaigns', 'simulator')], focusGroup: 'simulator',
-  purpose: 'Une campagne envoie un faux e-mail de phishing à des collaborateurs et observe qui l’ouvre, clique, saisit des identifiants ou le signale.',
-  points: ['Créer une campagne de zéro, ou partir d’un modèle prêt à l’emploi.', 'Choisir qui la reçoit et quand elle part.', 'Suivre les résultats au fil de l’eau, puis les retrouver dans Rapports.'],
-  benefit: 'Vous mesurez de vrais réflexes sans aucun danger : rien n’est envoyé tant que vous ne lancez pas, et chaque clic mène à une explication, pas à une sanction.',
+  purpose: tx('Une campagne envoie un faux e-mail de phishing à des collaborateurs et observe qui l’ouvre, clique, saisit des identifiants ou le signale.'),
+  points: [tx('Créer une campagne de zéro, ou partir d’un modèle prêt à l’emploi.'), tx('Choisir qui la reçoit et quand elle part.'), tx('Suivre les résultats au fil de l’eau, puis les retrouver dans Rapports.')],
+  benefit: tx('Vous mesurez de vrais réflexes sans aucun danger : rien n’est envoyé tant que vous ne lancez pas, et chaque clic mène à une explication, pas à une sanction.'),
 });
 
 const LIBRARY = step({
-  id: 'library', chapter: 'simulate', title: 'Les modèles de campagnes', icon: BookOpen, sparks: [Mail, MousePointerClick, Sparkles],
+  id: 'library', chapter: 'simulate', title: tx('Les modèles de campagnes'), icon: BookOpen, sparks: [Mail, MousePointerClick, Sparkles],
   route: '/campaigns/library', targets: nav('/campaigns/library', 'simulator'), focusGroup: 'simulator',
-  purpose: 'Des simulations complètes, conçues par Humely : l’e-mail, la page qui s’affiche après le clic, les indices à repérer et le quiz.',
-  points: ['Prévisualiser chaque simulation sans rien envoyer.', 'En choisir une pour préparer une campagne en quelques clics.', 'Retrouver vos propres e-mails et pages dans « Modèles d’e-mails » et « Pages de simulation ».'],
-  benefit: 'Vous lancez une simulation crédible sans rien rédiger, et vous gardez la possibilité de la personnaliser.',
+  purpose: tx('Des simulations complètes, conçues par Humely : l’e-mail, la page qui s’affiche après le clic, les indices à repérer et le quiz.'),
+  points: [tx('Prévisualiser chaque simulation sans rien envoyer.'), tx('En choisir une pour préparer une campagne en quelques clics.'), tx('Retrouver vos propres e-mails et pages dans « Modèles d’e-mails » et « Pages de simulation ».')],
+  benefit: tx('Vous lancez une simulation crédible sans rien rédiger, et vous gardez la possibilité de la personnaliser.'),
 });
 
 const AUTOMATION = step({
-  id: 'automation', chapter: 'simulate', title: 'L’automatisation', icon: Workflow, sparks: [FishingHook, ListChecks, ShieldCheck],
+  id: 'automation', chapter: 'simulate', title: tx('L’automatisation'), icon: Workflow, sparks: [FishingHook, ListChecks, ShieldCheck],
   route: '/automatisation', targets: nav('/automatisation', 'simulator'), focusGroup: 'simulator',
-  purpose: 'Des programmes qui lancent des simulations à intervalle régulier, sans que vous ayez à y repenser.',
-  points: ['Choisir le rythme et les groupes concernés.', 'Valider chaque proposition avant son envoi, et voir les retests déclenchés par un mauvais résultat.', 'Tout suspendre d’un seul geste pour l’organisation en cas de besoin.'],
-  benefit: 'La sensibilisation devient continue, au lieu d’un événement annuel que tout le monde oublie.',
+  purpose: tx('Des programmes qui lancent des simulations à intervalle régulier, sans que vous ayez à y repenser.'),
+  points: [tx('Choisir le rythme et les groupes concernés.'), tx('Valider chaque proposition avant son envoi, et voir les retests déclenchés par un mauvais résultat.'), tx('Tout suspendre d’un seul geste pour l’organisation en cas de besoin.')],
+  benefit: tx('La sensibilisation devient continue, au lieu d’un événement annuel que tout le monde oublie.'),
 });
 
 const REPORTS_FROM_STAFF = step({
-  id: 'signalements', chapter: 'simulate', title: 'Les signalements', icon: ShieldAlert, sparks: [Mail, ShieldCheck, ListChecks],
+  id: 'signalements', chapter: 'simulate', title: tx('Les signalements'), icon: ShieldAlert, sparks: [Mail, ShieldCheck, ListChecks],
   route: '/phishing-reports', targets: nav('/phishing-reports', 'simulator'), focusGroup: 'simulator',
-  purpose: 'Quand un employé signale avec le bouton « Signaler » un e-mail suspect qui n’est pas une simulation, il arrive ici.',
-  points: ['Lire le message signalé et décider : vraie menace ou fausse alerte.', 'Savoir quelles attaques réelles visent votre organisation.'],
-  benefit: 'Vos équipes deviennent un système d’alerte : une vraie attaque peut être repérée avant qu’elle ne fasse des dégâts.',
+  purpose: tx('Quand un employé signale avec le bouton « Signaler » un e-mail suspect qui n’est pas une simulation, il arrive ici.'),
+  points: [tx('Lire le message signalé et décider : vraie menace ou fausse alerte.'), tx('Savoir quelles attaques réelles visent votre organisation.')],
+  benefit: tx('Vos équipes deviennent un système d’alerte : une vraie attaque peut être repérée avant qu’elle ne fasse des dégâts.'),
 });
 
 const COURSES = step({
-  id: 'courses', chapter: 'train', title: 'La bibliothèque de cours', icon: GraduationCap, sparks: [BookOpen, Sparkles, ListChecks],
+  id: 'courses', chapter: 'train', title: tx('La bibliothèque de cours'), icon: GraduationCap, sparks: [BookOpen, Sparkles, ListChecks],
   route: '/formations', targets: nav('/formations', 'academy'), focusGroup: 'academy',
-  purpose: 'Des cours courts, créés et tenus à jour par Humely, pour apprendre à repérer les pièges et réagir.',
-  points: ['Parcourir et prévisualiser le catalogue.', 'Assigner un cours à des personnes ou à des groupes, et suivre qui l’a terminé.', 'Créer vos propres cours dans « Mes formations », avec l’aide de l’assistant.'],
-  benefit: 'Chacun apprend au bon moment, et vous voyez les résultats dans le rapport de formation.',
+  purpose: tx('Des cours courts, créés et tenus à jour par Humely, pour apprendre à repérer les pièges et réagir.'),
+  points: [tx('Parcourir et prévisualiser le catalogue.'), tx('Assigner un cours à des personnes ou à des groupes, et suivre qui l’a terminé.'), tx('Créer vos propres cours dans « Mes formations », avec l’aide de l’assistant.')],
+  benefit: tx('Chacun apprend au bon moment, et vous voyez les résultats dans le rapport de formation.'),
 });
 
 const PROGRAMS = step({
-  id: 'programs', chapter: 'train', title: 'Les programmes de formation', icon: Workflow, sparks: [GraduationCap, ListChecks, Users],
+  id: 'programs', chapter: 'train', title: tx('Les programmes de formation'), icon: Workflow, sparks: [GraduationCap, ListChecks, Users],
   route: '/programs', targets: nav('/programs', 'academy'), focusGroup: 'academy',
-  purpose: 'Des programmes qui assignent des cours à un public selon un calendrier, comme l’automatisation le fait pour les simulations.',
-  points: ['Choisir le public, les cours et le rythme.', 'Approuver chaque cycle avant que les formations ne soient assignées.', 'Tout suspendre d’un geste si besoin.'],
-  benefit: 'La formation suit un rythme régulier sans que vous ayez à relancer chacun à la main.',
+  purpose: tx('Des programmes qui assignent des cours à un public selon un calendrier, comme l’automatisation le fait pour les simulations.'),
+  points: [tx('Choisir le public, les cours et le rythme.'), tx('Approuver chaque cycle avant que les formations ne soient assignées.'), tx('Tout suspendre d’un geste si besoin.')],
+  benefit: tx('La formation suit un rythme régulier sans que vous ayez à relancer chacun à la main.'),
 });
 
 const RISK = step({
-  id: 'risk', chapter: 'measure', title: 'Le risque humain', icon: ShieldAlert, sparks: [Activity, Users, ListChecks],
+  id: 'risk', chapter: 'measure', title: tx('Le risque humain'), icon: ShieldAlert, sparks: [Activity, Users, ListChecks],
   route: '/risk', targets: nav('/risk', 'risk'), focusGroup: 'risk',
-  purpose: 'Où se concentre le risque dans votre organisation, pourquoi, et quelles actions mener en premier.',
-  points: ['Suivre les actions prioritaires : quoi faire, dans quel ordre, pour combien de personnes.', 'Repérer les personnes et les groupes à accompagner, classés par priorité.', 'Savoir si des adresses professionnelles apparaissent dans une fuite de données publique, si vous activez cette détection.'],
-  benefit: 'Vous concentrez vos efforts là où ils comptent, plutôt que de former tout le monde de la même façon.',
+  purpose: tx('Où se concentre le risque dans votre organisation, pourquoi, et quelles actions mener en premier.'),
+  points: [tx('Suivre les actions prioritaires : quoi faire, dans quel ordre, pour combien de personnes.'), tx('Repérer les personnes et les groupes à accompagner, classés par priorité.'), tx('Savoir si des adresses professionnelles apparaissent dans une fuite de données publique, si vous activez cette détection.')],
+  benefit: tx('Vous concentrez vos efforts là où ils comptent, plutôt que de former tout le monde de la même façon.'),
 });
 
 const SENTINEL = step({
-  id: 'sentinel', chapter: 'measure', accent: 'cyan', title: 'Sentinel', icon: Radar, sparks: [ShieldCheck, Users, Activity],
+  id: 'sentinel', chapter: 'measure', accent: 'cyan', title: tx('Sentinel'), icon: Radar, sparks: [ShieldCheck, Users, Activity],
   route: '/sentinel', targets: nav('/sentinel', 'sentinel'), focusGroup: 'sentinel',
-  purpose: 'La santé de sécurité des comptes de votre Microsoft 365 ou de votre Active Directory, en lecture seule : Humely ne modifie rien chez vous.',
-  points: ['Repérer les comptes sans double authentification, inactifs ou aux droits trop larges.', 'Suivre des recommandations classées par priorité, avec ce qui les justifie.'],
-  benefit: 'Vous voyez les failles que le phishing exploiterait, avant qu’elles ne soient utilisées.',
+  purpose: tx('La santé de sécurité des comptes de votre Microsoft 365 ou de votre Active Directory, en lecture seule : Humely ne modifie rien chez vous.'),
+  points: [tx('Repérer les comptes sans double authentification, inactifs ou aux droits trop larges.'), tx('Suivre des recommandations classées par priorité, avec ce qui les justifie.')],
+  benefit: tx('Vous voyez les failles que le phishing exploiterait, avant qu’elles ne soient utilisées.'),
 });
 
 const REPORTS = step({
-  id: 'reports', chapter: 'measure', title: 'Les rapports', icon: FileBarChart, sparks: [BarChart3, MousePointerClick, ListChecks],
+  id: 'reports', chapter: 'measure', title: tx('Les rapports'), icon: FileBarChart, sparks: [BarChart3, MousePointerClick, ListChecks],
   route: '/reports', targets: nav('/reports', 'insights'), focusGroup: 'insights',
-  purpose: 'Le détail de ce que vos simulations ont mesuré : ouvertures, clics, saisies d’identifiants et signalements.',
-  points: ['Choisir la période et le périmètre à analyser.', 'Comparer des campagnes entre elles.', 'Partager un rapport par lien ou l’exporter.'],
-  benefit: 'Vous disposez de preuves chiffrées à présenter à votre direction ou à vos auditeurs.',
+  purpose: tx('Le détail de ce que vos simulations ont mesuré : ouvertures, clics, saisies d’identifiants et signalements.'),
+  points: [tx('Choisir la période et le périmètre à analyser.'), tx('Comparer des campagnes entre elles.'), tx('Partager un rapport par lien ou l’exporter.')],
+  benefit: tx('Vous disposez de preuves chiffrées à présenter à votre direction ou à vos auditeurs.'),
 });
 
 const LEAGUE = step({
-  id: 'league', chapter: 'measure', accent: 'amber', title: 'La Cyber League', icon: Trophy, sparks: [Sparkles, Users, ShieldCheck],
+  id: 'league', chapter: 'measure', accent: 'amber', title: tx('La Cyber League'), icon: Trophy, sparks: [Sparkles, Users, ShieldCheck],
   route: '/gamification', targets: ['nav-league', ...nav('/gamification', 'league')],
-  purpose: 'Les bons réflexes de vos équipes transformés en saisons mensuelles, avec podium, classement et badges.',
-  points: ['Voir qui se distingue et quels badges ont été gagnés.', 'Rien ne mesure le risque ici, et la participation au classement est volontaire.'],
-  benefit: 'Un peu de jeu entretient l’envie de progresser, sans exposer ni sanctionner personne.',
+  purpose: tx('Les bons réflexes de vos équipes transformés en saisons mensuelles, avec podium, classement et badges.'),
+  points: [tx('Voir qui se distingue et quels badges ont été gagnés.'), tx('Rien ne mesure le risque ici, et la participation au classement est volontaire.')],
+  benefit: tx('Un peu de jeu entretient l’envie de progresser, sans exposer ni sanctionner personne.'),
 });
 
 const ASSISTANT = step({
-  id: 'assistant', chapter: 'manage', accent: 'fuchsia', title: 'Votre assistant', icon: Bot, sparks: [Sparkles, BookOpen, Mail], targets: ['assistant'], optional: true,
-  purpose: 'Un assistant intégré, toujours disponible en bas à droite, qui connaît votre organisation.',
-  points: ['Lui poser une question, par exemple « Que dois-je prioriser en ce moment ? ».', 'Lui demander de résumer les résultats de votre dernière campagne.', 'Lui faire rédiger un brouillon de cours ou de modèle d’e-mail à relire.'],
-  benefit: 'Il vous fait gagner du temps et vous gardez la main : ce qu’il prépare reste un brouillon jusqu’à ce que vous le validiez.',
+  id: 'assistant', chapter: 'manage', accent: 'fuchsia', title: tx('Votre assistant'), icon: Bot, sparks: [Sparkles, BookOpen, Mail], targets: ['assistant'], optional: true,
+  purpose: tx('Un assistant intégré, toujours disponible en bas à droite, qui connaît votre organisation.'),
+  points: [tx('Lui poser une question, par exemple « Que dois-je prioriser en ce moment ? ».'), tx('Lui demander de résumer les résultats de votre dernière campagne.'), tx('Lui faire rédiger un brouillon de cours ou de modèle d’e-mail à relire.')],
+  benefit: tx('Il vous fait gagner du temps et vous gardez la main : ce qu’il prépare reste un brouillon jusqu’à ce que vous le validiez.'),
 });
 
 const SETTINGS = step({
-  id: 'settings', chapter: 'manage', title: 'Configuration et aide', icon: SlidersHorizontal, sparks: [Users, Mail, HelpCircle], targets: ['nav-settings'],
-  purpose: 'Tous les réglages de votre organisation, regroupés au même endroit, et le centre d’aide juste en dessous.',
-  points: ['Gérer les membres et leurs rôles : qui peut faire quoi.', 'Régler l’envoi des e-mails, vos domaines et le bouton « Signaler » d’Outlook.', 'Ouvrir le centre d’aide : guides pas à pas et réponses aux questions courantes.'],
-  benefit: 'Ce qui se règle une seule fois est ici ; le reste du produit reste centré sur le suivi.',
+  id: 'settings', chapter: 'manage', title: tx('Configuration et aide'), icon: SlidersHorizontal, sparks: [Users, Mail, HelpCircle], targets: ['nav-settings'],
+  purpose: tx('Tous les réglages de votre organisation, regroupés au même endroit, et le centre d’aide juste en dessous.'),
+  points: [tx('Gérer les membres et leurs rôles : qui peut faire quoi.'), tx('Régler l’envoi des e-mails, vos domaines et le bouton « Signaler » d’Outlook.'), tx('Ouvrir le centre d’aide : guides pas à pas et réponses aux questions courantes.')],
+  benefit: tx('Ce qui se règle une seule fois est ici ; le reste du produit reste centré sur le suivi.'),
 });
 
 const HELP = step({
-  id: 'help', chapter: 'manage', title: 'Le centre d’aide', icon: HelpCircle, sparks: [BookOpen, Sparkles, ListChecks], targets: ['nav-help'],
-  purpose: 'Des guides pas à pas et des réponses aux questions courantes, pour avancer sans attendre.',
-  points: ['Chercher un sujet ou parcourir les catégories.', 'Ouvrir le guide qui correspond à la page où vous vous trouvez.'],
-  benefit: 'Vous trouvez la réponse vous-même, au moment où vous en avez besoin.',
+  id: 'help', chapter: 'manage', title: tx('Le centre d’aide'), icon: HelpCircle, sparks: [BookOpen, Sparkles, ListChecks], targets: ['nav-help'],
+  purpose: tx('Des guides pas à pas et des réponses aux questions courantes, pour avancer sans attendre.'),
+  points: [tx('Chercher un sujet ou parcourir les catégories.'), tx('Ouvrir le guide qui correspond à la page où vous vous trouvez.')],
+  benefit: tx('Vous trouvez la réponse vous-même, au moment où vous en avez besoin.'),
 });
 
 export type TourContext = { can: (permission: string) => boolean; locked?: ReadonlySet<ProductModule> };

@@ -62,7 +62,7 @@ export default function BrandPage() {
   });
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
+    <div className="mx-auto max-w-[1450px] space-y-5">
       <div>
         <h2 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-slate-100">Marque du cabinet</h2>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Votre logo et votre nom d’expéditeur sur les pages et les e-mails de vos clients.</p>

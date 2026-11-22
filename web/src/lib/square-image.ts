@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 export const SQUARE_IMAGE_SIZE = 256;
 export const MAX_SQUARE_IMAGE_BYTES = 100 * 1024;
 const ACCEPTED = ['image/png', 'image/jpeg', 'image/webp'];
@@ -19,15 +20,15 @@ export const dataUrlBytes = (dataUrl: string) => {
  * re-encoding also drops any metadata the original file carried.
  */
 export async function prepareSquareImage(file: File): Promise<string> {
-  if (!isAcceptedSquareImageType(file.type)) throw new SquareImageError('Format non pris en charge : utilisez une image PNG, JPEG ou WebP.');
-  if (file.size > MAX_SOURCE_BYTES) throw new SquareImageError('Ce fichier est trop volumineux (8 Mo maximum).');
-  const bitmap = await createImageBitmap(file).catch(() => { throw new SquareImageError('Impossible de lire cette image.'); });
+  if (!isAcceptedSquareImageType(file.type)) throw new SquareImageError(tr('Format non pris en charge : utilisez une image PNG, JPEG ou WebP.'));
+  if (file.size > MAX_SOURCE_BYTES) throw new SquareImageError(tr('Ce fichier est trop volumineux (8 Mo maximum).'));
+  const bitmap = await createImageBitmap(file).catch(() => { throw new SquareImageError(tr('Impossible de lire cette image.')); });
   const side = Math.min(bitmap.width, bitmap.height);
   const canvas = document.createElement('canvas');
   canvas.width = SQUARE_IMAGE_SIZE;
   canvas.height = SQUARE_IMAGE_SIZE;
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new SquareImageError('Impossible de préparer l’image.');
+  if (!ctx) throw new SquareImageError(tr('Impossible de préparer l’image.'));
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, SQUARE_IMAGE_SIZE, SQUARE_IMAGE_SIZE);
   bitmap.close?.();
@@ -36,7 +37,7 @@ export async function prepareSquareImage(file: File): Promise<string> {
     const out = canvas.toDataURL(type, quality);
     if (out.startsWith(`data:${type}`) && dataUrlBytes(out) <= MAX_SQUARE_IMAGE_BYTES) return out;
   }
-  throw new SquareImageError('Image trop détaillée : choisissez une image plus simple.');
+  throw new SquareImageError(tr('Image trop détaillée : choisissez une image plus simple.'));
 }
 
 /** Largest box an organisation logo is fitted into (never cropped: a wide logo stays wide). */
@@ -48,9 +49,9 @@ export const LOGO_MAX = { width: 480, height: 160 };
  * API. Everything happens in the browser; re-encoding also drops any metadata the original file carried.
  */
 export async function prepareLogoImage(file: File): Promise<string> {
-  if (!isAcceptedSquareImageType(file.type)) throw new SquareImageError('Format non pris en charge : utilisez une image PNG, JPEG ou WebP.');
-  if (file.size > MAX_SOURCE_BYTES) throw new SquareImageError('Ce fichier est trop volumineux (8 Mo maximum).');
-  const bitmap = await createImageBitmap(file).catch(() => { throw new SquareImageError('Impossible de lire cette image.'); });
+  if (!isAcceptedSquareImageType(file.type)) throw new SquareImageError(tr('Format non pris en charge : utilisez une image PNG, JPEG ou WebP.'));
+  if (file.size > MAX_SOURCE_BYTES) throw new SquareImageError(tr('Ce fichier est trop volumineux (8 Mo maximum).'));
+  const bitmap = await createImageBitmap(file).catch(() => { throw new SquareImageError(tr('Impossible de lire cette image.')); });
   const scale = Math.min(1, LOGO_MAX.width / bitmap.width, LOGO_MAX.height / bitmap.height);
   const width = Math.max(1, Math.round(bitmap.width * scale));
   const height = Math.max(1, Math.round(bitmap.height * scale));
@@ -58,7 +59,7 @@ export async function prepareLogoImage(file: File): Promise<string> {
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new SquareImageError('Impossible de préparer l’image.');
+  if (!ctx) throw new SquareImageError(tr('Impossible de préparer l’image.'));
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(bitmap, 0, 0, width, height);
   const png = canvas.toDataURL('image/png');
@@ -72,5 +73,5 @@ export async function prepareLogoImage(file: File): Promise<string> {
     const jpeg = canvas.toDataURL('image/jpeg', quality);
     if (jpeg.startsWith('data:image/jpeg') && dataUrlBytes(jpeg) <= MAX_SQUARE_IMAGE_BYTES) return jpeg;
   }
-  throw new SquareImageError('Image trop détaillée : choisissez une image plus simple.');
+  throw new SquareImageError(tr('Image trop détaillée : choisissez une image plus simple.'));
 }

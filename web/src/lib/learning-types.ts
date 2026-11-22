@@ -104,6 +104,8 @@ export type LibraryCard = {
   channel: string; estimatedMinutes: number | null; objective: string | null; learningObjectives: string[]; redFlagCount: number; motivations: string[];
   targetAudience: string | null; tags: string[]; recommended: boolean; version: number; landingPageTemplateId: string | null; trainingId: string | null; riskSignals: string[];
   publishedAt: string;
+  /** What the person receives: the subject and who it pretends to come from (of the published version). */
+  subject: string | null; senderName: string | null;
 };
 export type LibraryPreview = {
   id: string; name: string; version: number;

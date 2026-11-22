@@ -9,7 +9,7 @@ import { stepToStore, tourView } from './product-tour';
 import { fullName } from '../users/person-name';
 import { AuditService } from '../audit/audit.service';
 
-const DEFAULT_PREFERENCES = { theme: 'SYSTEM' as const };
+const DEFAULT_PREFERENCES: { theme: 'SYSTEM' | 'LIGHT' | 'DARK'; language: 'fr' | 'en' } = { theme: 'SYSTEM', language: 'fr' };
 const DEFAULT_NOTIFICATION_PREFERENCES = { campaignCompleted: true, realPhishingReport: true, programApprovalNeeded: true };
 
 
@@ -120,7 +120,7 @@ export class MeService {
 
   async getPreferences(userId: string) {
     const [row] = await this.database.client.select().from(userPreferences).where(eq(userPreferences.userId, userId));
-    return row ? { theme: row.theme } : DEFAULT_PREFERENCES;
+    return row ? { theme: row.theme, language: row.language === 'en' ? ('en' as const) : ('fr' as const) } : DEFAULT_PREFERENCES;
   }
 
   async updatePreferences(userId: string, input: UpdateMyPreferencesDto) {
@@ -128,9 +128,9 @@ export class MeService {
     const [row] = await this.database.client
       .insert(userPreferences)
       .values(values)
-      .onConflictDoUpdate({ target: userPreferences.userId, set: { theme: values.theme, updatedAt: new Date() } })
+      .onConflictDoUpdate({ target: userPreferences.userId, set: { theme: values.theme, language: values.language, updatedAt: new Date() } })
       .returning();
-    return { theme: row.theme };
+    return { theme: row.theme, language: row.language === 'en' ? ('en' as const) : ('fr' as const) };
   }
 
   async getTour(userId: string) {

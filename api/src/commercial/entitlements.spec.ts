@@ -10,10 +10,10 @@ const base: CommercialState = {
 const grant = (over: Partial<Grant>): Grant => ({ id: 'g1', kind: 'FEATURE', key: 'league', value: true, source: 'ADMIN', reason: 'test', startsAt: day(-1), expiresAt: null, revokedAt: null, ...over });
 
 describe('commercial/entitlements — what each plan really includes', () => {
-  it('Pro has every module and every feature except the custom roles (Entreprise)', () => {
+  it('Pro has every module and every feature except the Entreprise governance functions (custom roles, audit-log export)', () => {
     const r = resolveEntitlements({ ...base, plan: 'pro', subscriptionStatus: 'active' }, [], NOW);
     expect(r.modules).toEqual([...PRODUCT_MODULES]);
-    expect(r.features).toEqual(FEATURE_KEYS.filter((f) => f !== 'roles.custom'));
+    expect(r.features).toEqual(FEATURE_KEYS.filter((f) => f !== 'roles.custom' && f !== 'audit.export'));
   });
   it('Essentiel has Simulation, Sensibilisation and the global risk score, and NOT the risk detail, automatic programmes or the League', () => {
     const r = resolveEntitlements({ ...base, plan: 'essentiel', subscriptionStatus: 'active' }, [], NOW);
@@ -189,11 +189,27 @@ describe('plan matrix decided by the founder', () => {
     expect(r.modules).toEqual(expect.arrayContaining(['SIMULATOR', 'TRAINING', 'RISK', 'SENTINEL']));
     for (const f of ['programs.automation', 'league', 'risk.detail', 'password.health', 'course.studio', 'ai.assistant', 'reports.archive', 'directory.sync']) expect(r.features).toContain(f);
     expect(r.features).not.toContain('roles.custom');
+    expect(r.features).not.toContain('audit.export');
   });
-  it('Entreprise governs: everything, including custom roles', () => {
+  it('Entreprise governs: everything, including custom roles and the audit-log export', () => {
     const r = resolvePlan('entreprise');
+    expect(r.features).toEqual([...FEATURE_KEYS]);
     expect(r.features).toContain('roles.custom');
+    expect(r.features).toContain('audit.export');
     expect(r.features).toContain('risk.detail');
+  });
+  it('the published Entreprise plan carries a bounded AI quota; a negotiated contract keeps the unlimited one it always had', () => {
+    expect(resolvePlan('entreprise').quotas['ai.requests'].MONTH).toBe(1_000);
+    const contract = resolveEntitlements({ ...base, trialEndsAt: day(-30), billingMode: 'CONTRACT', plan: 'entreprise', currentPeriodEnd: day(30) }, [], NOW);
+    expect(contract.phase).toBe('CONTRACT');
+    expect(contract.quotas['ai.requests'].MONTH).toBeNull();
+    expect(contract.features).toEqual([...FEATURE_KEYS]);
+  });
+  it('a grant can still raise the AI quota of a published Entreprise organisation, never lower it', () => {
+    const raise = grant({ kind: 'QUOTA', key: 'ai.requests.MONTH', value: 5_000 });
+    const lower = grant({ id: 'g2', kind: 'QUOTA', key: 'ai.requests.MONTH', value: 10 });
+    expect(resolveEntitlements({ ...base, plan: 'entreprise', subscriptionStatus: 'active' }, [raise], NOW).quotas['ai.requests'].MONTH).toBe(5_000);
+    expect(resolveEntitlements({ ...base, plan: 'entreprise', subscriptionStatus: 'active' }, [lower], NOW).quotas['ai.requests'].MONTH).toBe(1_000);
   });
   it('points each upgrade at the right offer', () => {
     expect(cheapestPlanWith('feature', 'risk.detail')).toBe('pro');
@@ -202,6 +218,7 @@ describe('plan matrix decided by the founder', () => {
     expect(cheapestPlanWith('feature', 'directory.sync')).toBe('pro');
     expect(cheapestPlanWith('feature', 'reports.archive')).toBe('pro');
     expect(cheapestPlanWith('feature', 'roles.custom')).toBe('entreprise');
+    expect(cheapestPlanWith('feature', 'audit.export')).toBe('entreprise');
     expect(cheapestPlanWith('module', 'SENTINEL')).toBe('pro');
     expect(cheapestPlanWith('module', 'RISK')).toBe('essentiel');
   });

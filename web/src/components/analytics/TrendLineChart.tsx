@@ -1,5 +1,8 @@
 "use client";
 
+import { useT } from '../../lib/i18n';
+import { formatDateIn } from '../../lib/format-locale';
+
 export type TrendSeries = {
   label: string;
   color: string;
@@ -13,16 +16,17 @@ export type TrendSeries = {
  *  - each point gets a marker with its exact value in a tooltip, and a visually hidden table lists every value. */
 type ReadingAids = { timeAxis?: boolean; yMax?: number; ariaLabel?: string };
 
-const shortDate = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const shortDate = (iso: string) => formatDateIn(new Date(`${iso.slice(0, 10)}T00:00:00Z`), { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 /** Minimal dependency-free SVG line chart. Built by hand (no charting library in this project)
  * so it stays consistent with the rest of Humely's hand-rolled visualizations and avoids pulling
  * in a new dependency for what is, at this data scale, a simple polyline. */
 export function TrendLineChart({ series, height = 200, formatY = (v: number) => `${Math.round(v * 100)}%`, timeAxis = false, yMax, ariaLabel }: { series: TrendSeries[]; height?: number; formatY?: (v: number) => string } & ReadingAids) {
+  const t = useT();
   if (timeAxis || yMax !== undefined) return <ReadableTrendChart series={series} height={height} formatY={formatY} timeAxis={timeAxis} yMax={yMax} ariaLabel={ariaLabel} />;
   const allPoints = series.flatMap((s) => s.points);
   if (allPoints.length === 0) {
-    return <div className="flex h-[200px] items-center justify-center text-xs text-slate-400 dark:text-slate-500">Pas encore de données sur cette période.</div>;
+    return <div className="flex h-[200px] items-center justify-center text-xs text-slate-400 dark:text-slate-500">{t('Pas encore de données sur cette période.')}</div>;
   }
 
   const width = 600;
@@ -64,9 +68,10 @@ export function TrendLineChart({ series, height = 200, formatY = (v: number) => 
 
 /** The opt-in variant: proportional time axis, fixed scale, labelled axes, exact values on hover and for screen readers. */
 function ReadableTrendChart({ series, height, formatY, timeAxis, yMax, ariaLabel }: { series: TrendSeries[]; height: number; formatY: (v: number) => string } & ReadingAids) {
+  const t = useT();
   const allPoints = series.flatMap((s) => s.points);
   if (allPoints.length === 0) {
-    return <div className="flex h-[200px] items-center justify-center text-xs text-slate-400 dark:text-slate-500">Pas encore de données sur cette période.</div>;
+    return <div className="flex h-[200px] items-center justify-center text-xs text-slate-400 dark:text-slate-500">{t('Pas encore de données sur cette période.')}</div>;
   }
   const width = 600;
   const left = 44;
@@ -105,7 +110,7 @@ function ReadableTrendChart({ series, height, formatY, timeAxis, yMax, ariaLabel
             {s.points.length > 1 && <path d={s.points.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(i)},${yOf(p.y)}`).join(' ')} fill="none" stroke={s.color} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />}
             {s.points.map((p, i) => (
               <circle key={i} cx={xOf(i)} cy={yOf(p.y)} r={3.5} fill={s.color}>
-                <title>{`${timeAxis ? shortDate(p.x) : p.x} · ${s.label} : ${formatY(p.y)}${p.note ? ` (${p.note})` : ''}`}</title>
+                <title>{t('{date} · {series} : {value}{note}', { date: timeAxis ? shortDate(p.x) : p.x, series: s.label, value: formatY(p.y), note: p.note ? ` (${p.note})` : '' })}</title>
               </circle>
             ))}
           </g>
@@ -122,8 +127,8 @@ function ReadableTrendChart({ series, height, formatY, timeAxis, yMax, ariaLabel
       {/* sr-only on the wrapper: a <table> ignores the 1px width and would widen the page on a phone. */}
       <div className="sr-only">
         <table>
-        <caption>{ariaLabel ?? 'Valeurs du graphique'}</caption>
-        <thead><tr><th scope="col">Date</th>{series.map((s) => <th key={s.label} scope="col">{s.label}</th>)}</tr></thead>
+        <caption>{ariaLabel ?? t('Valeurs du graphique')}</caption>
+        <thead><tr><th scope="col">{t('Date')}</th>{series.map((s) => <th key={s.label} scope="col">{s.label}</th>)}</tr></thead>
         <tbody>{labels.map((x, i) => <tr key={x}><th scope="row">{timeAxis ? shortDate(x) : x}</th>{series.map((s) => <td key={s.label}>{s.points[i] ? formatY(s.points[i].y) : '—'}</td>)}</tr>)}</tbody>
       </table>
       </div>

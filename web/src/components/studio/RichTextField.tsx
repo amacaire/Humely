@@ -30,7 +30,7 @@ export function VariableList({ onPick, only }: { onPick: (key: string) => void; 
 }
 
 /** A "{ }" button that opens the variable list; closes on a pick, Escape or an outside click. */
-export function VariableButton({ onPick, only, label = 'Insérer une variable' }: { onPick: (key: string) => void; only?: (v: StudioVariable) => boolean; label?: string }) {
+export function VariableButton({ onPick, only, label = 'Insérer une variable', showLabel = false }: { onPick: (key: string) => void; only?: (v: StudioVariable) => boolean; label?: string; /** Writes « Variable » next to the icon: the bare braces say nothing to someone who has never met a placeholder. */ showLabel?: boolean }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -43,7 +43,7 @@ export function VariableButton({ onPick, only, label = 'Insérer une variable' }
   }, [open]);
   return (
     <div ref={box} className="relative">
-      <button type="button" className={tool} aria-label={label} title={label} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((o) => !o)}><Braces size={14} aria-hidden /></button>
+      <button type="button" className={showLabel ? `${tool.replace('w-7 ', '')} gap-1.5 px-2 text-xs font-semibold` : tool} aria-label={showLabel ? undefined : label} title={label} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((o) => !o)}><Braces size={14} aria-hidden />{showLabel && 'Variable'}</button>
       {open && <div className="absolute right-0 top-8 z-30"><VariableList only={only} onPick={(k) => { setOpen(false); onPick(k); }} /></div>}
     </div>
   );
@@ -76,7 +76,7 @@ export function RichTextField({ label, value, onChange, rows = 4, allowLink = tr
           {formatting && <button type="button" className={tool} aria-label="Italique" title="Italique (Ctrl+I)" onMouseDown={(e) => e.preventDefault()} onClick={() => { const r = range(); apply(toggleWrap(value, r.start, r.end, '*')); }}><Italic size={14} aria-hidden /></button>}
           {formatting && allowLink && <button type="button" className={tool} aria-label="Insérer un lien" title="Insérer un lien" aria-expanded={linkOpen} onMouseDown={(e) => e.preventDefault()} onClick={() => { selection.current = range(); setLinkOpen((o) => !o); }}><Link2 size={14} aria-hidden /></button>}
           <span className="ml-auto" />
-          <VariableButton onPick={(k) => { const r = range(); apply(insertVariable(value, r.start, r.end, k)); }} />
+          <VariableButton showLabel onPick={(k) => { const r = range(); apply(insertVariable(value, r.start, r.end, k)); }} />
         </div>
         {linkOpen && (
           <div className="space-y-1.5 border-b border-slate-100 bg-slate-50 p-2 dark:border-slate-800 dark:bg-slate-800/50">

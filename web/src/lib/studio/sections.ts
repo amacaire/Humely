@@ -1,15 +1,22 @@
 import { newBlockId, SECTION_PRESETS, type TemplateBlock } from '../template-blocks';
-import { alert, box, button, credentials, divider, heading, links, list, paragraph, quote, table } from './builders';
+import { alert, box, button, credentials, divider, file, heading, links, list, paragraph, quote, table } from './builders';
 
 // Ready-made groups of blocks, inserted in one click. Unlike a preset (a whole page), a section is one part of a page: a brand
 // header, a complete sign-in form, a footer. Each build() makes new blocks with new ids.
-export type Section = { id: string; label: string; description: string; kind: 'page' | 'email' | 'both'; build: (primary: string) => TemplateBlock[] };
+export type Section = { id: string; label: string; description: string; kind: 'page' | 'email' | 'both'; /** The heading it is listed under (default: « Éléments courants »). */ group?: string; build: (primary: string) => TemplateBlock[] };
+export const SCENARIO_GROUP = 'Situations réalistes';
 
 export const SECTIONS: Section[] = [
   {
     id: 'signin-form', label: 'Formulaire de connexion', description: 'Titre, champs, bouton et lien « mot de passe oublié ».', kind: 'page',
     build: (primary) => [heading('Connexion', { size: 26, align: 'center' }), paragraph('Saisissez vos identifiants pour continuer.', { align: 'center', size: 14, container: { paddingBottom: 8 } }), credentials(), button('Se connecter', { background: primary }), links(['Mot de passe oublié ?'], { color: primary, container: { paddingTop: 12 } })],
   },
+  // Realistic situations an employee meets in a mailbox. Each is made of ordinary blocks (nothing here is a special element), so every part stays editable.
+  { id: 'mail-security-alert', label: 'Alerte de sécurité', description: 'Bandeau d’alerte, explication et bouton de vérification.', kind: 'email', group: SCENARIO_GROUP, build: (primary) => [alert('Une connexion inhabituelle a été détectée sur votre compte.', 'danger'), paragraph('Bonjour {{first_name}},\n\nNous avons détecté une connexion depuis un nouvel appareil. Si ce n’était pas vous, vérifiez votre activité sans attendre.'), button('Vérifier mon activité', { background: primary, full: false })] },
+  { id: 'mail-shared-document', label: 'Document partagé', description: 'Une carte de document avec un bouton pour l’ouvrir.', kind: 'email', group: SCENARIO_GROUP, build: (primary) => [paragraph('{{first_name}}, un document a été partagé avec vous.'), file('Point budget — version à relire.pdf', 'Partagé par le service Finance · PDF', 'PDF', 'Ouvrir le document', primary)] },
+  { id: 'mail-invoice', label: 'Facture à consulter', description: 'Titre, récapitulatif de la facture et bouton.', kind: 'email', group: SCENARIO_GROUP, build: (primary) => [heading('Facture en attente de validation', { size: 22 }), paragraph('Une facture de votre fournisseur doit être consultée avant sa date d’échéance.'), table([['Référence', 'FA-2026-0412'], ['Montant', '1 248,00 €'], ['Échéance', '{{campaign_date}}']], { header: false }), button('Consulter la facture', { background: primary, full: false })] },
+  { id: 'mail-parcel', label: 'Colis non livré', description: 'Avis de livraison avec numéro de suivi et bouton.', kind: 'email', group: SCENARIO_GROUP, build: (primary) => [heading('Votre colis n’a pas pu être livré', { size: 22 }), paragraph('Notre livreur n’a pas pu vous remettre votre colis. Une nouvelle livraison peut être planifiée.'), table([['N° de suivi', 'XT 48 29 17 05'], ['Statut', 'Livraison à replanifier']], { header: false }), button('Replanifier la livraison', { background: primary, full: false })] },
+  { id: 'mail-meeting', label: 'Invitation à une réunion', description: 'Date, heure, lieu et bouton pour rejoindre.', kind: 'email', group: SCENARIO_GROUP, build: (primary) => [heading('Invitation : point d’équipe', { size: 22 }), table([['Date', '{{campaign_date}}'], ['Heure', '10 h 00'], ['Lieu', 'Visioconférence']], { header: false }), button('Rejoindre la réunion', { background: primary, full: false })] },
   {
     id: 'brand-header', label: 'En-tête de marque', description: 'Le nom de l’organisation en grand, centré.', kind: 'both',
     build: (primary) => [heading('{{company_name}}', { size: 22, align: 'center', color: primary, letterSpacing: 0.5, container: { paddingTop: 12, paddingBottom: 12 } })],

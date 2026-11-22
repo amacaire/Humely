@@ -90,6 +90,23 @@ async function createMember(spec, token) {
   return { status: 201, body: (members.body ?? []).find((m) => m.email === email.toLowerCase()) ?? null };
 }
 
+/** The organisation's key of the "Signaler" button (built into its Outlook manifest / Gmail script): a real report counts only with it. */
+async function reportKeyOf(token) {
+  const { status, body } = await api('/report-button/installation', {}, token);
+  if (status !== 200 || !body?.reportKey) throw new Error(`report key unavailable: ${status} ${JSON.stringify(body)}`);
+  return body.reportKey;
+}
+
+/** A campaign cannot be deleted while it is sending (409, by design): a cleanup right after a launch waits for the sending to end first. */
+async function deleteCampaignWhenSent(id, token) {
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const { body } = await api(`/campaigns/${id}`, {}, token);
+    if (!['QUEUED', 'RUNNING'].includes(body?.status)) break;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  return api(`/campaigns/${id}`, { method: 'DELETE' }, token);
+}
+
 async function login(email, password) {
   // The login endpoint is deliberately rate-limited (anti-bruteforce) at 10/min — a real security
   // control we don't want to weaken just for test convenience. This suite now performs enough
@@ -403,7 +420,7 @@ async function testGdprErasureIsComplete(owner) {
     const photo = await (await fetch(`${API_URL}/public/portal/${portalToken}/profile/avatar`, { method: 'POST', body: form })).json();
     const photoUrl = `${PUBLIC_URL}${photo.avatarUrl}`;
     assert(Boolean(portalToken) && (await fetch(photoUrl)).status === 200, 'before: the person has a "Mon espace" link and a stored photo');
-    await api('/report-button/report', { method: 'POST', body: JSON.stringify({ reporterEmail: email, subject: `Vrai phishing ${stamp}`, senderEmail: `attacker-${stamp}@evil.example`, source: 'OUTLOOK' }) });
+    await api('/report-button/report', { method: 'POST', body: JSON.stringify({ reportKey: await reportKeyOf(T), reporterEmail: email, subject: `Vrai phishing ${stamp}`, senderEmail: `attacker-${stamp}@evil.example`, source: 'OUTLOOK' }) });
     const reportsBefore = (await api('/report-button/reports', {}, T)).body;
     assert(reportsBefore.some((r) => r.reporterEmail === email), 'before: the real-phishing report names its reporter');
     assert(JSON.stringify((await api('/notifications', {}, T)).body).includes(email), 'before: the "Signalé par …" notification carries the address');
@@ -1945,15 +1962,30 @@ async function testReportButton(orgA, orgB) {
   // --- an unrecognized token (or none) never errors — it's treated as a real, external report ---
   const { status: realStatus, body: realResult } = await api(
     '/report-button/report',
-    { method: 'POST', body: JSON.stringify({ reporterEmail: employee.email, reportToken: 'not-a-real-token-at-all', subject: 'Urgent: verify your account', senderEmail: 'attacker@evil.example', source: 'GMAIL' }) },
+    { method: 'POST', body: JSON.stringify({ reportKey: await reportKeyOf(orgB.accessToken), reporterEmail: employee.email, reportToken: 'not-a-real-token-at-all', subject: 'Urgent: verify your account', senderEmail: 'attacker@evil.example', source: 'GMAIL' }) },
   );
   assert(realStatus === 200 && realResult.isSimulation === false, `an unrecognized token is treated as a genuine report, not an error (${JSON.stringify(realResult)})`);
 
   const { status: unknownReporterStatus, body: unknownReporterResult } = await api(
     '/report-button/report',
-    { method: 'POST', body: JSON.stringify({ reporterEmail: `nobody-${stamp}@nowhere.example`, subject: 'Random spam' }) },
+    { method: 'POST', body: JSON.stringify({ reportKey: await reportKeyOf(orgB.accessToken), reporterEmail: `nobody-${stamp}@nowhere.example`, subject: `Random spam ${stamp}` }) },
   );
-  assert(unknownReporterStatus === 200 && unknownReporterResult.isSimulation === false, 'a reporter email matching no known employee still succeeds gracefully (organization simply left unresolved)');
+  assert(unknownReporterStatus === 200 && unknownReporterResult.isSimulation === false, 'a reporter email matching no known employee still succeeds gracefully');
+  assert((await api('/report-button/reports', {}, orgB.accessToken)).body.some((r) => r.subject === `Random spam ${stamp}` && r.employeeMatched === false), 'with the organisation key, a report from an address it does not know is filed for that organisation, attributed to nobody');
+
+  // --- without the organisation's key, a real report is not filed: an address alone never says whose it is (anybody can type one) ---
+  const forged = await api('/report-button/report', { method: 'POST', body: JSON.stringify({ reporterEmail: employee.email, subject: `Forged ${stamp}`, senderEmail: 'attacker@evil.example', source: 'OUTLOOK' }) });
+  assert(forged.status === 200 && forged.body.isSimulation === false && /mis à jour/.test(forged.body.message), `a report without the key is answered (the add-in must be updated) but not filed (${forged.body?.message})`);
+  const badKey = await api('/report-button/report', { method: 'POST', body: JSON.stringify({ reportKey: 'x'.repeat(43), reporterEmail: employee.email, subject: `Forged ${stamp}`, source: 'OUTLOOK' }) });
+  assert(badKey.status === 200 && /mis à jour/.test(badKey.body.message), 'a made-up key is the same as none');
+  assert(!(await api('/report-button/reports', {}, orgB.accessToken)).body.some((r) => r.subject === `Forged ${stamp}`), 'neither forged report reached the organisation of the employee whose address was used');
+  // A rotated key replaces the old one at once.
+  const oldKey = await reportKeyOf(orgB.accessToken);
+  const rotated = await api('/report-button/installation/rotate', { method: 'POST' }, orgB.accessToken);
+  assert(rotated.status === 201 && rotated.body.reportKey !== oldKey && rotated.body.manifestUrl.includes(encodeURIComponent(rotated.body.reportKey)), 'the key can be replaced, and the manifest URL carries the new one');
+  const withOld = await api('/report-button/report', { method: 'POST', body: JSON.stringify({ reportKey: oldKey, reporterEmail: employee.email, subject: `Old key ${stamp}`, source: 'OUTLOOK' }) });
+  assert(/mis à jour/.test(withOld.body.message) && !(await api('/report-button/reports', {}, orgB.accessToken)).body.some((r) => r.subject === `Old key ${stamp}`), 'the replaced key no longer files anything');
+  assert((await api('/report-button/installation', {}, orgA.accessToken)).body.reportKey !== rotated.body.reportKey, 'each organisation has its own key');
 
   // --- tenant isolation on the triage list --- (the real report resolved against orgB's employee)
   const { body: orgBReports } = await api('/report-button/reports', {}, orgB.accessToken);
@@ -2218,7 +2250,7 @@ async function testHumanRisk(orgA, orgB) {
   assert(/Données insuffisantes/.test(hiddenCsv) && !/Maturité \(\/100\)/.test(hiddenCsv), 'the direction report of a suppressed organisation says so and carries no figure');
   await api('/settings/privacy', { method: 'PUT', body: JSON.stringify({ minGroupSize: 3 }) }, orgA.accessToken);
   // The aggregate is written after the people's snapshots, by the same job: wait for it instead of reading in between.
-  const overview = (await waitFor(async () => { const { body } = await api('/risk/overview?period=90d', {}, orgA.accessToken); return body.maturity ? body : null; }, 40)) ?? (await api('/risk/overview?period=90d', {}, orgA.accessToken)).body;
+  const overview = (await waitFor(async () => { const { body } = await api('/risk/overview?period=90d', {}, orgA.accessToken); return body.maturity ? body : null; }, 40_000)) ?? (await api('/risk/overview?period=90d', {}, orgA.accessToken)).body;
   assert(overview.schema === 2 && overview.suppressed === false && overview.maturity && Number.isInteger(overview.maturity.value) && overview.maturity.value === 100 - overview.hero.score && Array.isArray(overview.series), 'with enough measured people the overview returns the maturity (= 100 − risk index) and the series in one call');
   assert(overview.behaviors.length === 4 && overview.behaviors.map((b) => b.key).join() === 'recognize,credentials,report,learn' && overview.coverage && !('attentionEmployees' in overview) && !('kpis' in overview && overview.kpis), 'four behaviours, one coverage block, and no list of people in the aggregate payload');
   assert(overview.individualAccess === true, 'an OWNER is flagged as allowed to see individual data');
@@ -2386,7 +2418,8 @@ async function testNotifications(orgA, orgB) {
 
   // --- 2) a real (non-simulation) phishing report notifies everyone with reports.view (OWNER by default) ---
   const { body: reportEmployee } = await api('/employees', { method: 'POST', body: JSON.stringify({ email: `notif-report-${stamp}@example.com`, firstName: 'Notif', lastName: 'Report' }) }, orgA.accessToken);
-  await api('/report-button/report', { method: 'POST', body: JSON.stringify({ reporterEmail: reportEmployee.email, subject: `Suspicious ${stamp}`, senderEmail: `attacker-${stamp}@evil.example`, source: 'OUTLOOK' }) });
+  const orgAReportKey = await reportKeyOf(orgA.accessToken);
+  await api('/report-button/report', { method: 'POST', body: JSON.stringify({ reportKey: orgAReportKey, reporterEmail: reportEmployee.email, subject: `Suspicious ${stamp}`, senderEmail: `attacker-${stamp}@evil.example`, source: 'OUTLOOK' }) });
 
   const { body: afterReportList } = await api('/notifications?limit=50', {}, orgA.accessToken);
   const reportNotification = afterReportList.items.find((n) => n.type === 'REAL_PHISHING_REPORT' && n.body?.includes(reportEmployee.email));
@@ -2397,8 +2430,8 @@ async function testNotifications(orgA, orgB) {
 
   // --- the same message reported by a colleague joins it; the same person again changes nothing ---
   const { body: colleague } = await api('/employees', { method: 'POST', body: JSON.stringify({ email: `notif-report2-${stamp}@example.com`, firstName: 'Notif', lastName: 'Colleague' }) }, orgA.accessToken);
-  await api('/report-button/report', { method: 'POST', body: JSON.stringify({ reporterEmail: colleague.email, subject: `Suspicious ${stamp}`, senderEmail: `attacker-${stamp}@evil.example`, source: 'OUTLOOK' }) });
-  await api('/report-button/report', { method: 'POST', body: JSON.stringify({ reporterEmail: reportEmployee.email, subject: `Suspicious ${stamp}`, senderEmail: `attacker-${stamp}@evil.example`, source: 'OUTLOOK' }) });
+  await api('/report-button/report', { method: 'POST', body: JSON.stringify({ reportKey: orgAReportKey, reporterEmail: colleague.email, subject: `Suspicious ${stamp}`, senderEmail: `attacker-${stamp}@evil.example`, source: 'OUTLOOK' }) });
+  await api('/report-button/report', { method: 'POST', body: JSON.stringify({ reportKey: orgAReportKey, reporterEmail: reportEmployee.email, subject: `Suspicious ${stamp}`, senderEmail: `attacker-${stamp}@evil.example`, source: 'OUTLOOK' }) });
   const grouped = (await api('/notifications?limit=50', {}, orgA.accessToken)).body.items.filter((n) => n.type === 'REAL_PHISHING_REPORT' && n.title.includes(`Suspicious ${stamp}`));
   assert(grouped.length === 1 && grouped[0].eventCount === 2 && grouped[0].body === '2 personnes ont signalé ce message.', 'two people reporting the same message make ONE notification with a count, and the same person twice adds nothing');
 
@@ -2406,8 +2439,8 @@ async function testNotifications(orgA, orgB) {
   const sharedEmail = `notif-shared-${stamp}@example.com`;
   await api('/employees', { method: 'POST', body: JSON.stringify({ email: sharedEmail, firstName: 'Shared', lastName: 'A' }) }, orgA.accessToken);
   await api('/employees', { method: 'POST', body: JSON.stringify({ email: sharedEmail, firstName: 'Shared', lastName: 'B' }) }, orgB.accessToken);
-  await api('/report-button/report', { method: 'POST', body: JSON.stringify({ reporterEmail: sharedEmail, subject: `Ambiguous ${stamp}`, senderEmail: `attacker-${stamp}@evil.example`, source: 'OUTLOOK' }) });
-  assert(!JSON.stringify((await api('/notifications?limit=50', {}, orgA.accessToken)).body).includes(`Ambiguous ${stamp}`) && !JSON.stringify((await api('/notifications?limit=50', {}, orgB.accessToken)).body).includes(`Ambiguous ${stamp}`), 'a report from an address that exists in TWO organisations notifies neither of them');
+  await api('/report-button/report', { method: 'POST', body: JSON.stringify({ reportKey: orgAReportKey, reporterEmail: sharedEmail, subject: `Ambiguous ${stamp}`, senderEmail: `attacker-${stamp}@evil.example`, source: 'OUTLOOK' }) });
+  assert(JSON.stringify((await api('/notifications?limit=50', {}, orgA.accessToken)).body).includes(`Ambiguous ${stamp}`) && !JSON.stringify((await api('/notifications?limit=50', {}, orgB.accessToken)).body).includes(`Ambiguous ${stamp}`), 'an address that exists in TWO organisations: the key decides — the organisation whose button was used is told, never the other');
 
   // --- the life cycle of a notification, and who can touch it ---
   assert((await api(`/notifications/${grouped[0].id}/read`, { method: 'POST' }, orgB.accessToken)).status === 404, "another organisation cannot mark a notification read (404, not a false success)");
@@ -3058,7 +3091,7 @@ async function testEmailCssCompilationAndTemplateImmutability(orgA) {
   const served = await (await fetch(pageUrl)).text();
   assert(served.includes(original) && !served.includes(edited), 'the actually served landing page shows the ORIGINAL (snapshotted) content, not the edit made after the campaign was created');
 
-  assert((await api(`/campaigns/${campaign.id}`, { method: 'DELETE' }, orgA.accessToken)).status === 200, 'cleanup');
+  assert((await deleteCampaignWhenSent(campaign.id, orgA.accessToken)).status === 200, 'cleanup');
 }
 
 async function testVisualBlockEditor(orgA, orgB) {
@@ -3118,7 +3151,7 @@ async function testVisualBlockEditor(orgA, orgB) {
   const click = await fetch(`${PUBLIC_URL}/t/${token}`, { redirect: 'manual' });
   const served = await (await fetch(click.headers.get('location'))).text();
   assert(served.includes('Bonjour') && /display:\s*flex/.test(served), 'the served landing page (built from VISUAL blocks) actually renders with its flex column layout');
-  assert((await api(`/campaigns/${campaign.id}`, { method: 'DELETE' }, orgA.accessToken)).status === 200, 'cleanup');
+  assert((await deleteCampaignWhenSent(campaign.id, orgA.accessToken)).status === 200, 'cleanup');
   assert((await api(`/email-templates/${email.id}`, { method: 'DELETE' }, orgA.accessToken)).status === 200, 'cleanup');
   assert((await api(`/email-templates/${duplicated.id}`, { method: 'DELETE' }, orgA.accessToken)).status === 200, 'cleanup');
   assert((await api(`/page-templates/${landing.id}`, { method: 'DELETE' }, orgA.accessToken)).status === 200, 'cleanup');
@@ -3153,7 +3186,8 @@ async function testVisualBlockEditorV2(orgA) {
   // --- landing: no media query needed (flex naturally wraps), but the ratio and container still apply ---
   const landing = (await api('/page-templates', { method: 'POST', body: JSON.stringify({ name: `v2 landing ${stamp}`, description: '', category: 'Général', contentType: 'HTML', editorMode: 'VISUAL', blocks: { version: 1, blocks: [boxedHeading, asymmetricColumns], designTokens: { primaryColor: '#2563eb', backgroundColor: '#f3f4f6', fontFamily: 'Arial', contentWidth: 600 } } }) }, orgA.accessToken)).body;
   assert(landing.body.includes('background-color:#0f172a'), 'the container background applies in landing too');
-  assert(landing.body.includes('flex:1 1 30%') && landing.body.includes('flex:1 1 70%'), 'the column ratio applies via flex-basis in landing');
+  // The renderer writes the ratio as flex-grow weights (`flex:30 1 0%` / `flex:70 1 0%`), the same 30/70 split as a flex-basis would give.
+  assert(landing.body.includes('flex:30 1 0%') && landing.body.includes('flex:70 1 0%'), 'the column ratio applies (30/70) in landing');
 
   assert((await api(`/email-templates/${email.id}`, { method: 'DELETE' }, orgA.accessToken)).status === 200, 'cleanup');
   assert((await api(`/page-templates/${landing.id}`, { method: 'DELETE' }, orgA.accessToken)).status === 200, 'cleanup');
@@ -3750,6 +3784,8 @@ async function testCourseConcurrency(orgA) {
   const [clickX, clickY] = await Promise.all([fetch(trackX, { redirect: 'manual' }), fetch(trackY, { redirect: 'manual' })]);
   assert(clickX.status < 500 && clickY.status < 500, `two truly simultaneous clicks, on two different campaigns that share the same course for the same person, never crash either one (got ${clickX.status}, ${clickY.status})`);
   await smtp.close();
+  // The mock is gone: org A's sending settings must not keep pointing at it (every later org A campaign failed on a closed port).
+  await api('/settings/smtp', { method: 'DELETE' }, A);
 
   // --- two simultaneous "start" calls on the same link resume the exact same attempt (#1) — never two attempt rows ---
   const starter = await api('/employees', { method: 'POST', body: JSON.stringify({ email: `concurrency-starter-${stamp}@example.com`, firstName: 'Conc', lastName: 'Starter' }) }, A);
@@ -5582,10 +5618,17 @@ async function testMemberInvitationsAndRemoval() {
     assert(typeof row.deletionScheduledAt === 'string' && row.subscription && !JSON.stringify(row).toLowerCase().includes('stripe'), 'the portfolio row carries it and the commercial state, never a Stripe identifier');
     await api('/organizations/me/deletion-request', { method: 'DELETE' }, B);
 
-    const page = await api('/users?limit=1&offset=0', {}, A);
+    // The global rate limit (120/min per IP) is reached here when the suite runs fast: wait out a 429 once, as elsewhere in this file.
+    const patient = async (path) => {
+      const first = await api(path, {}, A);
+      if (first.status !== 429) return first;
+      await new Promise((resolve) => setTimeout(resolve, 61_000));
+      return api(path, {}, A);
+    };
+    const page = await patient('/users?limit=1&offset=0');
     assert(page.status === 200 && Array.isArray(page.body.items) && page.body.items.length === 1 && page.body.total >= 2, 'members can be paged server-side (items + total)');
-    assert((await api(`/users?search=${encodeURIComponent('inv-m1')}`, {}, A)).body.items.every((m) => m.email.includes('inv-m1')), 'and searched by name or address');
-    assert((await api(`/users?search=${encodeURIComponent('%')}`, {}, A)).body.total === 0, 'a "%" typed in the search is a character, not a wildcard');
+    assert((await patient(`/users?search=${encodeURIComponent('inv-m1')}`)).body.items.every((m) => m.email.includes('inv-m1')), 'and searched by name or address');
+    assert((await patient(`/users?search=${encodeURIComponent('%')}`)).body.total === 0, 'a "%" typed in the search is a character, not a wildcard');
     assert(Array.isArray((await api('/users', {}, A)).body), 'without parameters the list is the plain array it always was');
     const audit = await api('/audit-log?limit=5', {}, A);
     assert(audit.body?.retentionDays >= 90, 'the audit log says how long it is kept (retentionDays)');
@@ -5690,7 +5733,7 @@ async function testPersonalVsOrganizationSettings(orgA, orgB) {
   assert((await api('/me/notifications', {}, orgA.accessToken)).body.realPhishingReport === true, "org A's OWNER (a different account) keeps the default — one member's preference never affects another's");
 
   const prefReporter = (await api('/employees', { method: 'POST', body: JSON.stringify({ email: `notif-pref-${stamp}@example.com`, firstName: 'Pref', lastName: 'Test' }) }, optedOutSession.accessToken)).body;
-  await api('/report-button/report', { method: 'POST', body: JSON.stringify({ reporterEmail: prefReporter.email, subject: `Pref report ${stamp}`, senderEmail: `attacker-${stamp}@evil.example`, source: 'OUTLOOK' }) });
+  await api('/report-button/report', { method: 'POST', body: JSON.stringify({ reportKey: await reportKeyOf(orgA.accessToken), reporterEmail: prefReporter.email, subject: `Pref report ${stamp}`, senderEmail: `attacker-${stamp}@evil.example`, source: 'OUTLOOK' }) });
   const optedOutNotifications = (await api('/notifications?limit=50', {}, optedOutSession.accessToken)).body.items;
   assert(!optedOutNotifications.some((n) => n.type === 'REAL_PHISHING_REPORT' && n.title.includes(`Pref report ${stamp}`)), 'a member who opted out never receives that real-report notification — the preference is genuinely enforced, not decorative');
   assert((await api('/notifications?limit=50', {}, orgA.accessToken)).body.items.some((n) => n.type === 'REAL_PHISHING_REPORT' && n.title.includes(`Pref report ${stamp}`)), "…while the organisation's owner, who did not opt out, still receives it");

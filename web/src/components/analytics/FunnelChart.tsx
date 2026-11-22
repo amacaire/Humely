@@ -1,5 +1,7 @@
 "use client";
 
+import { useT } from '../../lib/i18n';
+
 export type FunnelStep = {
   key: string;
   label: string;
@@ -15,6 +17,7 @@ const pct = (v: number) => `${Math.round(v * 100)}%`;
  * unique count as the headline number and the conversion-from-previous-step as a small caption —
  * exactly the two figures the spec calls out (volume + conversion), nothing decorative. */
 export function FunnelChart({ steps }: { steps: FunnelStep[] }) {
+  const t = useT();
   const max = Math.max(1, ...steps.map((s) => s.rateOfSent));
   // A step can exceed the one before it (an open hidden by blocked images, a page visit without a tracked click): a "133 %
   // of the previous step" would read as nonsense, so that share is not shown — and the reason is said once below.
@@ -28,7 +31,7 @@ export function FunnelChart({ steps }: { steps: FunnelStep[] }) {
             <span className="text-slate-500 dark:text-slate-400">
               <span className="font-bold text-slate-900 dark:text-slate-100">{step.unique}</span> · {pct(step.rateOfSent)}
               {index > 0 && step.conversionFromPrevious !== null && step.conversionFromPrevious <= 1 && (
-                <span className="ml-2 text-slate-400 dark:text-slate-500">({pct(step.conversionFromPrevious)} de l&apos;étape précédente)</span>
+                <span className="ml-2 text-slate-400 dark:text-slate-500">{t("({percent} de l'étape précédente)", { percent: pct(step.conversionFromPrevious) })}</span>
               )}
             </span>
           </div>
@@ -40,7 +43,7 @@ export function FunnelChart({ steps }: { steps: FunnelStep[] }) {
           </div>
         </div>
       ))}
-      {nonSequential && <p className="text-[11px] leading-4 text-slate-500 dark:text-slate-400">Certaines étapes dépassent la précédente : toutes ne sont pas mesurables pour chaque destinataire (images bloquées par la messagerie, visite sans clic suivi). Le pourcentage par rapport à l’étape précédente n’est alors pas affiché.</p>}
+      {nonSequential && <p className="text-[11px] leading-4 text-slate-500 dark:text-slate-400">{t('Certaines étapes dépassent la précédente : toutes ne sont pas mesurables pour chaque destinataire (images bloquées par la messagerie, visite sans clic suivi). Le pourcentage par rapport à l’étape précédente n’est alors pas affiché.')}</p>}
     </div>
   );
 }

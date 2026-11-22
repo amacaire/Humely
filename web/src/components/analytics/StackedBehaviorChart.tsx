@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from 'react';
+import { useT } from '../../lib/i18n';
 
 export type BehaviorSegmentDef = { key: string; label: string; color: string };
 export type BehaviorBar = { id: string; label: string; breakdown: Record<string, number> };
@@ -16,6 +17,7 @@ function roundedTopPath(x: number, y: number, w: number, h: number, r: number): 
  * donut already uses, so the two views never disagree visually). Normalized to a share of that
  * campaign's own recipients so campaigns with different audience sizes stay comparable. */
 export function StackedBehaviorChart({ bars, segments, height = 260 }: { bars: BehaviorBar[]; segments: BehaviorSegmentDef[]; height?: number }) {
+  const t = useT();
   const [hovered, setHovered] = useState<{ barId: string; segmentKey: string } | null>(null);
   const width = 640;
   const padding = { top: 16, right: 8, bottom: 30, left: 8 };
@@ -24,7 +26,7 @@ export function StackedBehaviorChart({ bars, segments, height = 260 }: { bars: B
 
   const nonEmptyBars = bars.filter((b) => Object.values(b.breakdown).reduce((a, v) => a + v, 0) > 0);
   if (nonEmptyBars.length === 0) {
-    return <div className="flex h-[260px] items-center justify-center text-xs text-slate-400 dark:text-slate-500">Pas encore de données à comparer.</div>;
+    return <div className="flex h-[260px] items-center justify-center text-xs text-slate-400 dark:text-slate-500">{t('Pas encore de données à comparer.')}</div>;
   }
 
   const slot = plotWidth / bars.length;
@@ -85,7 +87,7 @@ export function StackedBehaviorChart({ bars, segments, height = 260 }: { bars: B
         const x = padding.left + bi * slot + slot / 2;
         return (
           <div className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] leading-4 text-white shadow-lg" style={{ left: `${(x / width) * 100}%`, top: '38%' }}>
-            <p className="font-bold">{total > 0 ? Math.round((value / total) * 100) : 0}% · {value} personne{value > 1 ? 's' : ''}</p>
+            <p className="font-bold">{t('{percent}% · {count, plural, one {{count} personne} other {{count} personnes}}', { percent: total > 0 ? Math.round((value / total) * 100) : 0, count: value })}</p>
             <p className="text-slate-300">{seg.label} — {bar.label}</p>
           </div>
         );

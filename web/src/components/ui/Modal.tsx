@@ -2,6 +2,7 @@
 
 import { X } from 'lucide-react';
 import { useEffect, useId, useRef } from 'react';
+import { useT } from '../../lib/i18n';
 
 export function Modal({
   open,
@@ -29,6 +30,7 @@ export function Modal({
   /** The tile shown before the title (form variant only). */
   icon?: React.ReactNode;
 }) {
+  const t = useT();
   const titleId = useId();
   const descriptionId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -46,7 +48,8 @@ export function Modal({
     // `data-autofocus` names the field to start in when it is not the first one (e.g. a message under a choice of type).
     (panel?.querySelector<HTMLElement>('[data-autofocus]') ?? panel?.querySelector<HTMLElement>('input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled])') ?? panel)?.focus();
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') { onCloseRef.current(); return; }
+      // The key belongs to the dialog: left to travel on, it would also trigger whatever the page behind it does on Escape.
+      if (event.key === 'Escape') { event.stopPropagation(); onCloseRef.current(); return; }
       if (event.key !== 'Tab') return;
       const items = focusables();
       if (items.length === 0) { event.preventDefault(); return; }
@@ -70,7 +73,7 @@ export function Modal({
   return (
     <div className={`fixed inset-0 ${layer === 'top' ? 'z-[110]' : 'z-[90]'} flex justify-center ${form ? 'items-end p-0 sm:items-center sm:p-4' : 'items-center p-4'}`}>
       <button
-        aria-label="Fermer"
+        aria-label={t('Fermer')}
         tabIndex={-1}
         onClick={onClose}
         className="absolute inset-0 bg-slate-950/40 backdrop-blur-[1px] dark:bg-black/60"
@@ -83,7 +86,7 @@ export function Modal({
               <h3 id={titleId} className="text-base font-semibold tracking-tight text-slate-950 dark:text-slate-100">{title}</h3>
               {description && <p id={descriptionId} className="mt-0.5 text-[13px] leading-5 text-slate-500 dark:text-slate-400">{description}</p>}
             </div>
-            <button type="button" onClick={onClose} aria-label="Fermer" className="-mr-1.5 -mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 outline-none transition-colors hover:bg-slate-100 hover:text-slate-700 focus-visible:ring-2 focus-visible:ring-violet-400 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-200">
+            <button type="button" onClick={onClose} aria-label={t('Fermer')} className="-mr-1.5 -mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 outline-none transition-colors hover:bg-slate-100 hover:text-slate-700 focus-visible:ring-2 focus-visible:ring-violet-400 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-200">
               <X size={16} />
             </button>
           </div>
@@ -93,7 +96,7 @@ export function Modal({
               <h3 id={titleId} className="text-sm font-bold text-slate-900 dark:text-slate-100">{title}</h3>
               {description && <p id={descriptionId} className="mt-1 text-xs text-slate-500 dark:text-slate-400">{description}</p>}
             </div>
-            <button type="button" onClick={onClose} aria-label="Fermer" className="rounded-lg p-1 outline-none focus-visible:ring-2 focus-visible:ring-violet-400 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-300">
+            <button type="button" onClick={onClose} aria-label={t('Fermer')} className="rounded-lg p-1 outline-none focus-visible:ring-2 focus-visible:ring-violet-400 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-300">
               <X size={16} />
             </button>
           </div>

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCanOpen } from '../../lib/use-can-open';
 import { BAND_META } from '../../lib/risk';
+import { useT } from '../../lib/i18n';
 import type { DashboardTeam } from './PilotageTiles';
 
 /**
@@ -11,6 +12,7 @@ import type { DashboardTeam } from './PilotageTiles';
  * individual is named.
  */
 export function TeamsToWatch({ teams, minGroupSize = 5 }: { teams: DashboardTeam[]; minGroupSize?: number }) {
+  const t = useT();
   const canOpen = useCanOpen();
   const canRisk = canOpen('/risk');
   const rows = teams.filter((g) => g.maturity !== null && g.band).slice(0, 3);
@@ -18,8 +20,8 @@ export function TeamsToWatch({ teams, minGroupSize = 5 }: { teams: DashboardTeam
   return (
     <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_2px_10px_rgba(15,23,42,0.025)] dark:border-slate-800 dark:bg-slate-900 dark:shadow-none" aria-labelledby="teams-title">
       <div className="flex items-center justify-between gap-3">
-        <div><h3 id="teams-title" className="text-sm font-bold text-slate-950 dark:text-slate-100">Où agir en priorité ?</h3><p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Les équipes à accompagner en premier, maturité la plus basse (groupes de {minGroupSize} personnes ou plus).</p></div>
-        {canRisk && <Link href="/risk" className="shrink-0 text-xs font-semibold text-violet-700 hover:underline dark:text-violet-400">Analyse du risque →</Link>}
+        <div><h3 id="teams-title" className="text-sm font-bold text-slate-950 dark:text-slate-100">{t('Où agir en priorité ?')}</h3><p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{t('Les équipes à accompagner en premier, maturité la plus basse (groupes de {min} personnes ou plus).', { min: minGroupSize })}</p></div>
+        {canRisk && <Link href="/risk" className="shrink-0 text-xs font-semibold text-violet-700 hover:underline dark:text-violet-400">{t('Analyse du risque')} →</Link>}
       </div>
       <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
         {rows.map((g) => (
@@ -27,9 +29,9 @@ export function TeamsToWatch({ teams, minGroupSize = 5 }: { teams: DashboardTeam
             <RowLink href={canRisk ? `/risk/groups/${g.groupId}` : null} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5 hover:bg-slate-50/60 dark:hover:bg-slate-800/60">
               {/* Its own line on a phone: the figures beside it would squeeze the name down to its first letter. */}
               <span className="min-w-0 basis-full truncate text-sm font-semibold text-slate-800 sm:basis-auto sm:flex-1 dark:text-slate-200">{g.name}</span>
-              <span className="text-xs text-slate-400 dark:text-slate-500">{g.measured} personne{g.measured > 1 ? 's' : ''} mesurée{g.measured > 1 ? 's' : ''}</span>
-              {g.reportingRate !== null && <span className="text-xs text-slate-500 dark:text-slate-400">{Math.round(g.reportingRate)} % de signalement</span>}
-              <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ring-1 ring-inset ${BAND_META[g.band!].chip}`}>{BAND_META[g.band!].label} · {g.maturity}</span>
+              <span className="text-xs text-slate-400 dark:text-slate-500">{t('{count, plural, one {{count} personne mesurée} other {{count} personnes mesurées}}', { count: g.measured })}</span>
+              {g.reportingRate !== null && <span className="text-xs text-slate-500 dark:text-slate-400">{t('{rate} % de signalement', { rate: Math.round(g.reportingRate) })}</span>}
+              <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ring-1 ring-inset ${BAND_META[g.band!].chip}`}>{t(BAND_META[g.band!].label)} · {g.maturity}</span>
             </RowLink>
           </li>
         ))}

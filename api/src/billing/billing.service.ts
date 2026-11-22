@@ -2,7 +2,7 @@ import { HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/commo
 import { and, eq, sql } from 'drizzle-orm';
 import type Stripe from 'stripe';
 import { AuditService } from '../audit/audit.service';
-import { ACTIVE_PRICE_BOOK, COMMERCIAL_RULES, SELF_SERVE_PLAN_IDS, priceBook, type BillingPeriod, type SelfServePlanId } from '../commercial/catalog';
+import { ACTIVE_PRICE_BOOK, COMMERCIAL_RULES, PLAN_MARKETING, SELF_SERVE_PLAN_IDS, priceBook, selfServeCeiling, type BillingPeriod, type SelfServePlanId } from '../commercial/catalog';
 import { EntitlementsService } from '../commercial/entitlements.service';
 import { quote, seatChangeImpact, type Quote } from '../commercial/pricing-engine';
 import { QuotaService } from '../commercial/quota.service';
@@ -14,7 +14,7 @@ import { groupKeys } from '../notifications/notification-rules';
 import { NotificationsService } from '../notifications/notifications.service';
 import { BillingMailService } from './billing-mail.service';
 import { paymentFailedEmail } from './billing-email';
-import { changeTiming } from './change-policy';
+import { planChangeTiming } from './change-policy';
 import { cancelSubscriptionIfLive, needsStripeCancellation } from './erasure';
 import { StripeClientService } from './stripe-client.service';
 import { buildCheckoutParams, buildSchedulePhases, buildSubscriptionUpdateParams, portalSessionParams, productName } from './stripe-params';
@@ -178,11 +178,12 @@ export class BillingService {
 
   // ── Subscribing and changing ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-  private assertSelfServe(organization: typeof organizations.$inferSelect, input: { employees: number }) {
+  private assertSelfServe(organization: typeof organizations.$inferSelect, input: { plan: SelfServePlanId; employees: number }) {
     if (organization.billingMode === 'PARTNER') throw new AppException('BILLED_BY_PARTNER', 'Cette organisation est facturée par son revendeur : l’abonnement se gère avec lui.', HttpStatus.CONFLICT);
     if (organization.billingMode === 'CONTRACT') throw new AppException('BILLED_BY_CONTRACT', 'Cette organisation est sous contrat Entreprise : contactez l’équipe Humely pour toute modification.', HttpStatus.CONFLICT);
-    if (input.employees > priceBook(ACTIVE_PRICE_BOOK).maxSelfServeEmployees) {
-      throw new AppException('QUOTE_REQUIRED', 'Au-delà de cet effectif, la tarification se fait sur devis : demandez un devis Entreprise.', HttpStatus.CONFLICT);
+    const ceiling = selfServeCeiling(priceBook(ACTIVE_PRICE_BOOK), input.plan);
+    if (input.employees > ceiling) {
+      throw new AppException('QUOTE_REQUIRED', `Au-delà de ${ceiling.toLocaleString('fr-FR')} collaborateurs, l’offre ${PLAN_MARKETING[input.plan].name} se règle sur devis : contactez l’équipe Humely.`, HttpStatus.CONFLICT, { ceiling });
     }
   }
 
@@ -206,7 +207,7 @@ export class BillingService {
     const stripe = this.stripe.require();
     const customerId = await this.ensureCustomer(organizationId, actorEmail);
     const { q, params } = buildCheckoutParams({ ...input, bookVersion: ACTIVE_PRICE_BOOK, organizationId, customerId, appBaseUrl: appBaseUrl(), automaticTax: process.env.STRIPE_AUTOMATIC_TAX === 'true', allowPromotionCodes: process.env.STRIPE_ALLOW_PROMOTION_CODES === 'true' });
-    if (q.quoteOnly) throw new AppException('QUOTE_REQUIRED', 'Au-delà de cet effectif, la tarification se fait sur devis : demandez un devis Entreprise.', HttpStatus.CONFLICT);
+    if (q.quoteOnly) throw new AppException('QUOTE_REQUIRED', `Au-delà de ${q.selfServeCeiling.toLocaleString('fr-FR')} collaborateurs, l’offre ${PLAN_MARKETING[input.plan].name} se règle sur devis : contactez l’équipe Humely.`, HttpStatus.CONFLICT, { ceiling: q.selfServeCeiling });
     const session = await stripe.checkout.sessions.create(params);
     if (!session.url) throw new AppException('CHECKOUT_SESSION_FAILED', 'La session de paiement n’a pas pu être créée.', 502);
     return { url: session.url };
@@ -233,10 +234,16 @@ export class BillingService {
     // WHEN: what raises the price is applied now and charged pro rata; what lowers it (fewer collaborators, a lower plan, annual → monthly) waits for the renewal.
     const currentBilling = (organization.subscriptionBilling as BillingPeriod | null) ?? 'monthly';
     const currentPoint = organization.subscriptionPlan && (SELF_SERVE_PLAN_IDS as readonly string[]).includes(organization.subscriptionPlan) && organization.subscriptionEmployees
-      ? { baseMonthlyCents: quote({ plan: organization.subscriptionPlan as SelfServePlanId, employees: organization.subscriptionEmployees, billing: currentBilling, bookVersion }).baseMonthlyCents, billing: currentBilling }
+      ? { baseMonthlyCents: quote({ plan: organization.subscriptionPlan as SelfServePlanId, employees: organization.subscriptionEmployees, billing: currentBilling, bookVersion }).baseMonthlyCents, billing: currentBilling, plan: organization.subscriptionPlan as SelfServePlanId }
       : null;
     const wanted = quote({ plan: input.plan, employees: input.employees, billing: input.billing, bookVersion });
-    const timing = changeTiming(currentPoint, { baseMonthlyCents: wanted.baseMonthlyCents, billing: input.billing });
+    const timing = planChangeTiming(currentPoint, { baseMonthlyCents: wanted.baseMonthlyCents, billing: input.billing, plan: input.plan });
+    if (timing === 'MIXED') {
+      const up = currentPoint && SELF_SERVE_PLAN_IDS.indexOf(input.plan) > SELF_SERVE_PLAN_IDS.indexOf(currentPoint.plan!);
+      throw new AppException('MIXED_CHANGE', up
+        ? 'Pour passer à une offre supérieure, gardez d’abord votre effectif et votre périodicité actuels : l’offre s’ouvre tout de suite. Vous pourrez ensuite réduire l’effectif ou passer au mensuel, pour le prochain renouvellement.'
+        : 'Pour passer à une offre inférieure, gardez d’abord votre effectif actuel (ou réduisez-le) : le changement d’offre prendra effet au renouvellement. Vous pourrez ensuite augmenter l’effectif.', HttpStatus.CONFLICT);
+    }
     const effectiveAt = item.current_period_end ? new Date(item.current_period_end * 1000) : organization.subscriptionCurrentPeriodEnd;
 
     if (timing === 'AT_RENEWAL') {

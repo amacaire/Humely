@@ -1,3 +1,6 @@
+import { inFrench, type Translator } from './employee-i18n';
+import { tx } from './i18n';
+
 /** Turns one entry of a person's history (GET /employees/:id/events) into sentences. Pure, so it is unit-tested. */
 
 export type HistoryEvent = {
@@ -14,46 +17,47 @@ export type HistoryEvent = {
   createdAt: string;
 };
 
-const FIELD_LABEL: Record<string, string> = { firstName: 'Prénom', lastName: 'Nom', email: 'Adresse e-mail', department: 'Département', status: 'Statut', jobTitle: 'Fonction', company: 'Entreprise' };
-const FIELD_ORDER = ['firstName', 'lastName', 'email', 'department', 'status', 'jobTitle', 'company'];
-const STATUS_LABEL: Record<string, string> = { ACTIVE: 'Actif', INACTIVE: 'Inactif' };
+const FIELD_LABEL: Record<string, string> = { firstName: tx('Prénom'), lastName: tx('Nom'), email: tx('Adresse e-mail'), department: tx('Département'), status: tx('Statut'), jobTitle: tx('Fonction'), company: tx('Entreprise'), orgUnitPath: tx('Unité organisationnelle') };
+const FIELD_ORDER = ['firstName', 'lastName', 'email', 'department', 'status', 'jobTitle', 'company', 'orgUnitPath'];
+const STATUS_LABEL: Record<string, string> = { ACTIVE: tx('Actif'), INACTIVE: tx('Inactif') };
 const TITLE: Record<string, string> = {
-  CREATED: 'Ajout dans Humely',
-  UPDATED: 'Fiche modifiée',
-  STATUS_CHANGED: 'Statut modifié',
-  GROUPS_CHANGED: 'Groupes modifiés',
-  ARCHIVED: 'Supprimé de la liste (archivé)',
-  RESTORED: 'Restauré',
-  LINKED_TO_DIRECTORY: 'Relié à Microsoft Entra',
+  CREATED: tx('Ajout dans Humely'),
+  UPDATED: tx('Fiche modifiée'),
+  STATUS_CHANGED: tx('Statut modifié'),
+  GROUPS_CHANGED: tx('Groupes modifiés'),
+  ARCHIVED: tx('Supprimé de la liste (archivé)'),
+  RESTORED: tx('Restauré'),
+  LINKED_TO_DIRECTORY: tx('Relié à Microsoft Entra'),
 };
 const REASON: Record<string, string> = {
-  DIRECTORY_DISABLED: 'Compte désactivé dans Microsoft Entra',
-  DIRECTORY_REMOVED: 'Compte supprimé de Microsoft Entra',
-  DEPARTMENT_RULE: 'Selon son département (groupe automatique)',
-  GROUP_DELETED: 'Le groupe a été supprimé',
+  DIRECTORY_DISABLED: tx('Compte désactivé dans Microsoft Entra'),
+  DIRECTORY_REMOVED: tx('Compte supprimé de Microsoft Entra'),
+  DEPARTMENT_RULE: tx('Selon son département (groupe automatique)'),
+  GROUP_DELETED: tx('Le groupe a été supprimé'),
 };
 
-const shown = (field: string, value: string | null) => (value === null ? '—' : field === 'status' ? STATUS_LABEL[value] ?? value : value);
+const shown = (field: string, value: string | null, t: Translator) => (value === null ? '—' : field === 'status' ? (STATUS_LABEL[value] ? t(STATUS_LABEL[value]) : value) : value);
 
 /** Who did it, in words. */
-export function describeActor(event: Pick<HistoryEvent, 'source' | 'actor'>): string {
+export function describeActor(event: Pick<HistoryEvent, 'source' | 'actor'>, t: Translator = inFrench): string {
   const person = event.actor ? event.actor.name || event.actor.email : null;
-  if (event.source === 'DIRECTORY') return 'Microsoft Entra (synchronisation)';
-  if (event.source === 'AUTOMATIC') return 'Automatique';
-  if (event.source === 'IMPORT') return person ? `Import CSV par ${person}` : 'Import CSV';
+  if (event.source === 'DIRECTORY') return t('Microsoft Entra (synchronisation)');
+  if (event.source === 'AUTOMATIC') return t('Automatique');
+  if (event.source === 'IMPORT') return person ? t('Import CSV par {person}', { person }) : t('Import CSV');
   return person ?? 'Humely';
 }
 
 /** A title and the lines of what changed. A creation lists the values set, without "— →". */
-export function describeEvent(event: HistoryEvent): { title: string; lines: string[]; reason: string | null; by: string } {
+export function describeEvent(event: HistoryEvent, t: Translator = inFrench): { title: string; lines: string[]; reason: string | null; by: string } {
   const fields = event.changes.fields ?? {};
   const creation = event.action === 'CREATED';
   const lines = FIELD_ORDER.filter((f) => f in fields).map((f) => {
     const { from, to } = fields[f];
-    return creation || from === null && event.action === 'LINKED_TO_DIRECTORY' ? `${FIELD_LABEL[f] ?? f} : ${shown(f, to)}` : `${FIELD_LABEL[f] ?? f} : ${shown(f, from)} → ${shown(f, to)}`;
+    const label = FIELD_LABEL[f] ? t(FIELD_LABEL[f]) : f;
+    return creation || from === null && event.action === 'LINKED_TO_DIRECTORY' ? t('{label} : {value}', { label, value: shown(f, to, t) }) : t('{label} : {from} → {to}', { label, from: shown(f, from, t), to: shown(f, to, t) });
   });
-  for (const g of event.changes.groupsAdded ?? []) lines.push(`Ajouté au groupe « ${g.name} »`);
-  for (const g of event.changes.groupsRemoved ?? []) lines.push(`Retiré du groupe « ${g.name} »`);
-  const reason = event.changes.reason ? REASON[event.changes.reason] ?? null : null;
-  return { title: TITLE[event.action] ?? 'Modification', lines, reason, by: describeActor(event) };
+  for (const g of event.changes.groupsAdded ?? []) lines.push(t('Ajouté au groupe « {name} »', { name: g.name }));
+  for (const g of event.changes.groupsRemoved ?? []) lines.push(t('Retiré du groupe « {name} »', { name: g.name }));
+  const reason = event.changes.reason && REASON[event.changes.reason] ? t(REASON[event.changes.reason]) : null;
+  return { title: TITLE[event.action] ? t(TITLE[event.action]) : t('Modification'), lines, reason, by: describeActor(event, t) };
 }

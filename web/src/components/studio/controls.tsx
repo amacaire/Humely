@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown } from 'lucide-react';
-import { useId, useState, type ReactNode } from 'react';
+import { createContext, useContext, useId, useState, type ReactNode } from 'react';
 
 // The Studio's form controls. One look for every property: a small label above, a control below, no chrome of its own — the
 // panel decides the rhythm. Everything is keyboard-operable and labelled for assistive technology.
@@ -10,12 +10,24 @@ const field = 'h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 tex
 export const fieldClass = field;
 const label = 'mb-1 block text-[11px] font-semibold text-slate-500 dark:text-slate-400';
 
+/** Which of a block's tabs is showing: a Section belonging to another tab renders nothing. `null` (no provider) shows every Section — the page-wide settings have no tabs. */
+export type PanelGroup = 'content' | 'style' | 'layout';
+export const PanelTabContext = createContext<PanelGroup | null>(null);
+const SECTION_GROUP: Record<string, PanelGroup> = {
+  Texte: 'style', Typographie: 'style', Apparence: 'style', Style: 'style', Dimensions: 'style', Ligne: 'style', Espacement: 'style', 'Style d’une colonne': 'style',
+  'Espacement et fond': 'layout', Avancé: 'layout',
+};
+/** Everything not named above — what the block says or links to — is its content. */
+export const groupOfSection = (title: string): PanelGroup => SECTION_GROUP[title] ?? 'content';
+
 /** A collapsible group of properties. Essentials sit in open sections; the rarely-needed ones in a closed "Avancé". */
 export function Section({ title, defaultOpen = true, count, open: controlledOpen, onOpenChange, children }: { title: string; defaultOpen?: boolean; count?: number; /** Controlled mode: the caller owns the open state (e.g. to open a section by itself when it has something to say). */ open?: boolean; onOpenChange?: (open: boolean) => void; children: ReactNode }) {
   const [innerOpen, setInnerOpen] = useState(defaultOpen);
   const open = controlledOpen ?? innerOpen;
   const setOpen = (next: boolean) => { setInnerOpen(next); onOpenChange?.(next); };
   const id = useId();
+  const active = useContext(PanelTabContext);
+  if (active !== null && groupOfSection(title) !== active) return null;
   return (
     <section className="border-b border-slate-100 dark:border-slate-800">
       <h3>
@@ -119,5 +131,25 @@ export function Switch({ label: text, hint, checked, onChange }: { label: string
 export function IconButton({ label: text, onClick, disabled, children, active = false, danger = false, shortcut }: { label: string; onClick: () => void; disabled?: boolean; children: ReactNode; active?: boolean; danger?: boolean; shortcut?: string }) {
   return (
     <button type="button" onClick={onClick} disabled={disabled} aria-label={text} title={shortcut ? `${text} (${shortcut})` : text} className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg outline-none transition focus-visible:ring-2 focus-visible:ring-violet-400 disabled:cursor-not-allowed disabled:opacity-30 ${danger ? 'text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10' : active ? 'bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200'}`}>{children}</button>
+  );
+}
+
+const SPACING_PRESETS = [{ label: 'Aucun', value: 0 }, { label: 'Serré', value: 4 }, { label: 'Normal', value: 8 }, { label: 'Aéré', value: 24 }] as const;
+
+/** Space around a block, said the way a person would: a preset for the usual cases, and the exact top, bottom and side values when wanted. */
+export function SpacingField({ top, bottom, side, onChange }: { top: number; bottom: number; side: number; onChange: (change: { paddingTop?: number; paddingBottom?: number; paddingX?: number }) => void }) {
+  const clamp = (n: number) => Math.min(120, Math.max(0, Math.round(n)));
+  const preset = top === bottom ? SPACING_PRESETS.find((p) => p.value === top)?.value ?? null : null;
+  const number = (name: string, value: number, key: 'paddingTop' | 'paddingBottom' | 'paddingX') => (
+    <label className="block">
+      <span className="mb-1 block text-center text-[11px] font-semibold text-slate-500 dark:text-slate-400">{name}</span>
+      <input type="number" min={0} max={120} step={4} value={value} onChange={(e) => { const n = Number(e.target.value); if (!Number.isNaN(n)) onChange({ [key]: clamp(n) }); }} className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-center text-[13px] tabular-nums outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-400/25 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" />
+    </label>
+  );
+  return (
+    <div className="space-y-2.5">
+      <Segmented label="Espace autour du bloc" value={preset ?? -1} options={SPACING_PRESETS.map((p) => ({ value: p.value as number, label: p.label }))} onChange={(v) => { if (v >= 0) onChange({ paddingTop: v, paddingBottom: v }); }} />
+      <div className="grid grid-cols-3 gap-2">{number('Haut', top, 'paddingTop')}{number('Bas', bottom, 'paddingBottom')}{number('Côtés', side, 'paddingX')}</div>
+    </div>
   );
 }

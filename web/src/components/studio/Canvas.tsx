@@ -6,13 +6,14 @@ import { findBlock, blockSummary, type DropTarget } from '../../lib/studio/doc-o
 import { domId, resolveDrop, type Rects } from '../../lib/studio/drag';
 import type { TemplateBlockDocument } from '../../lib/template-blocks';
 import { IconButton } from './controls';
-import { DEVICE_PRESETS, MAX_FRAME_WIDTH, MIN_FRAME_WIDTH, type DeviceId } from './devices';
+import { MAX_FRAME_WIDTH, MIN_FRAME_WIDTH, presetsFor, type DeviceId, type StudioKind } from './devices';
 import { buildFrameDocument, type FrameMessage } from './bridge';
 import { useDrag, type DragPayload } from './drag-manager';
 
 export type CanvasKey = { key: string; ctrl: boolean; meta: boolean; shift: boolean; alt: boolean };
 
 type Props = {
+  kind: StudioKind;
   doc: TemplateBlockDocument;
   html: string | null;
   renderError: string | null;
@@ -45,7 +46,7 @@ const FRAME_SRCDOC = buildFrameDocument();
  * width — so media queries, stacking and "hide on mobile" are the recipient's, not an approximation. Selection, hover and
  * drop indicators are drawn HERE, from the rectangles the frame reports, so nothing is injected into the previewed page itself.
  */
-function CanvasImpl({ doc, html, renderError, mode, device, frameWidth, onFrameWidth, fit, selectedId, hiddenIds, onSelect, onEditRequest, onActivate, onKey, onOverflow, onDuplicate, onDelete, onNudge, canNudge, emptyHint, pageBackground }: Props) {
+function CanvasImpl({ kind, doc, html, renderError, mode, device, frameWidth, onFrameWidth, fit, selectedId, hiddenIds, onSelect, onEditRequest, onActivate, onKey, onOverflow, onDuplicate, onDelete, onNudge, canNudge, emptyHint, pageBackground }: Props) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -58,10 +59,15 @@ function CanvasImpl({ doc, html, renderError, mode, device, frameWidth, onFrameW
 
   // A tablet or a phone has a real screen height, so the frame keeps it. A desktop browser window has no fixed height: its frame
   // takes the room the stage has (never less than a laptop's 560 px), so the page is as large as it can be while editing.
-  const deviceHeight = DEVICE_PRESETS[device].height;
-  const fillsStage = device === 'desktop' && fit && stage.w > 0;
+  const presets = presetsFor(kind);
+  const deviceHeight = presets[device].height;
+  // Less margin around the page on a small screen: every pixel there is the message's own.
+  const gutter = stage.w > 0 && stage.w < 600 ? 24 : 48;
+  // A frame as wide as the stage is the phone in the person's hand: it takes the room there is, like a computer window, instead of a fixed phone height that would shrink it.
+  const phoneOwn = device === 'mobile' && stage.w > 0 && frameWidth >= stage.w - 48;
+  const fillsStage = (device === 'desktop' || phoneOwn) && fit && stage.w > 0;
   // Fit: shrink to the stage so the whole device is visible; otherwise 100% (the stage scrolls).
-  const scale = fit && stage.w > 0 ? Math.min(1, (stage.w - 48) / frameWidth, fillsStage ? Infinity : (stage.h - 72) / deviceHeight) : 1;
+  const scale = fit && stage.w > 0 ? Math.min(1, (stage.w - gutter) / frameWidth, fillsStage ? Infinity : (stage.h - 72) / deviceHeight) : 1;
   // Rounded DOWN: a fraction of a pixel too tall is what used to make a scrollbar appear, which narrows the stage, which changes
   // the scale, which changes this height again: an endless resize loop. In fit mode the stage never scrolls (see its class below).
   const frameHeight = fillsStage ? Math.max(560, Math.floor((stage.h - 72) / scale)) : deviceHeight;
@@ -159,12 +165,9 @@ function CanvasImpl({ doc, html, renderError, mode, device, frameWidth, onFrameW
 
   return (
     <div ref={stageRef} className={`relative min-h-0 flex-1 ${fit ? 'overflow-hidden' : 'overflow-auto'} bg-[radial-gradient(circle_at_1px_1px,rgba(100,116,139,0.18)_1px,transparent_0)] [background-size:18px_18px] bg-slate-100 dark:bg-slate-950 dark:[background-image:radial-gradient(circle_at_1px_1px,rgba(148,163,184,0.12)_1px,transparent_0)]`}>
-      <div className="mx-auto flex min-h-full w-fit flex-col items-center px-6 pb-6 pt-5">
-        <div className="mb-2 flex items-center gap-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-          <span className="font-semibold text-slate-700 dark:text-slate-300">{DEVICE_PRESETS[device].label}</span>
-          <span className="tabular-nums">{frameWidth} × {frameHeight}</span>
-          {scale < 1 && <span className="tabular-nums">· {Math.round(scale * 100)} %</span>}
-        </div>
+      <div className="mx-auto flex min-h-full w-fit flex-col items-center px-3 pb-4 pt-4 sm:px-6 sm:pb-6 sm:pt-5">
+        {/* The device and its width are in the bar above; only a reduction needs saying, because it changes how big everything looks. */}
+        <p className={`mb-2 h-4 text-[11px] font-medium tabular-nums text-slate-500 dark:text-slate-400 ${scale < 1 ? '' : 'invisible'}`} aria-hidden={scale >= 1}>Aperçu réduit à {Math.round(scale * 100)} % ({frameWidth} px)</p>
 
         <div className="relative" style={{ width: wrapperW + 10, height: wrapperH }}>
           <div ref={frameRef} className="absolute left-0 top-0 overflow-hidden rounded-xl bg-white shadow-[0_8px_30px_rgba(15,23,42,0.14)] ring-1 ring-slate-300/70 dark:ring-slate-700" style={{ width: wrapperW, height: wrapperH }}>

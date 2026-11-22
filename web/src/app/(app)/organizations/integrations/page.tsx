@@ -98,7 +98,7 @@ export default function IntegrationsPage() {
   const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
+    <div className="mx-auto max-w-[1450px] space-y-5">
       <div>
         <h2 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-slate-100">Intégrations</h2>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">API partenaire et webhooks, pour relier votre outil de gestion (PSA, CRM) à vos clients.</p>

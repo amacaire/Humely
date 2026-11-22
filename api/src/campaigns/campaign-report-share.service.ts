@@ -4,6 +4,11 @@ import { DatabaseService } from '../db/database.service';
 import { campaigns, organizations } from '../db/schema';
 import { generateSecureToken, hashToken } from '../common/tokens';
 import { CampaignAnalyticsService } from './campaign-analytics.service';
+import { toPublicReport } from './public-report';
+import { ReportsService } from '../reports/reports.service';
+import { PrivacySettingsService } from '../privacy/privacy-settings.service';
+import { THRESHOLDS } from '../reports/thresholds';
+import { SAMPLE_POLICY } from '../reports/reliability';
 import { DEFAULT_SHARE_DURATION_DAYS, isShareActive, shareExpiresAt, type ShareDurationDays } from './report-share-expiry';
 
 /**
@@ -15,18 +20,19 @@ import { DEFAULT_SHARE_DURATION_DAYS, isShareActive, shareExpiresAt, type ShareD
  * there is deliberately no way to have two valid links to the same campaign at once. Every link also expires (7, 30 or 90
  * days, report-share-expiry.ts): an expired link answers exactly like a revoked one.
  *
- * What a holder of the link can see is exactly CampaignAnalyticsService.getReport()'s own
- * shape — funnel, KPIs, behavior breakdown, narrative, insights — which already contains zero
- * recipient-level data (no name, no e-mail, no individual rows) by construction. This service
- * never exposes anything getReport() doesn't already return to an authenticated viewer; it only
- * adds the organization's own name/logo, since a report shown to an outside stakeholder should
- * say whose results they are.
+ * What a holder of the link can see is assembled by ALLOW-LIST in public-report.ts — never the raw report. It holds
+ * the campaign's aggregate figures, the analysis the rules engine draws from them, and the organisation's own name/logo (a
+ * report shown to an outside stakeholder should say whose results they are). It holds no name, no e-mail, no id, nothing about
+ * another campaign or group — and, because a figure on a handful of people is almost an individual result, no figure at all
+ * under the organisation's confidentiality threshold.
  */
 @Injectable()
 export class CampaignReportShareService {
   constructor(
     private readonly database: DatabaseService,
     private readonly analytics: CampaignAnalyticsService,
+    private readonly reports: ReportsService,
+    private readonly privacy: PrivacySettingsService,
   ) {}
 
   private get db() {
@@ -90,7 +96,17 @@ export class CampaignReportShareService {
       throw new GoneException({ statusCode: 410, code: 'INVALID', message: 'Ce lien n’est plus valide.' });
     }
 
-    const report = await this.analytics.getReport(row.organizationId, row.campaignId);
-    return { organization: { name: row.orgName, logoDataUrl: row.orgLogo }, ...report };
+    // The reader of a public link may not see individuals: the organisation's threshold applies, exactly as for a reader limited to some groups.
+    const minGroupSize = await this.privacy.minGroupSize(row.organizationId);
+    const report = await this.analytics.getReport(row.organizationId, row.campaignId, { hideBelow: minGroupSize });
+    const analysis = !report.privacy.suppressed && report.kpis.sent > 0 ? await this.reports.getPublicCampaignAnalysis(row.organizationId, row.campaignId) : null;
+    return toPublicReport({
+      now: new Date(),
+      organization: { name: row.orgName, logoDataUrl: row.orgLogo },
+      minGroupSize,
+      report,
+      analysis,
+      constants: { thresholds: THRESHOLDS, samplePolicy: SAMPLE_POLICY },
+    });
   }
 }

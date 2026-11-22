@@ -39,7 +39,6 @@ Vérifié par les tests sur toutes les pages publiques, hors commentaires de cod
 | Un DPA présenté comme une fonction | Il n'existe pas encore et n'est pas prêt à signer (décision Q40). Seule exception : le repère orange « [à compléter] » visible des pages juridiques |
 | « Vous serez conforme », « conformité garantie » | Humely contribue à une démarche, ne la garantit pas (pages Conformité) |
 | « Offre Académie », « Essayer Académie » | Plan retiré |
-| « Vérification gratuite des fuites de mots de passe » | L'outil autonome a été retiré (`password-health/settings.ts`) |
 | Un lieu d'hébergement, un canal de support, un SLA | Décisions ouvertes (hébergeur non choisi) |
 
 ## 4. Ce qui est vrai aujourd'hui mais **ne doit pas être publié encore**

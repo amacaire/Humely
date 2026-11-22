@@ -7,18 +7,42 @@ import { useToast } from '../../lib/toast-context';
 import { Modal } from '../ui/Modal';
 import { fieldClass } from './controls';
 
-/** The person's own bookmarks of pages and e-mails (personal: nobody else sees them), shared with the asset library's key. */
-export function useTemplateFavorites(kind: 'page' | 'email') {
+type Favorites = { page: string[]; email: string[]; asset: string[]; scenario: string[] };
+const FAVORITES_KEY = ['studio-favorites'];
+
+/**
+ * The person's own bookmarks of pages, e-mails and library scenarios (personal: nobody else sees them), shared with the asset library's key. A toggle shows at once (the star does not wait for the
+ * server) and is put back, with a message, if the server refuses; the saved list is read again afterwards either way, so what is displayed is always what is stored.
+ */
+export function useTemplateFavorites(kind: 'page' | 'email' | 'scenario') {
   const queryClient = useQueryClient();
   const toast = useToast();
-  const query = useQuery<{ page: string[]; email: string[]; asset: string[] }>({ queryKey: ['studio-favorites'], queryFn: () => apiFetch('/studio/favorites') });
+  const query = useQuery<Favorites>({ queryKey: FAVORITES_KEY, queryFn: () => apiFetch('/studio/favorites') });
   const ids = new Set(query.data?.[kind] ?? []);
   const toggle = useMutation({
-    mutationFn: (id: string) => apiFetch(`/studio/favorites/${kind}/${id}`, { method: ids.has(id) ? 'DELETE' : 'PUT' }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['studio-favorites'] }),
-    onError: (cause) => toast.error(cause instanceof Error ? cause.message : 'Action impossible'),
+    mutationFn: ({ id, on }: { id: string; on: boolean }) => apiFetch(`/studio/favorites/${kind}/${id}`, { method: on ? 'PUT' : 'DELETE' }),
+    onMutate: async ({ id, on }) => {
+      await queryClient.cancelQueries({ queryKey: FAVORITES_KEY });
+      const before = queryClient.getQueryData<Favorites>(FAVORITES_KEY);
+      if (before) queryClient.setQueryData<Favorites>(FAVORITES_KEY, { ...before, [kind]: on ? [...new Set([...(before[kind] ?? []), id])] : (before[kind] ?? []).filter((x) => x !== id) });
+      return { before };
+    },
+    onError: (cause, _vars, context) => {
+      if (context?.before) queryClient.setQueryData(FAVORITES_KEY, context.before);
+      toast.error(cause instanceof Error ? cause.message : 'Action impossible');
+    },
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: FAVORITES_KEY }),
   });
-  return { ids, toggle: (id: string) => toggle.mutate(id) };
+  return {
+    ids,
+    /** Loaded: until then a star would show "not a favourite" for something that may be one. */
+    ready: query.isSuccess,
+    failed: query.isError,
+    toggle: (id: string) => {
+      const current = queryClient.getQueryData<Favorites>(FAVORITES_KEY)?.[kind] ?? [];
+      toggle.mutate({ id, on: !current.includes(id) });
+    },
+  };
 }
 
 /** Quick rename from the library, without opening the editor or resending the document. */

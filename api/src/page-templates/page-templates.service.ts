@@ -67,15 +67,16 @@ export class PageTemplatesService {
     return { html: wrapLandingDocument({ title: template.name, body: withInertForm }) };
   }
 
-  /** How many campaigns (any status, any organization — a template's global track record) have
-   * ever used each of these templates. A simple, cheap signal of real-world trust/popularity that
-   * costs nothing beyond an existing foreign key — no new table needed. */
-  private async withUsageCounts<T extends { id: string }>(rows: T[]): Promise<(T & { usageCount: number })[]> {
+  /** How many campaigns (any status) have ever used each of these templates — a cheap signal that costs nothing beyond an existing
+   * foreign key.
+   * `organizationId`: the campaigns of THAT organisation only (a shared platform template is used by every tenant: counting all of
+   * them told each organisation how many campaigns the others ran with it); `null` = the platform admin's global count. */
+  private async withUsageCounts<T extends { id: string }>(rows: T[], organizationId: string | null): Promise<(T & { usageCount: number })[]> {
     if (rows.length === 0) return [];
     const counts = await this.database.client
       .select({ templateId: campaigns.landingPageTemplateId, count: sql<number>`count(*)` })
       .from(campaigns)
-      .where(inArray(campaigns.landingPageTemplateId, rows.map((r) => r.id)))
+      .where(and(inArray(campaigns.landingPageTemplateId, rows.map((r) => r.id)), organizationId ? eq(campaigns.organizationId, organizationId) : undefined))
       .groupBy(campaigns.landingPageTemplateId);
     const byId = new Map(counts.map((c) => [c.templateId, Number(c.count)]));
     return rows.map((row) => ({ ...row, usageCount: byId.get(row.id) ?? 0 }));
@@ -93,7 +94,7 @@ export class PageTemplatesService {
       .from(pageTemplates)
       .where(or(and(isNull(pageTemplates.organizationId), eq(pageTemplates.isActive, true)), ownVisibility))
       .orderBy(desc(pageTemplates.createdAt));
-    return this.withUsageCounts(rows);
+    return this.withUsageCounts(rows, organizationId);
   }
 
   async get(organizationId: string, id: string) {
@@ -258,7 +259,7 @@ export class PageTemplatesService {
   async duplicate(organizationId: string, userId: string, id: string) {
     const source = await this.get(organizationId, id);
     return this.insertTrustedCopy(organizationId, userId, {
-      name: `${source.name} (copie)`,
+      name: `${source.name} (copie)`.slice(0, 255),
       description: source.description,
       category: source.category,
       contentType: source.contentType,
@@ -300,7 +301,7 @@ export class PageTemplatesService {
       .from(pageTemplates)
       .where(isNull(pageTemplates.organizationId))
       .orderBy(desc(pageTemplates.createdAt));
-    return this.withUsageCounts(rows);
+    return this.withUsageCounts(rows, null);
   }
 
   async adminCreate(userId: string, input: CreatePageTemplateDto) {

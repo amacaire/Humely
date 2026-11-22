@@ -7,7 +7,9 @@ export function charsetOf(password: string): Charset {
     lower: /\p{Ll}/u.test(password),
     upper: /\p{Lu}/u.test(password),
     digit: /\d/.test(password),
-    symbol: /[^\p{L}\d]/u.test(password),
+    // Anything that is not a cased letter or a digit: letters of scripts without case (Chinese, Arabic, Hebrew…) count here too, otherwise
+    // such a password would have an alphabet of size 0 and be estimated at a single guess.
+    symbol: /[^\p{Ll}\p{Lu}\d]/u.test(password),
   };
 }
 

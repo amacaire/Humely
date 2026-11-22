@@ -2,6 +2,7 @@
 
 import { X } from 'lucide-react';
 import { useEffect } from 'react';
+import { useT } from '../../lib/i18n';
 
 /** Right-side slide-over. Preferred over a full page navigation for "check one record, then keep
  * working the list" flows — the list stays mounted (filters, scroll position, selection) behind
@@ -21,6 +22,7 @@ export function Drawer({
   children: React.ReactNode;
   footer?: React.ReactNode;
 }) {
+  const t = useT();
   useEffect(() => {
     if (!open) return;
     function onKeyDown(event: KeyboardEvent) {
@@ -33,7 +35,7 @@ export function Drawer({
   return (
     <div className={`fixed inset-0 z-[90] ${open ? '' : 'pointer-events-none'}`} aria-hidden={!open}>
       <button
-        aria-label="Fermer"
+        aria-label={t('Fermer')}
         onClick={onClose}
         className={`absolute inset-0 bg-slate-950/30 backdrop-blur-[1px] transition-opacity duration-200 ${open ? 'opacity-100' : 'opacity-0'}`}
       />
@@ -45,7 +47,7 @@ export function Drawer({
             <h3 className="truncate text-base font-bold text-slate-950 dark:text-slate-100">{title}</h3>
             {subtitle && <div className="mt-1 text-xs text-slate-400 dark:text-slate-500">{subtitle}</div>}
           </div>
-          <button onClick={onClose} aria-label="Fermer" className="shrink-0 rounded-lg p-1.5 text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 dark:hover:text-slate-400">
+          <button onClick={onClose} aria-label={t('Fermer')} className="shrink-0 rounded-lg p-1.5 text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 dark:hover:text-slate-400">
             <X size={17} />
           </button>
         </div>

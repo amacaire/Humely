@@ -281,7 +281,7 @@ export class CampaignAnalyticsService {
   async getRecipients(
     organizationId: string,
     campaignId: string,
-    options: { search?: string; badge?: string; sort?: string; page?: number; pageSize?: number; scopedIds?: string[] | null },
+    options: { search?: string; badge?: string; sort?: string; page?: number; pageSize?: number; scopedIds?: string[] | null; all?: boolean },
   ) {
     await this.assertOwned(organizationId, campaignId);
     let rows = await this.recipientFlags(organizationId, [campaignId]);
@@ -333,9 +333,12 @@ export class CampaignAnalyticsService {
       return a.name.localeCompare(b.name);
     });
 
-    const page = Math.max(1, options.page ?? 1);
-    const pageSize = Math.min(100, Math.max(1, options.pageSize ?? 25));
     const total = items.length;
+    // The export takes everyone (`all`); a screen gets pages of at most 100. Anything that is not a whole number falls back to the default.
+    if (options.all) return { items, total, page: 1, pageSize: total };
+    const whole = (value: number | undefined, fallback: number) => (Number.isFinite(value) ? Math.floor(value as number) : fallback);
+    const page = Math.max(1, whole(options.page, 1));
+    const pageSize = Math.min(100, Math.max(1, whole(options.pageSize, 25)));
     const start = (page - 1) * pageSize;
 
     return { items: items.slice(start, start + pageSize), total, page, pageSize };
@@ -359,7 +362,8 @@ export class CampaignAnalyticsService {
   }
 
   async exportRecipientsCsv(organizationId: string, campaignId: string, scopedIds: string[] | null = null): Promise<string> {
-    const { items } = await this.getRecipients(organizationId, campaignId, { pageSize: 100000, scopedIds });
+    // Every recipient: the page size of a screen (100 at most) silently cut the export to its first 100 rows.
+    const { items } = await this.getRecipients(organizationId, campaignId, { all: true, scopedIds });
     const header = ['Nom', 'Email', 'Statut', 'Ouvert', 'Cliqué', 'Page visitée', 'Identifiants compromis', 'Signalé', 'Comportement', 'Robustesse du mot de passe saisi', 'Dernière interaction'];
     // Names and addresses come from imports and directory syncs: every cell goes through the formula-injection guard.
     const escape = (value: string) => csvCell(value);

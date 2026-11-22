@@ -9,18 +9,16 @@ import { PricingComparisonTable } from '../../../components/marketing/PricingCom
 import { MarketingMotion } from '../../../components/marketing/MarketingMotion';
 
 export const metadata: Metadata = {
-  title: "Tarifs Humely · Calculateur et comparatif des offres",
-  description: 'Configurez votre effectif dans le calculateur pour voir le coût exact, mensuel ou annuel, et comparez en détail ce qui est inclus dans chaque offre Humely.',
+  title: "Tarifs Humely · Essentiel, Pro et Entreprise",
+  description: 'Trois offres à prix affiché, calculées selon votre nombre de collaborateurs : voyez le coût exact, mensuel ou annuel, et comparez ce qui est inclus dans Essentiel, Pro et Entreprise.',
   alternates: { canonical: '/tarification' },
 };
 
 /**
- * Deliberately minimal: the calculator and the detailed comparison (the "benchmark") — no hero, no
- * FAQ, no closing pitch. The narrative case for Humely already lives on the homepage and the three
- * product pages; this page's only job is letting someone who already wants pricing get straight to it.
- * The "which offer fits me" questionnaire (PricingTools → PricingAdvisor) stays collapsed behind a
- * discreet button under the plan cards — most visitors configuring a headcount already know which
- * plan they want; the advisor is for the minority who don't, not a mandatory step in the middle.
+ * Deliberately minimal: the calculator (one headcount, three plans priced by the same engine Stripe is asked to charge from), the detailed
+ * comparison, the quote band for what the published prices do not cover, the pricing FAQ. The narrative case for Humely lives on the
+ * homepage and the product pages; this page's job is letting someone who already wants pricing get straight to it. The "which offer fits me"
+ * questionnaire (PricingTools → PricingAdvisor) stays collapsed behind a discreet button under the plan cards.
  */
 const PRICING_FAQ = FAQ_CATEGORIES.find((c) => c.id === 'tarification')?.entries ?? [];
 
@@ -32,14 +30,13 @@ export default function TarificationPage() {
       <MarketingHeader current="tarifs" />
 
       <div id="contenu">
-        <p className="border-b border-indigo-100 bg-indigo-50/70 px-6 py-3 text-center text-sm text-indigo-900">Essai de 14 jours · aucune carte bancaire demandée à l’inscription · montants hors taxes</p>
         <PricingTools />
 
         <section aria-labelledby="devis-titre" className="border-t border-slate-200">
           <div className="mx-auto flex max-w-[76rem] flex-col gap-6 px-6 py-12 md:flex-row md:items-center md:justify-between">
             <div className="max-w-2xl">
-              <h2 id="devis-titre" className="text-xl font-bold tracking-tight text-slate-900">Un volume important, des besoins particuliers, plusieurs organisations à gérer ?</h2>
-              <p className="mt-2 leading-7 text-slate-600">Parlez-nous de votre situation : nous vous répondons généralement en moins d’un jour ouvré.</p>
+              <h2 id="devis-titre" className="text-xl font-bold tracking-tight text-slate-900">Plus de 2 000 collaborateurs, plusieurs organisations à gérer, des conditions de contrat particulières ?</h2>
+              <p className="mt-2 leading-7 text-slate-600">Les prix affichés couvrent la grande majorité des cas. Pour le reste, parlez-nous de votre situation : nous vous répondons généralement en moins d’un jour ouvré.</p>
             </div>
             <Link href="/contact?sujet=devis" className="inline-flex shrink-0 items-center justify-center rounded-full border border-slate-300 bg-white px-7 py-3.5 font-semibold text-slate-800 hover:border-indigo-300 hover:text-indigo-700">Demander un devis</Link>
           </div>
@@ -47,9 +44,9 @@ export default function TarificationPage() {
 
         <section data-reveal id="comparatif" aria-labelledby="comparatif-titre" className="scroll-mt-24 bg-slate-50">
           <div className="mx-auto max-w-4xl px-6 py-24">
-            <p className="text-center text-xs font-bold uppercase tracking-[0.18em] text-violet-600">Comparatif détaillé</p>
+            <p className="text-center text-xs font-bold uppercase tracking-[0.18em] text-violet-700">Comparatif détaillé</p>
             <h2 id="comparatif-titre" className="mt-3 text-center text-3xl font-bold tracking-tight text-slate-900">Ce qui est inclus dans chaque offre</h2>
-            <p className="mx-auto mt-4 max-w-2xl text-center text-sm text-slate-600">Organisé par module Humely, pour retrouver directement ce que vous avez déjà exploré sur les pages produits.</p>
+            <p className="mx-auto mt-4 max-w-2xl text-center text-sm text-slate-600">Essentiel prouve, Pro pilote, Entreprise gouverne : chaque offre contient la précédente. Le détail est organisé par module Humely.</p>
             <div className="mt-10">
               <PricingComparisonTable />
             </div>

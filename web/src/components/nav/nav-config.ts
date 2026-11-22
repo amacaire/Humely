@@ -1,5 +1,6 @@
 import { AlertTriangle, BarChart3, BookOpen, CreditCard, Database, GraduationCap, HelpCircle, LayoutDashboard, Lock, Mail, MessageSquare, MonitorSmartphone, Repeat, ShieldHalf, SlidersHorizontal, Zap, type LucideIcon } from 'lucide-react';
 import { CONFIGURATION_ACCESS } from '../settings/settings-nav';
+import { tx } from '../../lib/i18n';
 
 export type NavItem = {
   label: string;
@@ -15,7 +16,7 @@ export type NavItem = {
 };
 
 // Its page needs "Voir le dashboard": without it the entry is hidden and the member lands elsewhere (lib/home-path.ts).
-const HOME: NavItem = { label: 'Tableau de bord', href: '/dashboard', icon: LayoutDashboard, permission: 'analytics.view' };
+const HOME: NavItem = { label: tx('Tableau de bord'), href: '/dashboard', icon: LayoutDashboard, permission: 'analytics.view' };
 
 /**
  * Organisation level entries, pinned at the bottom. "Configuration" is the organization's settings (members and roles included) and only
@@ -23,25 +24,25 @@ const HOME: NavItem = { label: 'Tableau de bord', href: '/dashboard', icon: Layo
  */
 // The platform-administration console is no longer part of the SaaS: it is its own build and origin (lib/app-surface.ts).
 export const FOOTER_ITEMS: NavItem[] = [
-  { label: 'Configuration', href: '/settings/organization', icon: SlidersHorizontal, anyPermission: CONFIGURATION_ACCESS },
-  { label: 'Aide', href: '/help', icon: HelpCircle },
+  { label: tx('Configuration'), href: '/settings/organization', icon: SlidersHorizontal, anyPermission: CONFIGURATION_ACCESS },
+  { label: tx('Aide'), href: '/help', icon: HelpCircle },
 ];
 
 /** The admin console's sidebar: its home and the very sections of its home page (app/(app)/admin/page.tsx), same labels and icons. */
 export const ADMIN_NAV_ITEMS: NavItem[] = [
-  { label: 'Administration', href: '/admin', icon: ShieldHalf, tone: 'admin' },
-  { label: 'Scénarios de simulation', href: '/admin/scenarios', icon: Repeat, tone: 'admin' },
-  { label: 'Pages de simulation système', href: '/admin/page-templates', icon: MonitorSmartphone, tone: 'admin' },
-  { label: 'Modèles d’e-mails système', href: '/admin/email-templates', icon: Mail, tone: 'admin' },
-  { label: 'Formations Humely', href: '/admin/formations', icon: GraduationCap, tone: 'admin' },
-  { label: 'Activités interactives', href: '/admin/activites', icon: Zap, tone: 'admin' },
-  { label: 'Modules par organisation', href: '/admin/organisations', icon: Lock, tone: 'admin' },
-  { label: 'Abonnements et droits', href: '/admin/commerce', icon: CreditCard, tone: 'admin' },
-  { label: 'Base de connaissance', href: '/admin/knowledge-base', icon: BookOpen, tone: 'admin' },
-  { label: 'Trafic & conversion', href: '/admin/analytics', icon: BarChart3, tone: 'admin' },
-  { label: 'Messages de contact', href: '/admin/contacts', icon: MessageSquare, tone: 'admin' },
-  { label: 'Sauvegardes', href: '/admin/backups', icon: Database, tone: 'admin' },
-  { label: 'Suppressions d’organisation', href: '/admin/deletion-requests', icon: AlertTriangle, tone: 'admin' },
+  { label: tx('Administration'), href: '/admin', icon: ShieldHalf, tone: 'admin' },
+  { label: tx('Scénarios de simulation'), href: '/admin/scenarios', icon: Repeat, tone: 'admin' },
+  { label: tx('Pages de simulation système'), href: '/admin/page-templates', icon: MonitorSmartphone, tone: 'admin' },
+  { label: tx('Modèles d’e-mails système'), href: '/admin/email-templates', icon: Mail, tone: 'admin' },
+  { label: tx('Formations Humely'), href: '/admin/formations', icon: GraduationCap, tone: 'admin' },
+  { label: tx('Activités interactives'), href: '/admin/activites', icon: Zap, tone: 'admin' },
+  { label: tx('Modules par organisation'), href: '/admin/organisations', icon: Lock, tone: 'admin' },
+  { label: tx('Abonnements et droits'), href: '/admin/commerce', icon: CreditCard, tone: 'admin' },
+  { label: tx('Base de connaissance'), href: '/admin/knowledge-base', icon: BookOpen, tone: 'admin' },
+  { label: tx('Trafic & conversion'), href: '/admin/analytics', icon: BarChart3, tone: 'admin' },
+  { label: tx('Messages de contact'), href: '/admin/contacts', icon: MessageSquare, tone: 'admin' },
+  { label: tx('Sauvegardes'), href: '/admin/backups', icon: Database, tone: 'admin' },
+  { label: tx('Suppressions d’organisation'), href: '/admin/deletion-requests', icon: AlertTriangle, tone: 'admin' },
 ];
 
 export const HOME_ITEM = HOME;

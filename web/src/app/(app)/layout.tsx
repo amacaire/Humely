@@ -10,6 +10,7 @@ import { useAuth, useRequireAuth } from '../../lib/auth-context';
 import { homePath } from '../../lib/home-path';
 import { useMemberAvatars } from '../../lib/member-avatars';
 import { applyTheme, watchSystemTheme, type ThemePreference } from '../../lib/theme';
+import { isLanguage, setLanguage, useLanguage, useLocale, useT } from '../../lib/i18n';
 import { OrgSwitcher, type MyOrganization } from '../../components/OrgSwitcher';
 import { OrgAvatar } from '../../components/OrgAvatar';
 import { NotificationBell } from '../../components/NotificationBell';
@@ -33,6 +34,8 @@ type Organization = { id: string; name: string; logoUrl?: string | null; status?
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const ready = useRequireAuth();
+  const t = useT();
+  const locale = useLocale();
   const { user, logout, hasPermission, switchOrganization } = useAuth();
   // One's own photo comes with the colleagues' (cached map), not with the session — see AuthService.toUserResponse.
   const memberAvatars = useMemberAvatars();
@@ -65,7 +68,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   // Personal (Settings → Mon compte → Préférences). "Système" is resolved against the OS at apply
   // time and kept live with a matchMedia listener while it stays the active choice — see lib/theme.ts.
-  const { data: preferences } = useQuery<{ theme: ThemePreference }>({
+  const { data: preferences } = useQuery<{ theme: ThemePreference; language?: string }>({
     queryKey: ['me', 'preferences'],
     queryFn: () => apiFetch('/me/preferences'),
     enabled: ready,
@@ -75,27 +78,41 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     applyTheme(preferences?.theme);
     return watchSystemTheme(preferences?.theme, () => applyTheme(preferences?.theme));
   }, [preferences?.theme]);
+  // The account's saved language wins over the one remembered in this browser (another person may have used it, or it was changed on another device).
+  useEffect(() => {
+    if (isLanguage(preferences?.language)) setLanguage(preferences.language);
+  }, [preferences?.language]);
+  const language = useLanguage();
+  useEffect(() => {
+    document.documentElement.lang = language;
+    return () => { document.documentElement.lang = 'fr'; };
+  }, [language]);
 
   const [menuOpen, setMenuOpen] = useState(false);
-  // Coming back from the Microsoft consent started in the quick start: reopen it, and confirm the connection once.
+  // Coming back from the Microsoft or Google consent started in the quick start: reopen it, and confirm the connection once.
   const [returnState] = useState(() => {
-    if (typeof window === 'undefined') return { open: false, connected: false, error: undefined as string | undefined };
+    if (typeof window === 'undefined') return { open: false, connected: false, provider: 'microsoft' as 'microsoft' | 'google', error: undefined as string | undefined };
     const params = new URLSearchParams(window.location.search);
-    return { open: params.get('quickstart') === '1', connected: params.get('microsoft') === 'connected', error: params.get('microsoft_error') ?? undefined };
+    const google = params.has('google') || params.has('google_error');
+    const connected = params.get('microsoft') === 'connected' || params.get('google') === 'connected' || params.get('google') === 'renewed';
+    return { open: params.get('quickstart') === '1', connected, provider: google ? ('google' as const) : ('microsoft' as const), error: params.get('microsoft_error') ?? params.get('google_error') ?? undefined };
   });
   const [welcomeOpen, setWelcomeOpen] = useState(returnState.open);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (!params.has('quickstart') && !params.has('microsoft') && !params.has('microsoft_error')) return;
+    // Only when the quick start is the one coming back: the integrations page reads (and cleans) its own parameters.
+    if (!params.has('quickstart')) return;
     params.delete('quickstart');
     params.delete('microsoft');
     params.delete('microsoft_error');
+    params.delete('google');
+    params.delete('google_error');
     const query = params.toString();
     window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}`);
   }, []);
 
   if (!ready) {
-    return <div className="flex min-h-screen items-center justify-center bg-[#f7f8fc] text-sm text-slate-400 dark:bg-slate-950 dark:text-slate-500">Chargement…</div>;
+    return <div className="flex min-h-screen items-center justify-center bg-[#f7f8fc] text-sm text-slate-400 dark:bg-slate-950 dark:text-slate-500">{t('Chargement…')}</div>;
   }
 
   const orgName = organization?.name ?? '…';
@@ -125,14 +142,14 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         {admin ? (
           <div className="flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50/70 px-2.5 py-2 dark:border-amber-900/60 dark:bg-amber-950/30">
             <ShieldHalf size={18} aria-hidden className="shrink-0 text-amber-600 dark:text-amber-400" />
-            <span className="min-w-0 flex-1"><span className="block truncate text-xs font-semibold text-slate-800 dark:text-slate-200">Console d’administration</span><span className="text-[10px] text-slate-500 dark:text-slate-400">Toutes les organisations</span></span>
+            <span className="min-w-0 flex-1"><span className="block truncate text-xs font-semibold text-slate-800 dark:text-slate-200">{t('Console d’administration')}</span><span className="text-[10px] text-slate-500 dark:text-slate-400">{t('Toutes les organisations')}</span></span>
           </div>
         ) : showOrgSwitcher ? (
           <OrgSwitcher organizations={myOrganizations ?? []} currentOrgId={orgId} currentOrgName={orgName} canCreate={Boolean(user?.canCreateOrganizations)} onSwitch={handleSwitch} placement="above" />
         ) : (
           <div className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 py-2 dark:border-slate-700 dark:bg-slate-800/50">
             <OrgAvatar id={orgId} name={orgName} logoUrl={organization?.logoUrl} />
-            <span className="min-w-0 flex-1"><span className="block truncate text-xs font-semibold text-slate-800 dark:text-slate-200">{orgName}</span><span className="text-[10px] text-slate-600 dark:text-slate-400">Organisation</span></span>
+            <span className="min-w-0 flex-1"><span className="block truncate text-xs font-semibold text-slate-800 dark:text-slate-200">{orgName}</span><span className="text-[10px] text-slate-600 dark:text-slate-400">{t('Organisation')}</span></span>
           </div>
         )}
       </div>
@@ -142,19 +159,19 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <ProductTourProvider enabled={!admin}>
     <div className="min-h-screen bg-[#f7f8fc] text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      <a href="#contenu" className="sr-only z-[100] rounded-lg bg-white px-4 py-2 text-xs font-semibold text-violet-700 shadow-lg focus:not-sr-only focus:fixed focus:left-4 focus:top-4 dark:bg-slate-900 dark:text-violet-300">Aller au contenu</a>
+      <a href="#contenu" className="sr-only z-[100] rounded-lg bg-white px-4 py-2 text-xs font-semibold text-violet-700 shadow-lg focus:not-sr-only focus:fixed focus:left-4 focus:top-4 dark:bg-slate-900 dark:text-violet-300">{t('Aller au contenu')}</a>
       <aside className="fixed inset-y-0 left-0 z-30 hidden h-screen w-[250px] flex-col border-r border-slate-200/80 bg-white lg:flex dark:border-slate-800 dark:bg-slate-900">{sidebar()}</aside>
       <MobileNavDrawer open={menuOpen} onClose={() => setMenuOpen(false)}>{sidebar(() => setMenuOpen(false))}</MobileNavDrawer>
       <main className="min-w-0 lg:pl-[250px]">
         <header className="sticky top-0 z-20 flex h-[72px] items-center justify-between gap-3 border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur-xl md:px-8 dark:border-slate-800 dark:bg-slate-900/90">
           <div className="flex min-w-0 shrink-0 items-center gap-3">
-            <button type="button" onClick={() => setMenuOpen(true)} aria-label="Ouvrir le menu" aria-haspopup="dialog" aria-expanded={menuOpen} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-600 outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-violet-400 lg:hidden dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"><Menu size={18} aria-hidden /></button>
+            <button type="button" onClick={() => setMenuOpen(true)} aria-label={t('Ouvrir le menu')} aria-haspopup="dialog" aria-expanded={menuOpen} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-600 outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-violet-400 lg:hidden dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"><Menu size={18} aria-hidden /></button>
           </div>
           {admin ? (
             <div className="flex shrink-0 items-center gap-3">
               <ThemeToggle />
               <span className="hidden text-sm text-slate-500 sm:inline dark:text-slate-400">{userLabel}</span>
-              <button type="button" onClick={logout} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 px-3 text-sm font-semibold text-slate-700 outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-violet-400 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"><LogOut size={15} aria-hidden />Se déconnecter</button>
+              <button type="button" onClick={logout} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 px-3 text-sm font-semibold text-slate-700 outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-violet-400 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"><LogOut size={15} aria-hidden />{t('Se déconnecter')}</button>
             </div>
           ) : (
             <div className="flex min-w-0 flex-1 items-center justify-end gap-3">
@@ -173,9 +190,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 md:px-8 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
             <span className="mx-auto flex max-w-[1450px] flex-wrap items-center gap-x-3 gap-y-1">
               <AlertTriangle size={14} aria-hidden className="shrink-0" />
-              <span className="font-semibold">Cette organisation est {organization.status === 'ARCHIVED' ? 'archivée' : 'suspendue'}</span>
-              <span>Les simulations, formations et envois sont à l’arrêt ; aucune donnée n’est supprimée.</span>
-              {user?.role === 'OWNER' ? <Link href={`/organizations/${organization.id}`} className="font-semibold underline underline-offset-2">La réactiver</Link> : <span>Son propriétaire peut la réactiver.</span>}
+              <span className="font-semibold">{organization.status === 'ARCHIVED' ? t('Cette organisation est archivée') : t('Cette organisation est suspendue')}</span>
+              <span>{t('Les simulations, formations et envois sont à l’arrêt ; aucune donnée n’est supprimée.')}</span>
+              {user?.role === 'OWNER' ? <Link href={`/organizations/${organization.id}`} className="font-semibold underline underline-offset-2">{t('La réactiver')}</Link> : <span>{t('Son propriétaire peut la réactiver.')}</span>}
             </span>
           </div>
         )}
@@ -185,9 +202,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <div role="alert" className="border-b border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 md:px-8 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200">
             <span className="mx-auto flex max-w-[1450px] flex-wrap items-center gap-x-3 gap-y-1">
               <AlertTriangle size={14} aria-hidden className="shrink-0" />
-              <span className="font-semibold">La suppression de cette organisation est demandée</span>
-              <span>Toutes ses données seront effacées à partir du {new Date(organization.deletionScheduledAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}.</span>
-              <Link href="/settings/organization/data" className="font-semibold underline underline-offset-2">Voir ou annuler la demande</Link>
+              <span className="font-semibold">{t('La suppression de cette organisation est demandée')}</span>
+              <span>{t('Toutes ses données seront effacées à partir du {date}.', { date: new Date(organization.deletionScheduledAt).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' }) })}</span>
+              <Link href="/settings/organization/data" className="font-semibold underline underline-offset-2">{t('Voir ou annuler la demande')}</Link>
             </span>
           </div>
         )}
@@ -195,7 +212,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <div id="contenu" tabIndex={-1} className={`mx-auto px-4 py-6 outline-none md:px-8 md:py-9 ${/^\/formations\/[^/]+\/edit$/.test(pathname) ? 'max-w-none' : 'max-w-[1450px]'}`}>{denied ? <AccessDenied /> : children}</div>
       </main>
       {/* Reopened from the quick-start button: closing it only hides the dialog, no setup state is changed. */}
-      <QuickStartDialog open={!admin && welcomeOpen && hasPermission('organization.settings.manage')} onStart={() => setWelcomeOpen(false)} onClose={() => setWelcomeOpen(false)} starting={false} notice={returnState.connected ? 'Votre annuaire Microsoft 365 est relié. Vous pouvez maintenant importer vos collaborateurs.' : undefined} connectError={returnState.error} />
+      <QuickStartDialog open={!admin && welcomeOpen && hasPermission('organization.settings.manage')} onStart={() => setWelcomeOpen(false)} onClose={() => setWelcomeOpen(false)} starting={false} notice={returnState.connected ? (returnState.provider === 'google' ? t('Votre annuaire Google Workspace est relié. Vous pouvez maintenant importer vos collaborateurs.') : t('Votre annuaire Microsoft 365 est relié. Vous pouvez maintenant importer vos collaborateurs.')) : undefined} connectError={returnState.error} connectErrorProvider={returnState.provider} />
       <TenantConflictDialog organizationName={organization?.name} />
       {!admin && aiWidgetVisible && <AssistantWidget firstName={user?.name?.split(' ')[0]} />}
     </div>

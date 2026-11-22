@@ -1,6 +1,6 @@
 # ARCHITECTURE_ABONNEMENTS_HUMELY : offres, droits, quotas, plafond d'effectif
 
-Mis à jour le 2026-11-08 (décisions du fondateur appliquées). Décrit ce qui est **réellement implémenté** (code dans `api/src/commercial/`, `api/src/billing/`, `api/src/portfolio/`, migrations 0098 et 0099). Les décisions commerciales encore ouvertes sont dans `ELEMENTS_A_VALIDER_PAR_LE_FONDATEUR.md`.
+Mis à jour le 2026-11-18 (Entreprise à prix affiché : voir `STRATEGIE_ENTREPRISE_HUMELY.md`) ; décisions du fondateur du 2026-11-08 appliquées. Décrit ce qui est **réellement implémenté** (code dans `api/src/commercial/`, `api/src/billing/`, `api/src/portfolio/`, migrations 0098 et 0099). Les décisions commerciales encore ouvertes sont dans `ELEMENTS_A_VALIDER_PAR_LE_FONDATEUR.md`.
 
 ## 1. Principe : une source de vérité, un seul calcul
 
@@ -15,9 +15,9 @@ Mis à jour le 2026-11-08 (décisions du fondateur appliquées). Décrit ce qui 
 
 ## 2. Le catalogue
 
-- **Grilles de prix** (`PRICE_BOOKS`) : chaque grille liste, par offre, des tranches `{ upTo, unitCents }` et un plancher mensuel. Montants en **centimes entiers**. **Deux offres libre-service** (Essentiel, Pro) ; Entreprise n'existe que sur contrat. Le plan Académie a été **retiré** (décision du fondateur) : un identifiant d'offre inconnu n'enferme jamais.
-- **`v1`** (active, **provisoire**) : les prix publiés avant ce chantier (2 € / 4 € par collaborateur et par mois, planchers 39 € / 79 €, une tranche).
-- **`v2-proposed`** (brouillon, **non active**) : la grille graduée validée dans sa structure : Essentiel 2,00 / 1,70 / 1,40 € et Pro 4,00 / 3,40 / 2,80 € aux paliers 1-50, 51-200, 201-500 ; planchers 29 € / 59 € ; **libre-service jusqu'à 500 collaborateurs**, devis au-delà. Elle ne s'applique que si `ACTIVE_PRICE_BOOK` passe à `'v2-proposed'`, **après la fiche de coût** (les montants sont provisoires).
+- **Grilles de prix** (`PRICE_BOOKS`) : chaque grille liste, par offre, des tranches `{ upTo, unitCents }` et un plancher mensuel. Montants en **centimes entiers**. **Trois offres libre-service** (Essentiel, Pro, **Entreprise** depuis le 2026-11-18) ; chacune peut avoir son propre plafond de vente en ligne (`PlanPrice.maxSelfServeEmployees` : 2 000 pour Entreprise). Un **contrat** Entreprise (`billing_mode = CONTRACT`) reste possible et n'est jamais touché par la facturation en ligne. Les **revendeurs** ne facturent que `WHOLESALE_PLAN_IDS` (Essentiel, Pro). Le plan Académie a été **retiré** (décision du fondateur) : un identifiant d'offre inconnu n'enferme jamais.
+- **`v1`** (active, **provisoire**) : les prix publiés avant ce chantier (2 € / 4 € par collaborateur et par mois, planchers 39 € / 79 €, une tranche) **+ Entreprise : 5 € plat, plancher 149 €, vente en ligne jusqu'à 2 000**.
+- **`v2-proposed`** (brouillon, **non active**) : la grille graduée validée dans sa structure : Essentiel 2,00 / 1,70 / 1,40 € et Pro 4,00 / 3,40 / 2,80 € aux paliers 1-50, 51-200, 201-500 ; planchers 29 € / 59 € ; **libre-service jusqu'à 500 collaborateurs** (Essentiel, Pro), devis au-delà ; **Entreprise : 5,00 / 4,25 / 3,50 / 3,00 / 2,60 € aux paliers 1-50 / 51-200 / 201-500 / 501-1 000 / 1 001-2 000, plancher 149 €**. Elle ne s'applique que si `ACTIVE_PRICE_BOOK` passe à `'v2-proposed'`, **après la fiche de coût** (les montants sont provisoires).
 - **Un client garde sa grille** : `organizations.subscription_catalog_version` mémorise la grille signée ; changer les prix ne retarife jamais un abonné existant.
 - **Règles en configuration** (`COMMERCIAL_RULES`) : essai de 14 jours ; **grâce de 7 jours** après un échec de paiement ; **30 jours de consultation** après l'essai (`readOnlyDaysAfterTrial`) ; **50 destinataires par campagne** pendant l'essai ; proratisation d'un ajout ; moyens de paiement (carte, SEPA) ; **plancher appliqué au prix de gros** (oui) ; rappels de fin d'essai.
 - **Fonctions prévues, dans aucune offre** (`PLANNED_FEATURES`) : Humely Vault et le SSO. Rien ne peut donc s'activer par accident ; le site les annonce avec les seules formulations autorisées (`AVAILABILITY`) : « Disponible à la commercialisation » ou « Bientôt ».
@@ -34,8 +34,9 @@ Mis à jour le 2026-11-08 (décisions du fondateur appliquées). Décrit ce qui 
 | Programmes automatiques, Cyber League | — | ✓ | ✓ | ✓ |
 | Course Studio, synchronisation d'annuaire, archives de rapports, Password Health | — | ✓ | ✓ | ✓ |
 | Sentinel (bêta ; vendu après validation) | — | ✓ | ✓ | ✓ |
-| Assistant IA | 50 req./mois | 300 req./mois | sur mesure | 300 req./mois |
+| Assistant IA | 50 req./mois | 300 req./mois | **1 000 req./mois** (un contrat garde son quota illimité) | 300 req./mois |
 | Rôles personnalisés | — | — | ✓ | ✓ |
+| Export du journal d'audit en CSV (`audit.export`) | — | — | ✓ | ✓ |
 | Humely Vault, SSO | dans aucune offre (prévus) | | | |
 
 **Règle** : une fonction est refusée par le serveur à l'offre qui ne l'a pas (403 `FEATURE_NOT_INCLUDED`, avec l'offre qui l'inclut), y compris par appel direct, par tâche planifiée et par outil de l'assistant. Une exception traçable (§3.3) peut ouvrir une fonction à une organisation.

@@ -223,6 +223,94 @@ async function testEssentielEntitlements(org) {
   assert((await api('/dashboard', {}, org.token)).status !== 500, 'the dashboard degrades instead of failing when Risque humain is not included');
 }
 
+async function testEnterprise() {
+  console.log('\nEntreprise: a published price, bought online, with its own rights, limits and change rules');
+  const org = await newOrg('enterprise');
+  await mock('/__control/reset');
+
+  // — the price is computed on the server, from the same engine as the public page
+  const quoted = await api('/billing/quote?plan=entreprise&employees=100&billing=monthly', {}, org.token);
+  assert(quoted.status === 200 && quoted.body.quote?.chargeCents === 50_000, 'GET /billing/quote → 100 collaborators on Entreprise = 500 € a month (5 €, v1)', quoted.body);
+  const tooMany = await api('/billing/checkout', { method: 'POST', body: JSON.stringify({ plan: 'entreprise', employees: 2001, billing: 'monthly' }) }, org.token);
+  assert(tooMany.status === 409 && tooMany.body.code === 'QUOTE_REQUIRED' && tooMany.body.details?.ceiling === 2000, 'above 2 000 collaborators Entreprise is a quote: checkout refused, ceiling given', tooMany.body);
+  const proAt2001 = await api('/billing/quote?plan=pro&employees=2001&billing=monthly', {}, org.token);
+  assert(proAt2001.status === 200 && proAt2001.body.quote?.quoteOnly === false, 'the same headcount is still sold online on Pro (each plan has its own ceiling)', proAt2001.body);
+  const tiny = await api('/billing/checkout', { method: 'POST', body: JSON.stringify({ plan: 'entreprise', employees: 10, billing: 'monthly' }) }, org.token);
+  assert(tiny.status < 300, 'a very small team can still subscribe (the floor applies, not a refusal)', tiny.body);
+  const tinyCall = (await mockGet('/__control/calls')).filter((c) => c.path === '/v1/checkout/sessions').pop();
+  assert(Number(tinyCall.body.line_items[0].price_data.unit_amount) === 14_900, 'Stripe is asked for the 149 € floor of Entreprise for 10 collaborators', tinyCall.body.line_items[0].price_data);
+  const forged = await api('/billing/checkout', { method: 'POST', body: JSON.stringify({ plan: 'entreprise', employees: 100, billing: 'monthly', amount: 1 }) }, org.token);
+  assert(forged.status === 400, 'a price sent by the browser is still rejected', forged.body);
+
+  // — Pro first: the Entreprise-only functions are closed
+  const pro = await subscribe(org, { plan: 'pro', employees: 100 });
+  assert(pro.subscriptionId, 'the organisation subscribes to Pro for 100 collaborators');
+  const exportOnPro = await api('/audit-log/export.csv', {}, org.token);
+  assert(exportOnPro.status === 403 && exportOnPro.body.code === 'FEATURE_NOT_INCLUDED' && exportOnPro.body.details?.feature === 'audit.export' && exportOnPro.body.details?.requiredPlan === 'entreprise', 'the audit-log export is refused on Pro, pointing at Entreprise', exportOnPro.body);
+  assert((await api('/audit-log', {}, org.token)).status === 200, 'reading the audit log stays open to every plan');
+
+  // — a change that mixes (higher plan, fewer collaborators) is explained, not guessed
+  const mixed = await api('/billing/subscription', { method: 'POST', body: JSON.stringify({ plan: 'entreprise', employees: 30, billing: 'monthly', preview: true }) }, org.token);
+  assert(mixed.status === 409 && mixed.body.code === 'MIXED_CHANGE', 'Pro 100 → Entreprise 30 is refused with a two-step explanation', mixed.body);
+  const subCalls = async () => (await mockGet('/__control/calls')).filter((c) => /^\/v1\/subscriptions\/sub_/.test(c.path) && c.method === 'POST');
+  const before = (await subCalls()).length;
+
+  // — Pro → Entreprise at the same headcount: immediate, pro rata, rights open at once
+  const preview = await api('/billing/subscription', { method: 'POST', body: JSON.stringify({ plan: 'entreprise', employees: 100, billing: 'monthly', preview: true }) }, org.token);
+  assert(preview.status < 300 && preview.body.scheduled === false && preview.body.quote.chargeCents === 50_000, 'the preview shows 500 € and an immediate change', preview.body);
+  const up = await api('/billing/subscription', { method: 'POST', body: JSON.stringify({ plan: 'entreprise', employees: 100, billing: 'monthly' }) }, org.token);
+  assert(up.status < 300 && up.body.status.plan === 'entreprise', 'Pro → Entreprise is applied and read back from Stripe', up.body);
+  const upCall = (await subCalls()).pop();
+  assert((await subCalls()).length === before + 1 && Number(upCall.body.items[0].price_data.unit_amount) === 50_000 && upCall.body.proration_behavior === 'create_prorations' && upCall.body.metadata.plan === 'entreprise', 'Stripe was asked for 500 € with prorations, plan=entreprise in the metadata');
+  const row = await orgRow(org.orgId);
+  assert(row.subscription_plan === 'entreprise' && row.subscription_employees === 100 && row.seat_limit === 100, 'plan, headcount and seat cap follow', row);
+
+  // — the rights and limits of the published Entreprise
+  const ent = (await api('/billing/entitlements', {}, org.token)).body;
+  assert(ent.effectivePlan === 'entreprise' && ent.features.includes('roles.custom') && ent.features.includes('audit.export') && ent.features.includes('risk.detail'), 'Entreprise has custom roles, the audit export and everything Pro has', ent.features);
+  const ai = ent.quotas?.['ai.requests']?.windows?.find((w) => w.period === 'MONTH');
+  assert(ai?.limit === 1000, 'its AI quota is 1 000 requests a month', ent.quotas);
+  const roles = await api('/custom-roles', { method: 'POST', body: JSON.stringify({ name: `Auditeur ${stamp}`, permissions: [] }) }, org.token);
+  assert(roles.body?.code !== 'FEATURE_NOT_INCLUDED' && roles.status !== 403, 'custom roles are not refused by the plan any more', roles.body);
+  const csv = await fetch(`${API}/audit-log/export.csv`, { headers: { Authorization: `Bearer ${org.token}` } });
+  const csvText = await csv.text();
+  assert(csv.status === 200 && (csv.headers.get('content-type') ?? '').startsWith('text/csv') && /attachment; filename="journal-audit-\d{4}-\d{2}-\d{2}\.csv"/.test(csv.headers.get('content-disposition') ?? ''), 'the audit-log export is served as a CSV attachment', { status: csv.status, headers: Object.fromEntries(csv.headers) });
+  // fetch().text() drops the UTF-8 byte-order mark the file starts with (it is there for spreadsheets): the header is what is checked here.
+  assert(csvText.startsWith('Date (UTC);Acteur;Action;Type de cible;') && csvText.includes('BILLING_SUBSCRIPTION_CHANGED'), 'it carries the header and the plan change just made', csvText.split('\r\n').map((row) => row.split(';').slice(0, 3).join('|')).join(' // '));
+  const log = (await api('/audit-log?limit=20', {}, org.token)).body;
+  assert(log.items.some((e) => e.action === 'AUDIT_LOG_EXPORTED'), 'the export itself is recorded in the log it exports');
+  const otherCsv = await fetch(`${API}/audit-log/export.csv`, { headers: { Authorization: `Bearer ${(created.find((o) => o.name.includes('wh-other')) ?? { token: 'x' }).token}` } });
+  const otherText = await otherCsv.text();
+  assert(!otherText.includes(org.email), 'another organisation\'s export never contains this organisation\'s entries');
+
+  // — the seat cap is the headcount paid for
+  const people = [];
+  for (let i = 0; i < 3; i += 1) people.push(await addEmployee(org));
+  assert(people.every((r) => r.status === 201), 'collaborators can be added up to the paid headcount');
+
+  // — Entreprise → Pro: the paid rights stay until the renewal
+  const down = await api('/billing/subscription', { method: 'POST', body: JSON.stringify({ plan: 'pro', employees: 100, billing: 'monthly' }) }, org.token);
+  assert(down.status < 300 && down.body.scheduled === true, 'Entreprise → Pro is scheduled for the renewal', down.body);
+  assert((await orgRow(org.orgId)).subscription_plan === 'entreprise' && (await api('/audit-log/export.csv', {}, org.token)).status === 200, 'until then the organisation keeps Entreprise and its export');
+  const lowerButMore = await api('/billing/subscription', { method: 'POST', body: JSON.stringify({ plan: 'pro', employees: 250, billing: 'monthly', preview: true }) }, org.token);
+  assert(lowerButMore.status === 409 && lowerButMore.body.code === 'MIXED_CHANGE', 'a lower plan with MORE collaborators is refused too (the headcount cannot rise while the rights are kept)', lowerButMore.body);
+  await mock('/__control/apply-schedule', { subscriptionId: pro.subscriptionId });
+  await webhook('customer.subscription.updated', { id: pro.subscriptionId, metadata: { organizationId: org.orgId } });
+  const after = await orgRow(org.orgId);
+  assert(after.subscription_plan === 'pro' && after.subscription_pending_plan === null, 'at the renewal Stripe starts the Pro phase and the pending change is cleared', after);
+  assert((await api('/audit-log/export.csv', {}, org.token)).status === 403 && (await api('/custom-roles', { method: 'POST', body: JSON.stringify({ name: 'x', permissions: [] }) }, org.token)).status === 403, 'only then do the Entreprise functions close');
+
+  // — a fresh organisation buys Entreprise directly, annual: 10 months billed
+  const direct = await newOrg('enterprise-annual');
+  const bought = await subscribe(direct, { plan: 'entreprise', employees: 200, billing: 'annual' });
+  const annualCall = (await mockGet('/__control/calls')).filter((c) => c.path === '/v1/checkout/sessions').pop();
+  assert(bought.subscriptionId && Number(annualCall.body.line_items[0].price_data.unit_amount) === 200 * 500 * 10 && annualCall.body.line_items[0].price_data.recurring.interval === 'year', '200 collaborators, annual: 1 000 000 centimes = 10 000 € for 12 months of service', annualCall.body.line_items[0].price_data);
+  const directEnt = (await api('/billing/entitlements', {}, direct.token)).body;
+  assert(directEnt.effectivePlan === 'entreprise' && directEnt.seats.limit === 200, 'bought directly, the organisation is Entreprise with a 200-collaborator cap', directEnt.seats);
+  const cancel = await api('/billing/subscription/cancel', { method: 'POST', body: JSON.stringify({ atPeriodEnd: true }) }, direct.token);
+  assert(cancel.status < 300 && (await orgRow(direct.orgId)).subscription_cancel_at_period_end === true, 'it can be cancelled at the end of the period like the others');
+}
+
 async function testSeatCap(org, subscriptionId) {
   console.log('\nSeats: the cap is enforced by the server for every way of adding a collaborator');
   const seats = (await api('/billing/seats', {}, org.token)).body;
@@ -650,6 +738,9 @@ async function testAdminCommerce(admin) {
   const contract = await api(`/admin/commerce/organizations/${contractOrg.orgId}/billing`, { method: 'POST', body: JSON.stringify({ mode: 'CONTRACT', plan: 'entreprise', employees: 3, endsAt: new Date(Date.now() + 365 * 86_400_000).toISOString(), reason: 'Contrat annuel signé' }) }, admin);
   assert(contract.status < 300 && contract.body.resolved.phase === 'CONTRACT' && contract.body.resolved.seatLimit === 3, 'an Entreprise contract opens the product with the contracted headcount', contract.body?.resolved);
   assert((await api('/risk/overview', {}, contractOrg.token)).status === 200, 'every module answers under the contract');
+  const contractEnt = (await api('/billing/entitlements', {}, contractOrg.token)).body;
+  const contractAi = contractEnt.quotas?.['ai.requests']?.windows?.find((w) => w.period === 'MONTH');
+  assert(contractEnt.features.includes('roles.custom') && contractEnt.features.includes('audit.export') && contractAi?.limit === null, 'an EXISTING Entreprise contract keeps what it had: every function and the unlimited monthly AI quota (the published plan has 1 000)', contractEnt.quotas);
   for (let i = 0; i < 3; i += 1) await addEmployee(contractOrg);
   const over = await addEmployee(contractOrg);
   assert(over.status === 409 && over.body.code === 'SEAT_LIMIT_EXCEEDED', 'the contracted headcount is enforced like any cap', over.body);
@@ -693,6 +784,7 @@ async function testPartnerBilling(admin) {
   const own = await api(`/partner-billing/clients/${reseller.orgId}`, { method: 'PUT', body: JSON.stringify({ plan: 'pro' }) }, reseller.token);
   assert(own.status === 409 && own.body.code === 'OWN_ORGANIZATION', 'a reseller cannot bill its OWN organisation at wholesale', own.body);
   assert((await api(`/partner-billing/clients/${c1.orgId}`, { method: 'PUT', body: JSON.stringify({ plan: 'platinum' }) }, reseller.token)).status === 400, 'an unknown plan is a 400');
+  assert((await api(`/partner-billing/clients/${c1.orgId}`, { method: 'PUT', body: JSON.stringify({ plan: 'entreprise' }) }, reseller.token)).status === 400, 'a reseller cannot bill the published Entreprise plan wholesale (no margin guard for it: a contract instead)');
   assert((await api(`/partner-billing/clients/${c1.orgId}`, { method: 'PUT', body: JSON.stringify({ plan: 'pro', seatCap: -2 }) }, reseller.token)).status === 400, 'a negative cap is a 400');
 
   const assigned = await api(`/partner-billing/clients/${c1.orgId}`, { method: 'PUT', body: JSON.stringify({ plan: 'pro', seatCap: 10, resaleMonthlyCents: 20_000 }) }, reseller.token);
@@ -833,6 +925,7 @@ async function main() {
   const pingMock = await fetch(`${MOCK}/__control/calls`).catch(() => null);
   if (!pingMock) throw new Error(`mock Stripe not reachable at ${MOCK}`);
   try {
+    if (process.env.SMOKE_ONLY === 'enterprise') { await testEnterprise(); return; }
     const trial = await testTrialAndLegacyEntitlements();
     await testCheckoutValidation(trial);
     const subscriptionId = await testSubscriptionLifecycle(trial);
@@ -842,6 +935,7 @@ async function main() {
     const other = created.find((o) => o.name.includes('wh-other'));
     await testOwnerOnlyAndIsolation(trial, other);
     await testCancelAndFailure(trial, subscriptionId);
+    await testEnterprise();
     await testAiQuota();
     await testReadOnlyAfterTrial();
     await testTrialRecipientCap();

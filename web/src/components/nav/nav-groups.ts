@@ -1,4 +1,5 @@
 import { BarChart3, FishingHook, GraduationCap, Radar, ShieldAlert, Trophy, Users, type LucideIcon } from 'lucide-react';
+import { tx } from '../../lib/i18n';
 
 export type NavLeaf = {
   label: string;
@@ -33,32 +34,31 @@ export type NavGroup = {
 export const NAV_GROUPS: NavGroup[] = [
   {
     id: 'simulator',
-    label: 'Simulateur',
+    label: tx('Simulateur'),
     icon: FishingHook,
     leaves: [
-      { label: 'Campagnes', href: '/campaigns', permission: 'campaigns.view' },
-      { label: 'Automatisation', href: '/automatisation', permission: 'programs.view' },
-      { label: 'Modèles de campagnes', href: '/campaigns/library', permission: 'templates.view' },
-      { label: 'Pages de simulation', href: '/page-templates', permission: 'templates.view' },
-      { label: 'Modèles d’e-mails', href: '/email-templates', permission: 'templates.view' },
-      { label: 'Ressources visuelles', href: '/studio/assets', permission: 'templates.view' },
-      { label: 'Signalements', href: '/phishing-reports', permission: 'reports.view' },
+      { label: tx('Campagnes'), href: '/campaigns', permission: 'campaigns.view' },
+      { label: tx('Automatisation'), href: '/automatisation', permission: 'programs.view' },
+      { label: tx('Modèles de campagnes'), href: '/campaigns/library', permission: 'templates.view' },
+      { label: tx('Pages de simulation'), href: '/page-templates', permission: 'templates.view' },
+      { label: tx('Modèles d’e-mails'), href: '/email-templates', permission: 'templates.view' },
+      { label: tx('Signalements'), href: '/phishing-reports', permission: 'reports.view' },
     ],
   },
   {
     id: 'academy',
-    label: 'Académie',
+    label: tx('Académie'),
     icon: GraduationCap,
     leaves: [
       // Two catalogues, because they are two different things: what Humely provides (consumed) and what the organization authors.
       // /training/:id is the earlier content viewer, still reached from a Humely course's own page.
-      { label: 'Formations Humely', href: '/formations', permission: 'training.view', alsoActiveFor: ['/training'] },
+      { label: tx('Formations Humely'), href: '/formations', permission: 'training.view', alsoActiveFor: ['/training'] },
       // Creating a course and the studio only ever concern the organization's own courses. A course's detail page (/formations/:id) can be
       // either kind — it says which through a navigation hint (nav-hint.ts).
-      { label: 'Mes formations', href: '/formations/mes-cours', permission: 'training.view', feature: 'course.studio', alsoActiveFor: ['/formations/create'], alsoActivePatterns: [/^\/formations\/[^/]+\/edit\/?$/] },
-      { label: 'Rapport de formation', href: '/formations/reports', permission: 'training.view' },
+      { label: tx('Mes formations'), href: '/formations/mes-cours', permission: 'training.view', feature: 'course.studio', alsoActiveFor: ['/formations/create'], alsoActivePatterns: [/^\/formations\/[^/]+\/edit\/?$/] },
+      { label: tx('Rapport de formation'), href: '/formations/reports', permission: 'training.view' },
       // Course programs (automatic assignment on a cadence), kept apart from the simulation programs under Simulateur.
-      { label: 'Programmes de formation', href: '/programs', permission: 'programs.view' },
+      { label: tx('Programmes de formation'), href: '/programs', permission: 'programs.view' },
     ],
   },
   {
@@ -66,56 +66,56 @@ export const NAV_GROUPS: NavGroup[] = [
     // Split by question so that no page carries everything: the state (overview), what to do (actions), who (people, groups), and what
     // comes from outside (breaches). The employee and group profiles live under their list's URL and are owned by it.
     id: 'risk',
-    label: 'Risque humain',
+    label: tx('Risque humain'),
     icon: ShieldAlert,
     leaves: [
-      { label: 'Vue d’ensemble', href: '/risk', permission: 'risk.view' },
-      { label: 'Actions prioritaires', href: '/risk/actions', permission: 'risk.view', feature: 'risk.detail' },
-      { label: 'Accompagnement', href: '/risk/employees', permission: 'risk.individual.view', feature: 'risk.detail' },
-      { label: 'Groupes', href: '/risk/groups', permission: 'risk.view', feature: 'risk.detail' },
-      { label: 'Fuites de données', href: '/risk/exposure', permission: 'risk.view', feature: 'risk.detail' },
+      { label: tx('Vue d’ensemble'), href: '/risk', permission: 'risk.view' },
+      { label: tx('Actions prioritaires'), href: '/risk/actions', permission: 'risk.view', feature: 'risk.detail' },
+      { label: tx('Accompagnement'), href: '/risk/employees', permission: 'risk.individual.view', feature: 'risk.detail' },
+      { label: tx('Groupes'), href: '/risk/groups', permission: 'risk.view', feature: 'risk.detail' },
+      { label: tx('Fuites de données'), href: '/risk/exposure', permission: 'risk.view', feature: 'risk.detail' },
     ],
   },
   {
     // The identity security posture: accounts of the directories themselves (Microsoft 365, Active Directory), read-only. Distinct from the human risk above, which is about behaviours.
     id: 'sentinel',
-    label: 'Sentinel',
+    label: tx('Sentinel'),
     icon: Radar,
     leaves: [
-      { label: 'Vue d’ensemble', href: '/sentinel', permission: 'sentinel.view' },
-      { label: 'Constats', href: '/sentinel/findings', permission: 'sentinel.view' },
-      { label: 'Recommandations', href: '/sentinel/recommendations', permission: 'sentinel.view' },
-      { label: 'Comptes', href: '/sentinel/identities', permission: 'sentinel.view' },
-      { label: 'Comptes privilégiés', href: '/sentinel/privileged', permission: 'sentinel.view' },
-      { label: 'Corrélations', href: '/sentinel/correlations', permission: 'sentinel.view' },
-      { label: 'Connexions', href: '/sentinel/connections', permission: 'sentinel.view' },
+      { label: tx('Vue d’ensemble'), href: '/sentinel', permission: 'sentinel.view' },
+      { label: tx('Constats'), href: '/sentinel/findings', permission: 'sentinel.view' },
+      { label: tx('Recommandations'), href: '/sentinel/recommendations', permission: 'sentinel.view' },
+      { label: tx('Comptes'), href: '/sentinel/identities', permission: 'sentinel.view' },
+      { label: tx('Comptes privilégiés'), href: '/sentinel/privileged', permission: 'sentinel.view' },
+      { label: tx('Corrélations'), href: '/sentinel/correlations', permission: 'sentinel.view' },
+      { label: tx('Connexions'), href: '/sentinel/connections', permission: 'sentinel.view' },
     ],
   },
   {
     id: 'people',
-    label: 'Employés',
+    label: tx('Employés'),
     icon: Users,
     leaves: [
-      { label: 'Employés', href: '/employees', permission: 'employees.view' },
-      { label: 'Groupes', href: '/employees/groups', permission: 'groups.view' },
+      { label: tx('Employés'), href: '/employees', permission: 'employees.view' },
+      { label: tx('Groupes'), href: '/employees/groups', permission: 'groups.view' },
     ],
   },
   {
     id: 'insights',
-    label: 'Rapports',
+    label: tx('Rapports'),
     icon: BarChart3,
     leaves: [
-      { label: 'Résultats de simulation', href: '/reports', permission: 'reports.view' },
-      { label: 'Archives des rapports', href: '/reports/archive', permission: 'reports.view', feature: 'reports.archive' },
+      { label: tx('Résultats de simulation'), href: '/reports', permission: 'reports.view' },
+      { label: tx('Archives des rapports'), href: '/reports/archive', permission: 'reports.view', feature: 'reports.archive' },
     ],
   },
   {
     // The competition and progression hub — its own area, independent from the Académie (which it feeds and is fed by). One page:
     // it collapses to a plain link. The badges catalogue is reached from the league itself, so it is not a page of its own.
     id: 'league',
-    label: 'Cyber League',
+    label: tx('Cyber League'),
     icon: Trophy,
-    leaves: [{ label: 'Cyber League', href: '/gamification', permission: 'gamification.view', alsoActiveFor: ['/achievements'] }],
+    leaves: [{ label: tx('Cyber League'), href: '/gamification', permission: 'gamification.view', alsoActiveFor: ['/achievements'] }],
   },
 ];
 

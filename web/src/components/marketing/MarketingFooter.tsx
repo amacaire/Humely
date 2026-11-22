@@ -103,6 +103,7 @@ export function MarketingFooter() {
               </Link>
               <ul className="mt-3">
                 <li><Link href="/contact?sujet=devis" className={link}>Demander un devis</Link></li>
+                <li><Link href="/ressources/testeur-de-mot-de-passe" className={link}>Testeur de mot de passe</Link></li>
                 <li><Link href="/login" className={link}>Connexion</Link></li>
               </ul>
             </nav>

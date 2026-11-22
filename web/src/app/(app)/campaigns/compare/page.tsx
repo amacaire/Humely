@@ -7,6 +7,7 @@ import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../../../../lib/api';
 import { useAuth } from '../../../../lib/auth-context';
+import { tx, useT } from '../../../../lib/i18n';
 import { EmptyState } from '../../../../components/analytics/EmptyState';
 import { STATUS_LABEL } from '../../../../components/campaigns/campaign-utils';
 import { BEHAVIOR_LABELS } from '../../../../lib/report-overview';
@@ -47,10 +48,10 @@ const CATEGORICAL_PALETTE = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba
 const BEHAVIOR_SEGMENTS = Object.entries(BEHAVIOR_LABELS).map(([key, v]) => ({ key, label: v.label, color: v.color }));
 
 const RATE_METRICS: ComparisonBarMetric[] = [
-  { key: 'openRate', label: 'Ouverture (indicatif)' },
-  { key: 'clickRate', label: 'Clic' },
-  { key: 'submissionRate', label: 'Identifiants' },
-  { key: 'reportRate', label: 'Signalement' },
+  { key: 'openRate', label: tx('Ouverture (indicatif)') },
+  { key: 'clickRate', label: tx('Clic') },
+  { key: 'submissionRate', label: tx('Identifiants') },
+  { key: 'reportRate', label: tx('Signalement') },
 ];
 
 /** A metric's "best" row is highlighted green, its "worst" red — but only once at least two
@@ -95,6 +96,7 @@ function StatCard({ icon: Icon, tone, label, value, caption }: { icon: LucideIco
 }
 
 export default function CompareCampaignsPage() {
+  const t = useT();
   const { hasPermission } = useAuth();
   const searchParams = useSearchParams();
   const requestedIds = useMemo(() => (searchParams.get('ids') ?? '').split(',').map((id) => id.trim()).filter(Boolean), [searchParams]);
@@ -131,6 +133,8 @@ export default function CompareCampaignsPage() {
   }));
 
   const behaviorBars = withData.map((c) => ({ id: c.campaignId, label: c.name, breakdown: c.behaviorBreakdown }));
+  const rateMetrics = RATE_METRICS.map((m) => ({ ...m, label: t(m.label) }));
+  const behaviorSegments = BEHAVIOR_SEGMENTS.map((s) => ({ ...s, label: t(s.label) }));
 
   const scoreOverTime = useMemo(
     () => withData
@@ -153,71 +157,71 @@ export default function CompareCampaignsPage() {
 
   return (
     <div className="space-y-6">
-      <Link href="/campaigns" className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"><ArrowLeft size={14} />Retour aux campagnes</Link>
+      <Link href="/campaigns" className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"><ArrowLeft size={14} />{t('Retour aux campagnes')}</Link>
 
       <div>
-        <h2 className="text-3xl font-bold tracking-tight text-slate-950 dark:text-slate-100">Comparaison de campagnes</h2>
-        <p className="mt-1.5 max-w-xl text-sm leading-6 text-slate-500 dark:text-slate-400">Taux, parcours et comportements des destinataires, mis côte à côte.</p>
+        <h2 className="text-3xl font-bold tracking-tight text-slate-950 dark:text-slate-100">{t('Comparaison de campagnes')}</h2>
+        <p className="mt-1.5 max-w-xl text-sm leading-6 text-slate-500 dark:text-slate-400">{t('Taux, parcours et comportements des destinataires, mis côte à côte.')}</p>
       </div>
 
       {!canView ? (
-        <EmptyState icon={GitCompareArrows} title="Accès non autorisé" description="Vous n’avez pas la permission de consulter les rapports de campagne." />
+        <EmptyState icon={GitCompareArrows} title={t('Accès non autorisé')} description={t('Vous n’avez pas la permission de consulter les rapports de campagne.')} />
       ) : requestedIds.length < 2 ? (
-        <EmptyState icon={GitCompareArrows} title="Sélectionnez au moins 2 campagnes" description="Depuis la liste des campagnes, cliquez sur « Comparer » puis choisissez les campagnes à mettre côte à côte." />
+        <EmptyState icon={GitCompareArrows} title={t('Sélectionnez au moins 2 campagnes')} description={t('Depuis la liste des campagnes, cliquez sur « Comparer » puis choisissez les campagnes à mettre côte à côte.')} />
       ) : isLoading ? (
-        <div role="status" className="space-y-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-6" aria-label="Chargement">
+        <div role="status" className="space-y-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-6" aria-label={t('Chargement')}>
           {[0, 1, 2].map((i) => <div key={i} className="h-14 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800 motion-reduce:animate-none" />)}
         </div>
       ) : isError || !campaigns ? (
-        <EmptyState icon={GitCompareArrows} title="Impossible de charger la comparaison" description="Réessayez dans un instant." />
+        <EmptyState icon={GitCompareArrows} title={t('Impossible de charger la comparaison')} description={t('Réessayez dans un instant.')} />
       ) : campaigns.length === 0 ? (
-        <EmptyState icon={GitCompareArrows} title="Aucune campagne trouvée" description="Les campagnes sélectionnées n’existent plus ou n’appartiennent pas à votre organisation." />
+        <EmptyState icon={GitCompareArrows} title={t('Aucune campagne trouvée')} description={t('Les campagnes sélectionnées n’existent plus ou n’appartiennent pas à votre organisation.')} />
       ) : (
         <>
           {campaigns.length < requestedIds.length && (
-            <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-900">{requestedIds.length - campaigns.length} campagne{requestedIds.length - campaigns.length > 1 ? 's' : ''} sélectionnée{requestedIds.length - campaigns.length > 1 ? 's' : ''} n’a/n’ont pas pu être chargée{requestedIds.length - campaigns.length > 1 ? 's' : ''}.</p>
+            <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-900">{t('{count, plural, one {{count} campagne sélectionnée n’a/n’ont pas pu être chargée.} other {{count} campagnes sélectionnées n’a/n’ont pas pu être chargées.}}', { count: requestedIds.length - campaigns.length })}</p>
           )}
 
           {!canCompareVisually ? (
-            <p className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800 px-4 py-2.5 text-xs font-medium text-slate-500 dark:text-slate-400">Au moins 2 campagnes ayant déjà envoyé des e-mails sont nécessaires pour une comparaison visuelle — le tableau ci-dessous reste disponible.</p>
+            <p className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800 px-4 py-2.5 text-xs font-medium text-slate-500 dark:text-slate-400">{t('Au moins 2 campagnes ayant déjà envoyé des e-mails sont nécessaires pour une comparaison visuelle — le tableau ci-dessous reste disponible.')}</p>
           ) : (
             <>
               {summary && (
                 <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-                  <StatCard icon={Award} tone="violet" label="Meilleur score" value={`${summary.bestScore.kpis.awarenessScore}/100`} caption={summary.bestScore.name} />
-                  <StatCard icon={TriangleAlert} tone="rose" label="Taux de clic le plus élevé" value={pct(summary.riskiest.kpis.clickRate)} caption={summary.riskiest.name} />
-                  <StatCard icon={ShieldCheck} tone="emerald" label="Meilleur taux de signalement" value={pct(summary.bestReporter.kpis.reportRate)} caption={summary.bestReporter.name} />
-                  <StatCard icon={Gauge} tone="blue" label="Écart de score" value={`${summary.spread} pts`} caption="entre la meilleure et la moins bonne campagne" />
+                  <StatCard icon={Award} tone="violet" label={t('Meilleur score')} value={`${summary.bestScore.kpis.awarenessScore}/100`} caption={summary.bestScore.name} />
+                  <StatCard icon={TriangleAlert} tone="rose" label={t('Taux de clic le plus élevé')} value={pct(summary.riskiest.kpis.clickRate)} caption={summary.riskiest.name} />
+                  <StatCard icon={ShieldCheck} tone="emerald" label={t('Meilleur taux de signalement')} value={pct(summary.bestReporter.kpis.reportRate)} caption={summary.bestReporter.name} />
+                  <StatCard icon={Gauge} tone="blue" label={t('Écart de score')} value={t('{count} pts', { count: summary.spread })} caption={t('entre la meilleure et la moins bonne campagne')} />
                 </div>
               )}
 
               <div className="grid gap-4 xl:grid-cols-[1.1fr_1fr]">
                 <section className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Taux clés par campagne</h3>
-                  <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">Clic, identifiants compromis, signalement, ouverture (indicatif)</p>
-                  <div className="mt-5"><ComparisonBarChart metrics={RATE_METRICS} series={barSeries} /></div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">{t('Taux clés par campagne')}</h3>
+                  <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">{t('Clic, identifiants compromis, signalement, ouverture (indicatif)')}</p>
+                  <div className="mt-5"><ComparisonBarChart metrics={rateMetrics} series={barSeries} /></div>
                 </section>
                 <section className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Parcours comparé</h3>
-                  <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">Envoi → ouverture → clic → action → signalement, un taux à chaque étape</p>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">{t('Parcours comparé')}</h3>
+                  <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">{t('Envoi → ouverture → clic → action → signalement, un taux à chaque étape')}</p>
                   <div className="mt-5"><TrendLineChart series={funnelLineSeries} height={220} /></div>
                 </section>
               </div>
 
               <div className="grid gap-4 xl:grid-cols-[1fr_1.1fr]">
                 <section className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Répartition des comportements</h3>
-                  <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">Part des destinataires de chaque campagne, par comportement le plus révélateur</p>
-                  <div className="mt-5"><StackedBehaviorChart bars={behaviorBars} segments={BEHAVIOR_SEGMENTS} /></div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">{t('Répartition des comportements')}</h3>
+                  <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">{t('Part des destinataires de chaque campagne, par comportement le plus révélateur')}</p>
+                  <div className="mt-5"><StackedBehaviorChart bars={behaviorBars} segments={behaviorSegments} /></div>
                 </section>
                 <section className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Évolution du score de sensibilisation</h3>
-                  <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">Campagnes sélectionnées, dans l’ordre de leur lancement</p>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">{t('Évolution du score de sensibilisation')}</h3>
+                  <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">{t('Campagnes sélectionnées, dans l’ordre de leur lancement')}</p>
                   <div className="mt-5">
                     {scoreOverTime.length < 2 ? (
-                      <p className="py-10 text-center text-sm text-slate-400 dark:text-slate-500">Au moins 2 campagnes lancées à des dates différentes sont nécessaires.</p>
+                      <p className="py-10 text-center text-sm text-slate-400 dark:text-slate-500">{t('Au moins 2 campagnes lancées à des dates différentes sont nécessaires.')}</p>
                     ) : (
-                      <TrendLineChart height={220} formatY={(v) => `${Math.round(v)}/100`} series={[{ label: 'Score', color: '#7c3aed', points: scoreOverTime }]} />
+                      <TrendLineChart height={220} formatY={(v) => `${Math.round(v)}/100`} series={[{ label: t('Score'), color: '#7c3aed', points: scoreOverTime }]} />
                     )}
                   </div>
                 </section>
@@ -229,9 +233,9 @@ export default function CompareCampaignsPage() {
               below that, each field is a self-labeled stacked row instead of a table forced into
               horizontal scroll. */}
           <section className="overflow-hidden rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900">
-            <div className="border-b border-slate-100 dark:border-slate-800 px-6 py-4"><h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Détail par campagne</h3></div>
+            <div className="border-b border-slate-100 dark:border-slate-800 px-6 py-4"><h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">{t('Détail par campagne')}</h3></div>
             <div aria-hidden className="hidden gap-x-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800 px-6 py-3 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 lg:grid lg:grid-cols-[minmax(0,2fr)_0.9fr_0.9fr_0.9fr_0.9fr_0.9fr_1fr]">
-              <span>Campagne</span><span>Destinataires</span><span>Ouverture (indicatif)</span><span>Clic</span><span>Identifiants</span><span>Signalement</span><span>Score</span>
+              <span>{t('Campagne')}</span><span>{t('Destinataires')}</span><span>{t('Ouverture (indicatif)')}</span><span>{t('Clic')}</span><span>{t('Identifiants')}</span><span>{t('Signalement')}</span><span>{t('Score')}</span>
             </div>
             <ul>
               {campaigns.map((c) => (
@@ -242,16 +246,16 @@ export default function CompareCampaignsPage() {
                       <Link href={`/campaigns/${c.campaignId}/report`} className="block truncate text-sm font-semibold text-slate-900 dark:text-slate-100 hover:text-violet-700">{c.name}</Link>
                     </div>
                     <p className="mt-0.5 truncate text-[11px] text-slate-400 dark:text-slate-500">
-                      {STATUS_LABEL[c.status] ?? c.status}
+                      {c.status in STATUS_LABEL ? t(STATUS_LABEL[c.status]) : c.status}
                       {c.scenario && <> · {c.scenario.name}</>}
                     </p>
                   </div>
-                  <div><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500 lg:hidden">Destinataires</p><p className="text-sm tabular-nums text-slate-700 dark:text-slate-300">{c.kpis.targeted}</p></div>
-                  <div><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500 lg:hidden">Ouverture (indicatif)</p><p className="text-sm tabular-nums text-slate-700 dark:text-slate-300">{pct(c.kpis.openRate)}</p></div>
-                  <div><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500 lg:hidden">Clic</p><p className="text-sm tabular-nums"><MetricCell value={pct(c.kpis.clickRate)} campaignId={c.campaignId} extremes={clickExtremes} /></p></div>
-                  <div><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500 lg:hidden">Identifiants</p><p className="text-sm tabular-nums"><MetricCell value={pct(c.kpis.submissionRate)} campaignId={c.campaignId} extremes={submitExtremes} /></p></div>
-                  <div><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500 lg:hidden">Signalement</p><p className="text-sm tabular-nums"><MetricCell value={pct(c.kpis.reportRate)} campaignId={c.campaignId} extremes={reportExtremes} /></p></div>
-                  <div><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500 lg:hidden">Score</p><p className="text-sm tabular-nums"><MetricCell value={`${c.kpis.awarenessScore}/100`} campaignId={c.campaignId} extremes={scoreExtremes} /></p></div>
+                  <div><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500 lg:hidden">{t('Destinataires')}</p><p className="text-sm tabular-nums text-slate-700 dark:text-slate-300">{c.kpis.targeted}</p></div>
+                  <div><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500 lg:hidden">{t('Ouverture (indicatif)')}</p><p className="text-sm tabular-nums text-slate-700 dark:text-slate-300">{pct(c.kpis.openRate)}</p></div>
+                  <div><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500 lg:hidden">{t('Clic')}</p><p className="text-sm tabular-nums"><MetricCell value={pct(c.kpis.clickRate)} campaignId={c.campaignId} extremes={clickExtremes} /></p></div>
+                  <div><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500 lg:hidden">{t('Identifiants')}</p><p className="text-sm tabular-nums"><MetricCell value={pct(c.kpis.submissionRate)} campaignId={c.campaignId} extremes={submitExtremes} /></p></div>
+                  <div><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500 lg:hidden">{t('Signalement')}</p><p className="text-sm tabular-nums"><MetricCell value={pct(c.kpis.reportRate)} campaignId={c.campaignId} extremes={reportExtremes} /></p></div>
+                  <div><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500 lg:hidden">{t('Score')}</p><p className="text-sm tabular-nums"><MetricCell value={`${c.kpis.awarenessScore}/100`} campaignId={c.campaignId} extremes={scoreExtremes} /></p></div>
                 </li>
               ))}
             </ul>

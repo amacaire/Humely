@@ -8,13 +8,13 @@ import type { TeachableMoment } from '../../lib/learning-types';
 import { ACCENT_TEXT } from './ReflexGestures';
 import { TabList, panelProps } from './ReflexTabs';
 
-type Props = { moment: TeachableMoment; ui: UiDict; guide: ReflexGuide };
+type Props = { moment: TeachableMoment; ui: UiDict; guide: ReflexGuide; visited: MistakeTab[]; onVisit: (tab: MistakeTab) => void };
 
 /**
  * « Et si vous avez déjà cliqué ? » — reassuring and easy to find. The steps are deliberately generic (stop, warn, say what happened, follow
  * instructions): the technical response belongs to the organisation, so its own reporting channel is shown beside them, from the moment.
  */
-export function ReflexMistake({ moment, ui, guide }: Props) {
+export function ReflexMistake({ moment, ui, guide, visited, onVisit }: Props) {
   const [tab, setTab] = useState<MistakeTab>(defaultMistakeTab(moment.path));
   const steps: MistakeStep[] = guide.mistake[tab];
   const reporting = moment.actions.reporting;
@@ -36,7 +36,10 @@ export function ReflexMistake({ moment, ui, guide }: Props) {
         base="lx-mistake"
         label={g.mistakeTabsAria}
         value={tab}
-        onChange={(id) => setTab(id as MistakeTab)}
+        onChange={(id) => {
+          setTab(id as MistakeTab);
+          onVisit(id as MistakeTab);
+        }}
         className="mt-8 flex flex-col gap-2 sm:flex-row"
         items={(['clicked', 'entered'] as const).map((id) => ({
           id,
@@ -94,6 +97,7 @@ export function ReflexMistake({ moment, ui, guide }: Props) {
       </div>
 
       <p className="mt-8 border-t border-slate-300 pt-5 text-sm leading-6 text-slate-700 dark:border-slate-700 dark:text-slate-300">{g.procedure}</p>
+      <p className="mt-3 text-sm font-semibold text-slate-600 dark:text-slate-400" aria-live="polite">{g.mistakeProgress(visited.length)}</p>
     </div>
   );
 }

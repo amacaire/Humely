@@ -10,6 +10,7 @@ import { apiFetch } from '../../lib/api';
 import { activeHref, ADMIN_NAV_ITEMS, FOOTER_ITEMS, HOME_ITEM, visibleItems, type NavItem } from './nav-config';
 import { IS_ADMIN_SURFACE } from '../../lib/app-surface';
 import { useNavHint } from './nav-hint';
+import { useT } from '../../lib/i18n';
 import { FOOTER_TOUR_ID, leafTarget } from '../../lib/product-tour';
 import { useProductTour } from '../tour/ProductTour';
 import { activeLeaf, leafByHref, visibleGroups, type NavGroup, type NavLeaf, type ProductModule, type VisibleLeaf } from './nav-groups';
@@ -35,9 +36,13 @@ function readChoices(): Record<string, boolean> {
 }
 
 /** `heading`: a product area that has a single page — it is written exactly like the folding area headers around it (Simulateur, Académie…). */
-const BetaPill = () => <span title="Bêta : en cours de validation" className="ml-auto shrink-0 rounded-full bg-cyan-100 px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-cyan-800 dark:bg-cyan-500/15 dark:text-cyan-300">Bêta</span>;
+function BetaPill() {
+  const t = useT();
+  return <span title={t('Bêta : en cours de validation')} className="ml-auto shrink-0 rounded-full bg-cyan-100 px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-cyan-800 dark:bg-cyan-500/15 dark:text-cyan-300">{t('Bêta')}</span>;
+}
 
 function NavLink({ item, active, onNavigate, heading = false, tourId, beta = false }: { item: NavItem; active: boolean; onNavigate?: () => void; heading?: boolean; tourId?: string; beta?: boolean }) {
+  const t = useT();
   const Icon = item.icon;
   const admin = item.tone === 'admin';
   const activeClass = admin ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400' : 'bg-violet-50 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300';
@@ -52,7 +57,7 @@ function NavLink({ item, active, onNavigate, heading = false, tourId, beta = fal
     >
       {active && <span aria-hidden className={`absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full ${barClass}`} />}
       <Icon size={17} aria-hidden className={active ? '' : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-500 dark:group-hover:text-slate-300'} />
-      <span className="truncate">{item.label}</span>
+      <span className="truncate">{t(item.label)}</span>
       {beta && <BetaPill />}
     </Link>
   );
@@ -61,35 +66,38 @@ function NavLink({ item, active, onNavigate, heading = false, tourId, beta = fal
 /** A product the organization has not bought: visible with a lock, never a link. */
 /** A product the OFFER does not include: still a link (its page explains what it is for and which offer has it), marked so nobody is surprised. */
 function PlanLockedLeaf({ leaf, active, onNavigate }: { leaf: NavLeaf; active: boolean; onNavigate?: () => void }) {
+  const t = useT();
   return (
     <Link
       href={leaf.href}
       onClick={onNavigate}
       aria-current={active ? 'page' : undefined}
-      title="Non inclus dans votre offre : découvrez ce qu’il apporte."
+      title={t('Non inclus dans votre offre : découvrez ce qu’il apporte.')}
       className="flex min-h-8 items-center gap-2 rounded-lg px-3 py-1 text-[13px] font-medium text-slate-500 outline-none hover:bg-violet-50 hover:text-violet-700 focus-visible:ring-2 focus-visible:ring-violet-400 dark:text-slate-400 dark:hover:bg-slate-800"
     >
       <Lock size={12} aria-hidden className="shrink-0" />
-      <span className="truncate">{leaf.label}</span>
+      <span className="truncate">{t(leaf.label)}</span>
       <span className="ml-auto rounded-full bg-violet-100 px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">Pro</span>
     </Link>
   );
 }
 
 function LockedLeaf({ leaf }: { leaf: NavLeaf }) {
+  const t = useT();
   return (
     <span
       aria-disabled="true"
-      title="Module non activé pour votre organisation — contactez l'équipe Humely."
+      title={t('Module non activé pour votre organisation — contactez l\'équipe Humely.')}
       className="flex min-h-8 cursor-not-allowed items-center gap-2 rounded-lg px-3 py-1 text-[13px] font-medium text-slate-400 dark:text-slate-500"
     >
       <Lock size={12} aria-hidden className="shrink-0" />
-      <span className="truncate">{leaf.label}</span>
+      <span className="truncate">{t(leaf.label)}</span>
     </span>
   );
 }
 
 function LeafLink({ leaf, active, onNavigate }: { leaf: NavLeaf; active: boolean; onNavigate?: () => void }) {
+  const t = useT();
   return (
     <Link
       href={leaf.href}
@@ -100,7 +108,7 @@ function LeafLink({ leaf, active, onNavigate }: { leaf: NavLeaf; active: boolean
     >
       {/* Sits on the group's guide line, so the current page reads as a highlighted stretch of that line. */}
       {active && <span aria-hidden className="absolute -left-[9px] top-1 bottom-1 w-[3px] rounded-full bg-violet-600 dark:bg-violet-400" />}
-      <span className="truncate">{leaf.label}</span>
+      <span className="truncate">{t(leaf.label)}</span>
     </Link>
   );
 }
@@ -110,6 +118,7 @@ function LeafLink({ leaf, active, onNavigate }: { leaf: NavLeaf; active: boolean
  * group that contains the current page says so (violet icon + dot) so you never lose where you are, and the choices are remembered.
  */
 function Group({ group, leaves, open, currentHref, onToggle, onNavigate, beta = false }: { group: NavGroup; leaves: VisibleLeaf[]; open: boolean; currentHref: string | null; onToggle: () => void; onNavigate?: () => void; beta?: boolean }) {
+  const t = useT();
   const Icon = group.icon;
   const holdsCurrent = leaves.some((l) => l.href === currentHref);
   const panelId = `nav-group-${group.id}`;
@@ -124,12 +133,12 @@ function Group({ group, leaves, open, currentHref, onToggle, onNavigate, beta = 
         className={`group flex min-h-9 w-full items-center gap-3 rounded-xl px-3 py-1.5 text-left text-base font-normal outline-none transition-colors focus-visible:ring-2 focus-visible:ring-violet-400 motion-reduce:transition-none ${!open && holdsCurrent ? 'bg-violet-50/70 text-violet-700 dark:bg-violet-500/10 dark:text-violet-300' : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100'}`}
       >
         <Icon size={17} aria-hidden className={holdsCurrent ? 'text-violet-600 dark:text-violet-400' : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-500 dark:group-hover:text-slate-300'} />
-        <span className="flex-1 truncate">{group.label}</span>
+        <span className="flex-1 truncate">{t(group.label)}</span>
         {beta && <BetaPill />}
         {!open && holdsCurrent && <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-violet-600 dark:bg-violet-400" />}
         <ChevronDown size={15} aria-hidden className={`shrink-0 text-slate-400 transition-transform duration-200 motion-reduce:transition-none dark:text-slate-500 ${open ? 'rotate-180' : ''}`} />
       </button>
-      <div id={panelId} role="group" aria-label={group.label} className={`grid transition-[grid-template-rows] duration-200 motion-reduce:transition-none ${open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`} {...(open ? {} : { inert: true })}>
+      <div id={panelId} role="group" aria-label={t(group.label)} className={`grid transition-[grid-template-rows] duration-200 motion-reduce:transition-none ${open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`} {...(open ? {} : { inert: true })}>
         <div className="overflow-hidden">
           <ul className="ml-[22px] mt-0.5 space-y-0.5 border-l border-slate-200 pb-1 pl-2.5 dark:border-slate-700">
             {leaves.map((leaf) => <li key={leaf.href}>{leaf.locked ? <LockedLeaf leaf={leaf} /> : leaf.planLocked ? <PlanLockedLeaf leaf={leaf} active={leaf.href === currentHref} onNavigate={onNavigate} /> : <LeafLink leaf={leaf} active={leaf.href === currentHref} onNavigate={onNavigate} />}</li>)}
@@ -150,15 +159,17 @@ export function SidebarNav(props: Props) {
 
 /** The admin console's sidebar: its sections only (no organisation product areas — they belong to the SaaS build). */
 function AdminSidebarNav({ pathname, onNavigate }: Pick<Props, 'pathname' | 'onNavigate'>) {
+  const t = useT();
   const current = activeHref(pathname, ADMIN_NAV_ITEMS.map((i) => i.href));
   return (
-    <nav aria-label="Navigation de l’administration" className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain px-3 pb-3 pt-4 [scrollbar-width:thin]">
+    <nav aria-label={t('Navigation de l’administration')} className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain px-3 pb-3 pt-4 [scrollbar-width:thin]">
       {ADMIN_NAV_ITEMS.map((item, index) => <NavLink key={item.href} item={item} active={current === item.href} onNavigate={onNavigate} heading={index === 0} />)}
     </nav>
   );
 }
 
 function SaasSidebarNav({ pathname, can, isPlatformAdmin, onNavigate }: Props) {
+  const t = useT();
   const { data: modules } = useQuery<{ locked: ProductModule[] }>({ queryKey: ['org-modules'], queryFn: () => apiFetch('/modules') });
   const { data: entitlements } = useEntitlements();
   // Modules the offer does not include, as the SERVER resolved them (plan, trial, exceptions). Unknown while loading → nothing marked.
@@ -191,7 +202,7 @@ function SaasSidebarNav({ pathname, can, isPlatformAdmin, onNavigate }: Props) {
 
   return (
     <>
-      <nav aria-label="Navigation principale" className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain px-3 pb-3 pt-4 [scrollbar-width:thin]">
+      <nav aria-label={t('Navigation principale')} className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain px-3 pb-3 pt-4 [scrollbar-width:thin]">
         {/* Hidden without its permission (analytics.view): such a member lands on their first page instead (lib/home-path.ts). */}
         {(!HOME_ITEM.permission || can(HOME_ITEM.permission)) && <NavLink item={HOME_ITEM} active={onDashboard} onNavigate={onNavigate} heading tourId="nav-dashboard" />}
         {groups.map(({ group, leaves }) => { const beta = group.id === 'sentinel' && Boolean(entitlements?.betaModules.includes('SENTINEL')); return leaves.length === 1
@@ -202,7 +213,7 @@ function SaasSidebarNav({ pathname, can, isPlatformAdmin, onNavigate }: Props) {
             : <NavLink key={group.id} heading item={{ label: group.label, href: leaves[0].href, icon: group.icon }} active={currentLeafHref === leaves[0].href} onNavigate={onNavigate} tourId={`nav-${group.id}`} beta={beta} />)
           : <Group key={group.id} group={group} leaves={leaves} open={isOpen(group.id)} currentHref={currentLeafHref} onToggle={() => setChoices({ ...choices, [group.id]: !isOpen(group.id) })} onNavigate={onNavigate} beta={beta} />; })}
       </nav>
-      <nav aria-label="Configuration et aide" className="shrink-0 space-y-0.5 border-t border-slate-100 px-3 py-3 dark:border-slate-800">
+      <nav aria-label={t('Configuration et aide')} className="shrink-0 space-y-0.5 border-t border-slate-100 px-3 py-3 dark:border-slate-800">
         {footer.map((item) => <NavLink key={item.href} item={item} active={currentFooter === item.href} onNavigate={onNavigate} tourId={FOOTER_TOUR_ID[item.href]} />)}
       </nav>
     </>

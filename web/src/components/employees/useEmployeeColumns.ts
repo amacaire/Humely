@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from 'react';
+import { tx } from '../../lib/i18n';
 
 /** Columns the person can show or hide. The defaults keep the table about the work (who, where, training); the rest is one click away. */
 export type OptionalColumn = 'groups' | 'jobTitle' | 'company' | 'password' | 'badges' | 'added';
-export const COLUMN_LABELS: Record<OptionalColumn, string> = { groups: 'Groupes', jobTitle: 'Fonction', company: 'Entreprise', password: 'Mot de passe saisi', badges: 'Badges', added: 'Date d’ajout' };
+export const COLUMN_LABELS: Record<OptionalColumn, string> = { groups: tx('Groupes'), jobTitle: tx('Fonction'), company: tx('Entreprise'), password: tx('Mot de passe saisi'), badges: tx('Badges'), added: tx('Date d’ajout') };
 export const DEFAULT_COLUMNS: Record<OptionalColumn, boolean> = { groups: true, jobTitle: false, company: false, password: false, badges: false, added: false };
 const KEY = 'humely:employees:columns';
 

@@ -61,7 +61,7 @@ describe('route access rules', () => {
     it('does not open anything else — modules, dashboard, configuration, administration', () => {
       for (const path of ['/dashboard', '/campaigns', '/campaigns/new', '/campaigns/library', '/automatisation', '/programs', '/page-templates', '/email-templates', '/phishing-reports',
         '/employees', '/employees/groups', '/employees/import', '/employees/some-id', '/reports', '/reports/archive', '/risk', '/risk/employees', '/sentinel', '/gamification', '/achievements',
-        '/knowledge-base', '/studio/assets', '/settings/organization', '/settings/organization/general', '/settings/organization/users', '/settings/organization/subscription',
+        '/knowledge-base', '/settings/organization', '/settings/organization/general', '/settings/organization/users', '/settings/organization/subscription',
         '/settings/smtp', '/settings/training', '/formations/create', '/admin', '/admin/commerce']) {
         expect(canAccessPath(path, formationOnly), path).toBe(false);
       }

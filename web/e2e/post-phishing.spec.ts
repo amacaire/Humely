@@ -56,8 +56,17 @@ test.describe('post-phishing teachable moment', () => {
       await panel.getByRole('button', { name: /^(suivant|next)$/i }).click();
     }
     await expect(page.getByText(/visite terminée|tour complete/i)).toBeVisible();
-    await page.getByRole('button', { name: /continuer|continue/i }).click(); // → reflexes
-    await page.getByRole('button', { name: /continuer|continue/i }).click(); // → quiz
+    await page.getByRole('button', { name: /continuer|continue/i }).click(); // → reflexes, a guided walk
+    for (let i = 0; i < 4; i += 1) await page.getByRole('button', { name: /j.ai compris|i understand/i }).click(); // the four reflexes, one by one
+    await page.getByRole('button', { name: /^(continuer|continue)$/i }).click(); // → practice (locked until every reflex is acknowledged)
+    for (let i = 0; i < 4; i += 1) {
+      await page.locator('section[aria-labelledby="lx-part-practice"] ul button').first().click();
+      await page.getByRole('button', { name: /situation suivante|voir ce que|next situation|see what/i }).click();
+    }
+    await page.getByRole('button', { name: /^(continuer|continue)$/i }).click(); // → if you clicked (locked until both paths are read)
+    await page.locator('[role=tab][aria-selected=false]').click(); // the other path, as the first one is shown by default
+    await page.getByRole('button', { name: /^(continuer|continue)$/i }).click(); // → essentials
+    await page.getByRole('button', { name: /continuer vers le quiz|continue to the quiz/i }).click(); // → quiz
 
     for (let i = 0; i < 3; i += 1) {
       await page.locator('fieldset input').first().check();

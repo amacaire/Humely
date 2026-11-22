@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, Copy, Eye, Trash2, XCircle } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Copy, Eye, Trash2 } from 'lucide-react';
 import type { ItemIssue } from '../../lib/course-completion';
 import { ActionMenu, type ActionMenuItem } from './ActionMenu';
 
@@ -47,14 +47,12 @@ export function EditorHeader({ kindLabel, title, issues, index, total, showNavig
         </div>
       )}
       {shown.length > 0 && (
-        <ul className="space-y-1.5" aria-label="Ce qui reste à faire pour ce contenu">
-          {shown.map((issue) => (
-            <li key={issue.message} className={`flex items-start gap-2 rounded-lg px-3 py-2 text-xs ${issue.level === 'blocking' ? 'bg-rose-50 text-rose-800 dark:bg-rose-500/15 dark:text-rose-300' : 'bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300'}`}>
-              {issue.level === 'blocking' ? <XCircle size={14} className="mt-px shrink-0" aria-hidden /> : <AlertTriangle size={14} className="mt-px shrink-0" aria-hidden />}
-              <span><span className="font-semibold">{issue.level === 'blocking' ? 'À compléter : ' : 'À vérifier : '}</span>{issue.message}</span>
-            </li>
-          ))}
-        </ul>
+        <div role="alert" className="rounded-lg bg-rose-50 px-3.5 py-3 text-xs text-rose-800 dark:bg-rose-500/15 dark:text-rose-300">
+          <p className="font-semibold">Pour enregistrer, complétez :</p>
+          <ul className="mt-1.5 list-disc space-y-0.5 pl-4">
+            {shown.map((issue) => <li key={issue.message}>{issue.message}</li>)}
+          </ul>
+        </div>
       )}
     </div>
   );

@@ -4,6 +4,7 @@ import { Moon, Sun } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../lib/api';
 import { applyTheme, resolveTheme, type ThemePreference } from '../lib/theme';
+import { useT } from '../lib/i18n';
 
 type Preferences = { theme: ThemePreference };
 
@@ -16,6 +17,7 @@ type Preferences = { theme: ThemePreference };
  * `applyTheme` effect) without a reload.
  */
 export function ThemeToggle() {
+  const t = useT();
   const queryClient = useQueryClient();
   const { data: preferences } = useQuery<Preferences>({ queryKey: ['me', 'preferences'], queryFn: () => apiFetch('/me/preferences') });
   const current = resolveTheme(preferences?.theme);
@@ -33,8 +35,8 @@ export function ThemeToggle() {
       type="button"
       onClick={() => save.mutate(current === 'dark' ? 'LIGHT' : 'DARK')}
       disabled={save.isPending}
-      aria-label={current === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre'}
-      title={current === 'dark' ? 'Mode clair' : 'Mode sombre'}
+      aria-label={current === 'dark' ? t('Passer en mode clair') : t('Passer en mode sombre')}
+      title={current === 'dark' ? t('Mode clair') : t('Mode sombre')}
       className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 text-slate-500 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-700 disabled:opacity-50 dark:border-slate-700 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200"
     >
       {current === 'dark' ? <Sun size={16} aria-hidden /> : <Moon size={16} aria-hidden />}

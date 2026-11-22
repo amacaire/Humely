@@ -33,6 +33,7 @@ import {
   auditLogs,
   awarenessProgramAudience,
   microsoftSyncJobs,
+  googleWorkspaceSyncJobs,
   notifications,
   realPhishingReports,
   leagueRecapEmails,
@@ -45,6 +46,7 @@ import { GroupsService } from '../groups/groups.service';
 import { EmployeeHistoryService, type HistoryEntry } from './history/employee-history.service';
 import { diffFields, diffGroups, type HistoryChanges } from './history/employee-history-rules';
 import { normalizeDepartment } from '../groups/department-rules';
+import { directoryName } from '../integrations/directory/directory-person';
 import { EmployeeLearningService } from './employee-learning.service';
 import { SEGMENT_IDS, TRAINING_SEGMENTS, overdueSortKey, segmentCondition, type SegmentId } from './learning-sql';
 import type { LearningSummary } from './learning-summary';
@@ -453,7 +455,7 @@ export class EmployeesService {
     const departmentChanged = newDepartment !== undefined && newDepartment !== current.department;
     if (departmentChanged) {
       // Like the address: for a synced person the directory is the source, the next sync would put its value back.
-      if (current.externalId) throw new ConflictException("Ce département vient de Microsoft Entra : modifiez-le dans l'annuaire, il sera repris à la prochaine synchronisation.");
+      if (current.externalId) throw new ConflictException(`Ce département vient de ${directoryName(current.externalProvider)} : modifiez-le dans l'annuaire, il sera repris à la prochaine synchronisation.`);
       updates.department = newDepartment;
     }
 
@@ -493,9 +495,9 @@ export class EmployeesService {
 
   /** One address is one person: a new address must not belong to anyone else here, deleted people included (adding that
    * address restores them, see create()). A person synced from a directory keeps the directory's address — a sync would overwrite it. */
-  private async assertEmailChangeAllowed(organizationId: string, current: { id: string; externalId: string | null }, newEmail: string) {
+  private async assertEmailChangeAllowed(organizationId: string, current: { id: string; externalId: string | null; externalProvider?: string | null }, newEmail: string) {
     if (current.externalId) {
-      throw new ConflictException("Cette adresse vient de Microsoft Entra : corrigez-la dans l'annuaire, elle sera reprise à la prochaine synchronisation.");
+      throw new ConflictException(`Cette adresse vient de ${directoryName(current.externalProvider)} : corrigez-la dans l'annuaire, elle sera reprise à la prochaine synchronisation.`);
     }
     const [taken] = await this.database.client
       .select({ id: employees.id, deletedAt: employees.deletedAt })
@@ -696,7 +698,7 @@ export class EmployeesService {
       .set({
         email: anonymizedEmail, firstName: 'Anonymisé', lastName: '', status: 'INACTIVE', deletedAt: new Date(),
         avatarUrl: null, jobTitle: null, company: null,
-        externalProvider: null, externalId: null, externalTenantId: null, lastSyncedAt: null, directoryActive: null, department: null,
+        externalProvider: null, externalId: null, externalTenantId: null, lastSyncedAt: null, directoryActive: null, department: null, orgUnitPath: null,
         leagueOptIn: false,
       })
       .where(and(eq(employees.id, id), eq(employees.organizationId, organizationId)));
@@ -728,12 +730,16 @@ export class EmployeesService {
     await this.database.client.delete(leagueRecapEmails).where(and(eq(leagueRecapEmails.organizationId, organizationId), eq(leagueRecapEmails.employeeId, id)));
     // A program aimed at this person by name no longer lists them.
     await this.database.client.delete(awarenessProgramAudience).where(eq(awarenessProgramAudience.employeeId, id));
-    // The directory identifier also sits in the history of Entra import jobs (the people selected for an import).
+    // The directory identifier also sits in the history of import jobs (the people selected for an import), Microsoft and Google alike.
     if (existing.externalId) {
       await this.database.client
         .update(microsoftSyncJobs)
         .set({ payload: sql`jsonb_set(${microsoftSyncJobs.payload}, '{externalIds}', (${microsoftSyncJobs.payload}->'externalIds') - ${existing.externalId}::text)` })
         .where(and(eq(microsoftSyncJobs.organizationId, organizationId), sql`${microsoftSyncJobs.payload}->'externalIds' ? ${existing.externalId}::text`));
+      await this.database.client
+        .update(googleWorkspaceSyncJobs)
+        .set({ payload: sql`jsonb_set(${googleWorkspaceSyncJobs.payload}, '{externalIds}', (${googleWorkspaceSyncJobs.payload}->'externalIds') - ${existing.externalId}::text)` })
+        .where(and(eq(googleWorkspaceSyncJobs.organizationId, organizationId), sql`${googleWorkspaceSyncJobs.payload}->'externalIds' ? ${existing.externalId}::text`));
     }
     await this.database.client.delete(employeeGroups).where(eq(employeeGroups.employeeId, id));
     // The history keeps former names, addresses and departments: it goes with the person.

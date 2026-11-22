@@ -3,6 +3,7 @@ import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service';
 import { campaignRecipients, campaigns, campaignStatusEnum, groups, trainingAssignments, trainingModules } from '../db/schema';
 import { THRESHOLDS } from './thresholds';
+import { SAMPLE_POLICY } from './reliability';
 import { previousRange, rollingPeriod, type ReportPeriodType } from './report-period';
 import { safeTimeZone } from '../common/zoned-time';
 import { isBelowThreshold } from '../common/privacy-settings';
@@ -17,6 +18,7 @@ import { EmployeesService } from '../employees/employees.service';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { PrivacySettingsService } from '../privacy/privacy-settings.service';
 import { analyseOverview, REPORT_METHOD_VERSION, type ReportAnalysis } from './report-analysis';
+import { forPublicAnalysis } from '../campaigns/public-report';
 import type { PeopleStats, ReactionDetail, TimingStats } from '../campaigns/campaign-funnel';
 import type { ScenarioFacts } from '../campaigns/campaign-analytics.service';
 import { SCORE_MODEL_VERSION } from '../campaigns/awareness-score';
@@ -452,5 +454,31 @@ export class ReportsService {
       analysis: null,
     };
     return suppressed ? overview : this.withAnalysis(overview);
+  }
+
+  /**
+   * The analysis the PUBLIC share link carries: the campaign's own findings and recommendations, computed with nothing of the rest of the organisation in the
+   * rules engine's input (groups, previous campaign, training follow-up, the lure's warning signs — see campaigns/public-report.ts).
+   */
+  async getPublicCampaignAnalysis(organizationId: string, campaignId: string): Promise<ReportAnalysis | null> {
+    const overview = await this.getCampaignOverview(organizationId, campaignId);
+    return analyseOverview(forPublicAnalysis(overview));
+  }
+
+  /**
+   * What the campaign report page reads beyond the raw figures: the SAME analysis the PDF carries (verdict, findings, recommendations: one rules engine,
+   * report-rules.ts), the per-group rates, and the cutoffs those rules use — so the page never keeps a second copy of a threshold. Built from the
+   * campaign overview, with the reader's audience (a restricted reader sees only their groups' figures; a blanked scope returns no analysis).
+   */
+  async getCampaignAnalysis(organizationId: string, campaignId: string, audience: ReportAudience = ORGANIZATION_AUDIENCE) {
+    const overview = await this.getCampaignOverview(organizationId, campaignId, audience);
+    return {
+      analysis: overview.analysis,
+      groups: overview.population,
+      hasLandingPage: overview.campaign?.hasLandingPage ?? false,
+      thresholds: THRESHOLDS,
+      samplePolicy: SAMPLE_POLICY,
+      methodVersion: overview.methodVersion,
+    };
   }
 }

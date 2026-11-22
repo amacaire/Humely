@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { useT } from '../../lib/i18n';
 
 /** Warns before leaving the page (reload / close / external link) while there are unsaved changes. */
 export function useUnsavedChangesWarning(dirty: boolean) {
@@ -46,6 +47,7 @@ export function useInAppLeaveGuard(dirty: boolean, onLeave: (href: string) => vo
  * the bar, and "Enregistrer" stays disabled until then.
  */
 export function SaveBar({ dirty, saving, summary, onSave, onCancel, error }: { dirty: boolean; saving: boolean; summary?: string[]; onSave: () => void; onCancel: () => void; error?: string | null }) {
+  const t = useT();
   const router = useRouter();
   const [leavingTo, setLeavingTo] = useState<string | null>(null);
   useUnsavedChangesWarning(dirty);
@@ -53,24 +55,24 @@ export function SaveBar({ dirty, saving, summary, onSave, onCancel, error }: { d
   if (!dirty) return null;
   return (
     <>
-      <div role="region" aria-label="Enregistrer les modifications" className="sticky bottom-4 z-30 w-full">
+      <div role="region" aria-label={t('Enregistrer les modifications')} className="sticky bottom-4 z-30 w-full">
         <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white/95 px-5 py-3.5 shadow-xl shadow-slate-900/10 backdrop-blur dark:border-slate-700 dark:bg-slate-900/95 dark:shadow-black/30">
           <div className="min-w-0 flex-1" aria-live="polite">
-            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">Modifications non enregistrées</p>
+            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{t('Modifications non enregistrées')}</p>
             {error ? <p className="mt-0.5 text-xs font-medium text-rose-600 dark:text-rose-400">{error}</p> : summary && summary.length > 0 && <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">{summary.join(' · ')}</p>}
           </div>
-          <button type="button" onClick={onCancel} disabled={saving} className="min-h-10 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">Annuler</button>
-          <button type="button" onClick={onSave} disabled={saving || Boolean(error)} className="min-h-10 rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-violet-600 dark:hover:bg-violet-500">{saving ? 'Enregistrement…' : 'Enregistrer'}</button>
+          <button type="button" onClick={onCancel} disabled={saving} className="min-h-10 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">{t('Annuler')}</button>
+          <button type="button" onClick={onSave} disabled={saving || Boolean(error)} className="min-h-10 rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-violet-600 dark:hover:bg-violet-500">{saving ? t('Enregistrement…') : t('Enregistrer')}</button>
         </div>
       </div>
       <ConfirmDialog
         open={leavingTo !== null}
         onClose={() => setLeavingTo(null)}
         onConfirm={() => { const href = leavingTo; setLeavingTo(null); if (href) router.push(href); }}
-        title="Quitter sans enregistrer ?"
-        description={summary && summary.length > 0 ? `Modifié : ${summary.join(', ')}.` : undefined}
-        consequences={['Les modifications de cette page n’ont pas été enregistrées : elles seront perdues.']}
-        confirmLabel="Quitter sans enregistrer"
+        title={t('Quitter sans enregistrer ?')}
+        description={summary && summary.length > 0 ? t('Modifié : {fields}.', { fields: summary.join(', ') }) : undefined}
+        consequences={[t('Les modifications de cette page n’ont pas été enregistrées : elles seront perdues.')]}
+        confirmLabel={t('Quitter sans enregistrer')}
         tone="warning"
       />
     </>

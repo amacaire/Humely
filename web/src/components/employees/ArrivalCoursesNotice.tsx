@@ -4,6 +4,7 @@ import { Mail } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
+import { useT } from '../../lib/i18n';
 
 export type ArrivalCourses = { courses: Array<{ id: string; title: string }>; canSendEmail: boolean };
 
@@ -14,16 +15,17 @@ export function useArrivalCourses(enabled = true) {
 }
 
 export function ArrivalCoursesNotice({ people, className = '' }: { people?: number; className?: string }) {
+  const t = useT();
   const { data } = useArrivalCourses();
   if (!data || data.courses.length === 0) return null;
   const n = data.courses.length;
-  const who = people === undefined ? 'chaque personne ajoutée' : people === 1 ? 'cette personne' : `ces ${people} personnes`;
+  const who = people === undefined ? t('chaque personne ajoutée') : people === 1 ? t('cette personne') : t('ces {count} personnes', { count: people });
   return (
     <p role="note" className={`flex items-start gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-600 dark:bg-slate-800 dark:text-slate-300 ${className}`}>
       <Mail size={14} aria-hidden className="mt-0.5 shrink-0 text-violet-600 dark:text-violet-300" />
       <span>
-        {n === 1 ? 'La formation obligatoire' : `Les ${n} formations obligatoires`} <strong className="font-semibold">{data.courses.map((c) => `« ${c.title} »`).join(', ')}</strong> {n === 1 ? 'sera assignée' : 'seront assignées'} à {who}
-        {data.canSendEmail ? ', avec une invitation par e-mail dès l’ajout.' : '. Aucun expéditeur n’est configuré : les liens ne seront pas envoyés par e-mail.'}
+        {t('{count, plural, one {La formation obligatoire} other {Les # formations obligatoires}}', { count: n })} <strong className="font-semibold">{data.courses.map((c) => t('« {title} »', { title: c.title })).join(', ')}</strong> {t('{count, plural, one {sera assignée} other {seront assignées}} à {who}', { count: n, who })}
+        {data.canSendEmail ? t(', avec une invitation par e-mail dès l’ajout.') : t('. Aucun expéditeur n’est configuré : les liens ne seront pas envoyés par e-mail.')}
       </span>
     </p>
   );

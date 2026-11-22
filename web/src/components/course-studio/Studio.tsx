@@ -9,10 +9,9 @@ import { backupKey, clearBackup, isTransientSaveError, readBackup, recoveryFor, 
 import { friendlyError, type TrainingDetail, type TrainingStatus } from '../../lib/training';
 import { ORG_SCOPE, type TrainingScopeConfig } from '../../lib/training-scope';
 import {
-  createChecklist, createDocument, createEmailHotspot, createEngagement, createVideo, createInboxInvestigation, createMatchingGame, createPasswordSimulator, createScenario, createQuestion, createSection, createSlide,
+  createAssociation, createChecklist, createDocument, createEmailHotspot, createEngagement, createVideo, createInboxInvestigation, createMatchingGame, createPasswordSimulator, createScenario, createQuestion, createSection, createSlide,
   flattenCourseItems, MAX_COURSE_ITEMS, newItemId, type CourseDocument, type CourseItem, type CourseSection,
 } from '../../lib/course-content';
-import { Modal } from '../ui/Modal';
 import { type AddableKind } from './AddContentMenu';
 import { ContentList, type Selection } from './ContentList';
 import { EditorHeader } from './EditorHeader';
@@ -20,7 +19,7 @@ import { TextEditor } from './TextEditor';
 import { ActivityGallery } from './ActivityGallery';
 import { ManagedActivityPanel } from './ManagedActivityPanel';
 import { SaveAsTemplateDialog } from './SaveAsTemplateDialog';
-import { analyzeCourse } from '../../lib/course-completion';
+import { analyzeCourse, itemIssues } from '../../lib/course-completion';
 import { estimateMinutes } from '../../lib/course-duration';
 import { moveItemBy, removeItemFrom, sectionIdOf } from '../../lib/course-structure';
 import { convertTextStyle, isTextItem, type TextItem, type TextStyle } from '../../lib/text-style';
@@ -32,6 +31,7 @@ import { MatchingGameEditor } from './MatchingGameEditor';
 import { CourseFilesProvider, studioFileUrlHook } from './course-files';
 import { CourseAiAssistant } from './CourseAiAssistant';
 import { DocumentEditor } from './DocumentEditor';
+import { AssociationEditor } from './AssociationEditor';
 import { EngagementEditor } from './EngagementEditor';
 import { VideoEditor } from './VideoEditor';
 import { PasswordSimulatorEditor } from './PasswordSimulatorEditor';
@@ -40,6 +40,7 @@ import { PedagogicalEditor } from './PedagogicalEditor';
 import { PublishDialog } from './PublishDialog';
 import { QuestionEditor } from './QuestionEditor';
 import { SettingsTab } from './SettingsTab';
+import { questionStats } from './settings-model';
 import { StudioTopBar, type SaveState } from './StudioTopBar';
 import { useDocumentHistory } from './useDocumentHistory';
 
@@ -72,6 +73,7 @@ function itemFromKind(kind: AddableKind): CourseItem {
     case 'INBOX_INVESTIGATION': return createInboxInvestigation();
     case 'SCENARIO': return createScenario();
     case 'MATCHING_GAME': return createMatchingGame();
+    case 'ASSOCIATION': return createAssociation();
     case 'PASSWORD_SIMULATOR': return createPasswordSimulator();
     case 'ENGAGEMENT': return createEngagement();
     case 'DOCUMENT': return createDocument();
@@ -166,14 +168,17 @@ export function Studio({ training, initial, scope = ORG_SCOPE }: { training: Tra
   // save (the button, Ctrl+S, or opening the preview), never on autosave: autosave exists to protect against losing
   // whatever was typed so far, not to gate it, and the publish checklist (validateForPublish) is the real final gate
   // that keeps an incomplete question out of a published course.
-  const [answerErrorItemId, setAnswerErrorItemId] = useState<string | null>(null);
+  // The essentials of an open question (a prompt, no empty answer, a correct answer) are checked on an EXPLICIT save only. A refused save
+  // is the only thing that shows what is missing, and the list disappears as soon as it is fixed; autosave never refuses.
+  const [refusedSaveItemId, setRefusedSaveItemId] = useState<string | null>(null);
   const trySave = useCallback((doc: CourseDocument): Promise<boolean> => {
     const current = findItem(doc, activeSelection);
-    if (current?.type === 'QUESTION' && current.correctOptionIds.length === 0) {
-      setAnswerErrorItemId(current.id);
-      toast.error('Choisissez au moins une bonne réponse avant d’enregistrer cette question.');
+    if (current?.type === 'QUESTION' && itemIssues(current).some((issue) => issue.level === 'blocking')) {
+      setRefusedSaveItemId(current.id);
+      toast.error('Cette question ne peut pas être enregistrée : complétez les informations essentielles.');
       return Promise.resolve(false);
     }
+    setRefusedSaveItemId(null);
     return doSave(doc);
   }, [activeSelection, doSave, toast]);
 
@@ -313,7 +318,8 @@ export function Studio({ training, initial, scope = ORG_SCOPE }: { training: Tra
       // Works everywhere, including while typing: it saves right now instead of waiting for the autosave.
       if (meta && e.key.toLowerCase() === 's') { e.preventDefault(); if (!readOnly) void trySave(docRef.current); return; }
       if (typing) return;
-      if (e.key === 'Escape') setSelection(null);
+      // Escape leaves the content being edited — unless it is only closing a menu (or the button that opened it) or a dialog opened from here.
+      if (e.key === 'Escape' && !target?.closest('[role="menu"], [role="dialog"], [aria-expanded="true"]')) { setSelection(null); setSettingsOpen(false); }
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -371,7 +377,7 @@ export function Studio({ training, initial, scope = ORG_SCOPE }: { training: Tra
     if (!readOnly && history.doc !== lastSavedDoc) saved = await trySave(history.doc);
     // trySave already explained itself (toast) when it refused over the missing-answer rule — a second, generic toast here
     // would just repeat the point with less detail.
-    if (!saved && selectedItem?.id !== answerErrorItemId) toast.error('Sauvegarde impossible : l’aperçu affiche la dernière version enregistrée.');
+    if (!saved && selectedItem?.id !== refusedSaveItemId) toast.error('Sauvegarde impossible : l’aperçu affiche la dernière version enregistrée.');
     const url = scope.previewHref(training.id, startIndex);
     if (tab) tab.location.href = url; else window.open(url, '_blank');
   };
@@ -382,7 +388,9 @@ export function Studio({ training, initial, scope = ORG_SCOPE }: { training: Tra
   // One stable hook per course: the views call it like any other, it renews a file's short-lived address before it expires.
   const fileUrlHook = useMemo(() => studioFileUrlHook(scope, training.id), [scope, training.id]);
 
-  const selectedIssues = selectedItem ? analysis.byItem.get(selectedItem.id) ?? [] : [];
+  // The editor's header lists what is missing only once a save was refused for this content, and only the blocking reasons: the
+  // warnings stay in the course plan and in the publication checklist, where they belong.
+  const selectedIssues = selectedItem && refusedSaveItemId === selectedItem.id ? itemIssues(selectedItem).filter((issue) => issue.level === 'blocking') : [];
 
   return (
     <CourseFilesProvider value={fileUrlHook}>
@@ -418,7 +426,9 @@ export function Studio({ training, initial, scope = ORG_SCOPE }: { training: Tra
         )}
       </div>
 
-      {selectedItem && activeSelection ? (
+      {settingsOpen ? (
+        <SettingsTab training={training} scope={scope} questions={questionStats(history.doc)} estimatedMinutes={estimateMinutes(history.doc)} objectives={history.doc.objectives} onObjectivesChange={(objectives) => history.set({ ...docRef.current, objectives }, { coalesce: true })} settings={history.doc.settings} onSettingsChange={(settings) => { const { settings: _previous, ...rest } = docRef.current; void _previous; history.set(settings ? { ...rest, settings } : rest, { coalesce: true }); }} onBack={() => setSettingsOpen(false)} onTitleSaved={setTitleShown} />
+      ) : selectedItem && activeSelection ? (
         <div className="space-y-6 px-3 pb-10 pt-4 sm:px-4 xl:px-8">
           <div className="mx-auto max-w-[1600px]">
             <EditorHeader
@@ -441,7 +451,7 @@ export function Studio({ training, initial, scope = ORG_SCOPE }: { training: Tra
           <div className="mx-auto max-w-[1600px]">
             <div className="overflow-hidden rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-[0_2px_10px_rgba(15,23,42,0.025)]">
               {isTextItem(selectedItem) && <TextEditor key={selectedItem.id} item={selectedItem} onChange={updateSelected} onStyleChange={(style) => changeTextStyle(selectedItem, style)} scope={scope} trainingId={training.id} />}
-              {selectedItem.type === 'QUESTION' && <QuestionEditor key={selectedItem.id} item={selectedItem} onChange={updateSelected} answerMissingError={selectedItem.id === answerErrorItemId} />}
+              {selectedItem.type === 'QUESTION' && <QuestionEditor key={selectedItem.id} item={selectedItem} onChange={updateSelected} answerMissingError={selectedItem.id === refusedSaveItemId} />}
               {isAdvancedActivity(selectedItem) && scope.key === 'organization' && <ManagedActivityPanel key={selectedItem.id} item={selectedItem} />}
               {selectedItem.type === 'EMAIL_HOTSPOT' && scope.key === 'platform' && <EmailHotspotEditor key={selectedItem.id} item={selectedItem} onChange={updateSelected} />}
               {selectedItem.type === 'INBOX_INVESTIGATION' && scope.key === 'platform' && <InboxInvestigationEditor key={selectedItem.id} item={selectedItem} onChange={updateSelected} />}
@@ -449,6 +459,7 @@ export function Studio({ training, initial, scope = ORG_SCOPE }: { training: Tra
               {selectedItem.type === 'MATCHING_GAME' && scope.key === 'platform' && <MatchingGameEditor key={selectedItem.id} item={selectedItem} onChange={updateSelected} />}
               {selectedItem.type === 'DOCUMENT' && <DocumentEditor key={selectedItem.id} item={selectedItem} onChange={updateSelected} scope={scope} trainingId={training.id} />}
               {selectedItem.type === 'VIDEO' && <VideoEditor key={selectedItem.id} item={selectedItem} onChange={updateSelected} scope={scope} trainingId={training.id} />}
+              {selectedItem.type === 'ASSOCIATION' && <AssociationEditor key={selectedItem.id} item={selectedItem} onChange={updateSelected} />}
               {selectedItem.type === 'ENGAGEMENT' && <EngagementEditor key={selectedItem.id} item={selectedItem} onChange={updateSelected} />}
               {selectedItem.type === 'PASSWORD_SIMULATOR' && scope.key === 'platform' && <PasswordSimulatorEditor key={selectedItem.id} item={selectedItem} onChange={updateSelected} />}
               {selectedItem.type === 'CHECKLIST' && <PedagogicalEditor key={selectedItem.id} item={selectedItem} onChange={updateSelected} />}
@@ -494,9 +505,6 @@ export function Studio({ training, initial, scope = ORG_SCOPE }: { training: Tra
       {templateOpen && selectedItem && isAdvancedActivity(selectedItem) && <SaveAsTemplateDialog open onClose={() => setTemplateOpen(false)} item={selectedItem} />}
       <ActivityGallery open={activityOpen} onClose={() => setActivityOpen(false)} trainingId={training.id} onAdd={appendItem} />
       <CourseAiAssistant open={aiOpen} onClose={() => setAiOpen(false)} trainingId={training.id} capacity={Math.max(MAX_COURSE_ITEMS - flattenCourseItems(history.doc).length, 0)} onInsert={insertGenerated} />
-      <Modal open={settingsOpen} onClose={() => setSettingsOpen(false)} title="Réglages de la formation" width="lg">
-        <SettingsTab training={training} scope={scope} hasQuestions={flatItems.some((f) => f.item.type === 'QUESTION')} estimatedMinutes={estimateMinutes(history.doc)} objectives={history.doc.objectives} onObjectivesChange={(objectives) => history.set({ ...docRef.current, objectives }, { coalesce: true })} settings={history.doc.settings} onSettingsChange={(settings) => { const { settings: _previous, ...rest } = docRef.current; void _previous; history.set(settings ? { ...rest, settings } : rest, { coalesce: true }); }} />
-      </Modal>
     </div>
     </CourseFilesProvider>
   );

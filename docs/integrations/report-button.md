@@ -13,9 +13,25 @@ Le bouton lit cet en-tête et l'envoie à `POST /api/v1/report-button/report` :
 - **Token reconnu** → c'était une simulation → le destinataire est marqué `REPORTED` dans la
   campagne concernée (`TrackingService.reportSuspicious`, réutilisé tel quel) → confirmation
   immédiate affichée dans le client mail.
-- **Token absent ou inconnu** → email réel, potentiellement une vraie menace → org résolue au
-  mieux via l'email du rapporteur (`employees.email`) → enregistré dans `real_phishing_reports`,
-  visible sur la page **Signalements** de l'organisation concernée.
+- **Token absent ou inconnu** → email réel, potentiellement une vraie menace → l'organisation est
+  celle de la **clé** que porte le bouton (`reportKey`, voir ci-dessous) → enregistré dans
+  `real_phishing_reports`, rattaché à l'employé de CETTE organisation qui a cette adresse (ou à
+  personne si elle n'en connaît pas), visible sur la page **Signalements**.
+- **Signalement réel sans clé valide** → rien n'est enregistré ; la personne lit qu'il faut mettre
+  le bouton à jour et transférer le message à son équipe sécurité. Le point d'entrée n'a pas de
+  connexion : sans clé, n'importe qui pouvait déposer de faux signalements (et les notifications
+  qui vont avec) au nom de tout salarié dont il connaît l'adresse.
+
+## La clé de l'organisation
+
+Créée au premier affichage de **Paramètres → Bouton « Signaler »** (droit
+`organization.settings.manage`), stockée hachée (recherche) et chiffrée (réaffichage), table
+`report_button_keys`. Elle est dans l'URL du manifeste Outlook (`?k=…`, transmise à
+`commands.html` puis envoyée avec chaque signalement) et dans le script Gmail
+(`HUMELY_REPORT_KEY`). Elle n'est connue que des postes de l'organisation : un salarié peut la
+lire, ce qui limite un abus à sa propre organisation (plafonds par personne et doublons inchangés).
+**Créer une nouvelle clé** l'invalide aussitôt (à faire si elle a circulé) ; les boutons installés
+avec l'ancienne doivent être mis à jour. Les signalements de simulations n'en dépendent pas.
 
 La réponse de l'API ne révèle jamais *pourquoi* un token n'a pas été reconnu (expiré / jamais
 valide / absent) — comme partout ailleurs dans ce produit, on ne confirme ni n'infirme l'existence
@@ -24,7 +40,7 @@ d'une ressource à un appelant non authentifié.
 ## Déploiement — Outlook (Microsoft 365)
 
 1. Récupérez l'URL du manifeste depuis **Paramètres → Bouton « Signaler »** dans l'application
-   (`{API_URL}/addins/outlook/manifest.xml`).
+   (`{API_URL}/addins/outlook/manifest.xml?k=<clé de l'organisation>`).
 2. Centre d'administration Microsoft 365 → **Paramètres → Applications intégrées → Charger une
    application personnalisée** → collez l'URL du manifeste.
 3. Le bouton apparaît dans le ruban de lecture des emails pour tous les utilisateurs ciblés par le
@@ -42,7 +58,8 @@ ailleurs sans passer par Google Apps Script :
    `integrations/gmail-addon/appsscript.json` et `integrations/gmail-addon/Code.gs` (dans ce
    dépôt).
 2. Remplacez `REPLACE_WITH_YOUR_HUMELY_API_URL` (dans les deux fichiers) par l'URL réelle de votre
-   API Humely.
+   API Humely, et `REPLACE_WITH_YOUR_REPORT_KEY` (dans `Code.gs`) par la clé de l'organisation
+   affichée dans **Paramètres → Bouton « Signaler »**.
 3. Déployez comme **module complémentaire Gmail** (`Déployer → Nouveau déploiement → Module
    complémentaire`) puis installez-le pour tout le domaine depuis l'admin Google Workspace
    (**Apps → Google Workspace Marketplace → Applications privées**), ou installez-le
@@ -56,10 +73,7 @@ uniquement les métadonnées du message actuellement ouvert (portée OAuth
 
 - Nécessite une instance Humely accessible en **HTTPS** depuis Internet pour fonctionner en
   production (le manifeste Outlook et les appels `UrlFetchApp` de Gmail exigent tous deux HTTPS).
-- La résolution d'organisation pour un signalement réel se fait par correspondance sur l'email du
-  rapporteur (`employees.email`). Comme cette colonne n'est unique que par organisation (pas
-  globalement), un email présent chez plusieurs organisations clientes de Humely serait résolu de
-  façon ambiguë (premier match retenu) — cas limite, non traité spécifiquement.
-- Aucune notification automatique (email/Slack) n'est envoyée à l'équipe sécurité à la réception
-  d'un signalement réel — ils apparaissent sur la page **Signalements**, à consulter activement
-  pour l'instant.
+- Un bouton installé avant la clé (2026-11-20) ne transmet plus les signalements réels : le
+  réinstaller avec l'URL du manifeste (ou la clé Gmail) affichée dans les paramètres.
+- Un signalement réel notifie dans l'application les membres ayant `reports.view` (regroupé par
+  message) ; aucune notification e-mail ou Slack.

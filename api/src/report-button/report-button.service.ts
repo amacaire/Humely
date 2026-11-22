@@ -1,7 +1,9 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { and, desc, eq, gte, isNull, sql } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service';
-import { employees, realPhishingReports } from '../db/schema';
+import { employees, realPhishingReports, reportButtonKeys } from '../db/schema';
+import { generateSecureToken, hashToken } from '../common/tokens';
+import { decryptSecret, encryptSecret } from '../common/crypto';
 import { GamificationService } from '../gamification/gamification.service';
 import { isVerdict, realReportMessageKey, verdictEffect, type RealReportVerdict } from './real-report-verdict';
 import { TrackingService } from '../campaigns/tracking.service';
@@ -9,6 +11,10 @@ import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { groupKeys, realReportTitle } from '../notifications/notification-rules';
 import { ReportPhishingDto } from './dto';
+
+/** What a person is told when the add-in carries no valid organisation key (an installation older than the key, or a forged request). */
+export const UNKEYED_REPORT_MESSAGE = 'Ce bouton doit être mis à jour par votre service informatique : le signalement n’a pas pu être transmis. Transférez le message suspect à votre équipe sécurité.';
+const REPORT_KEY_PURPOSE = 'report-button';
 
 /** One person cannot make more than this many real reports an hour: a flood is not a wave of colleagues. */
 const MAX_REPORTS_PER_PERSON_PER_HOUR = 10;
@@ -31,6 +37,7 @@ export class ReportButtonService {
    * (expired vs. never valid vs. absent), matching this product's existing "never confirm/deny
    * resource details to an unauthenticated caller" posture. */
   async report(input: ReportPhishingDto) {
+    // A simulation is recognised by its own tracking token (a secret carried by the message itself): no organisation key needed.
     if (input.reportToken) {
       try {
         const outcome = await this.trackingService.reportSuspicious(input.reportToken);
@@ -47,36 +54,72 @@ export class ReportButtonService {
       }
     }
 
-    await this.recordRealReport(input);
+    // A real phishing report counts only with the organisation's key (report-button/key): without it, nothing says which organisation it
+    // is for, and anybody on the Internet could file reports — and the notifications that go with them — in the name of any employee
+    // whose address they know. Nothing is stored; the person is told to forward the message instead (an outdated installation).
+    const organizationId = input.reportKey ? await this.organizationForKey(input.reportKey) : null;
+    if (!organizationId) {
+      return { isSimulation: false, message: UNKEYED_REPORT_MESSAGE };
+    }
+    await this.recordRealReport(organizationId, input);
     return {
       isSimulation: false,
       message: 'Signalement transmis à votre équipe sécurité. Merci pour votre vigilance.',
     };
   }
 
-  private async recordRealReport(input: ReportPhishingDto) {
+  // --- The organisation's key ---------------------------------------------------------------------------------------------------------
+
+  private async organizationForKey(key: string): Promise<string | null> {
+    if (!/^[A-Za-z0-9_-]{20,200}$/.test(key)) return null;
+    const [row] = await this.database.client.select({ organizationId: reportButtonKeys.organizationId }).from(reportButtonKeys).where(eq(reportButtonKeys.keyHash, hashToken(key)));
+    return row?.organizationId ?? null;
+  }
+
+  /** The key to paste into the add-ins (created the first time it is asked for). */
+  async installationKey(organizationId: string): Promise<{ key: string; createdAt: Date }> {
+    const [row] = await this.database.client.select().from(reportButtonKeys).where(eq(reportButtonKeys.organizationId, organizationId));
+    if (row) return { key: decryptSecret(row.keyEncrypted, REPORT_KEY_PURPOSE), createdAt: row.createdAt };
+    const key = generateSecureToken();
+    const [created] = await this.database.client
+      .insert(reportButtonKeys)
+      .values({ organizationId, keyHash: hashToken(key), keyEncrypted: encryptSecret(key, REPORT_KEY_PURPOSE) })
+      // Two first visits at the same time: the one that lost reads the winner's key.
+      .onConflictDoNothing()
+      .returning();
+    if (!created) return this.installationKey(organizationId);
+    return { key, createdAt: created.createdAt };
+  }
+
+  /** A new key: the add-ins installed with the old one stop being accepted for real reports until they are updated. */
+  async rotateInstallationKey(organizationId: string): Promise<{ key: string; createdAt: Date }> {
+    const key = generateSecureToken();
+    const createdAt = new Date();
+    await this.database.client
+      .insert(reportButtonKeys)
+      .values({ organizationId, keyHash: hashToken(key), keyEncrypted: encryptSecret(key, REPORT_KEY_PURPOSE), createdAt })
+      .onConflictDoUpdate({ target: reportButtonKeys.organizationId, set: { keyHash: hashToken(key), keyEncrypted: encryptSecret(key, REPORT_KEY_PURPOSE), createdAt } });
+    return { key, createdAt };
+  }
+
+  private async recordRealReport(organizationId: string, input: ReportPhishingDto) {
     const normalizedEmail = input.reporterEmail.trim().toLowerCase();
 
-    // Best-effort org resolution only — employees.email is unique per organization, not globally, so the address alone never proves which
-    // organisation the report is for. Exactly one organisation knows this person: the report is theirs. Several (a consultant, a person
-    // in two companies) or none: the report is kept but belongs to nobody, and nobody is notified — guessing would hand one company's
-    // report, with the reporter's address, to another.
-    const matches = await this.database.client
-      .select({ id: employees.id, organizationId: employees.organizationId })
+    // The organisation comes from the key; the person, from the address, among THAT organisation's people only. An address it does not
+    // know (an alias, a shared mailbox) still files the report for the organisation, attributed to nobody.
+    const [employee] = await this.database.client
+      .select({ id: employees.id })
       .from(employees)
-      .where(and(eq(employees.email, normalizedEmail), isNull(employees.deletedAt)))
-      .limit(3);
-    const organisations = new Set(matches.map((m) => m.organizationId));
-    const employee = organisations.size === 1 ? matches[0] : undefined;
-    if (organisations.size > 1) this.logger.warn('Real phishing report from an address known to several organisations: not attributed');
+      .where(and(eq(employees.organizationId, organizationId), eq(employees.email, normalizedEmail), isNull(employees.deletedAt)))
+      .limit(1);
 
     // The endpoint has no login (the add-in has none): the same person reporting the same message again, or flooding it, adds nothing.
-    if (employee && (await this.isRepeat(employee.organizationId, normalizedEmail, input))) return;
+    if (await this.isRepeat(organizationId, normalizedEmail, input)) return;
 
     const [report] = await this.database.client
       .insert(realPhishingReports)
       .values({
-        organizationId: employee?.organizationId ?? null,
+        organizationId,
         employeeId: employee?.id ?? null,
         reporterEmail: normalizedEmail,
         subject: input.subject,
@@ -84,29 +127,25 @@ export class ReportButtonService {
         messageId: input.messageId,
         source: input.source ?? 'OTHER',
       })
-      .returning({ id: realPhishingReports.id, organizationId: realPhishingReports.organizationId });
+      .returning({ id: realPhishingReports.id });
 
-    if (report.organizationId) {
-      await this.audit.record({
-        organizationId: report.organizationId,
-        actorEmail: normalizedEmail,
-        action: 'REAL_PHISHING_REPORTED',
-        resourceType: 'real_phishing_report',
-        resourceId: report.id,
-      });
-      // The same message reported by several people is ONE notification with a count (the triage page groups them the same way).
-      const messageKey = realReportMessageKey({ messageId: input.messageId ?? null, senderEmail: input.senderEmail ?? null, subject: input.subject ?? null });
-      await this.notifications.notifyUsersWithPermission(report.organizationId, 'reports.view', {
-        type: 'REAL_PHISHING_REPORT',
-        title: realReportTitle(input.subject),
-        body: `Signalé par ${normalizedEmail}`,
-        link: '/phishing-reports',
-        groupKey: groupKeys.realReport(report.organizationId, messageKey, report.id),
-        regroupBody: '{count} personnes ont signalé ce message.',
-      });
-    } else {
-      this.logger.warn(`Real phishing report from unrecognized reporter email: ${normalizedEmail}`);
-    }
+    await this.audit.record({
+      organizationId,
+      actorEmail: normalizedEmail,
+      action: 'REAL_PHISHING_REPORTED',
+      resourceType: 'real_phishing_report',
+      resourceId: report.id,
+    });
+    // The same message reported by several people is ONE notification with a count (the triage page groups them the same way).
+    const messageKey = realReportMessageKey({ messageId: input.messageId ?? null, senderEmail: input.senderEmail ?? null, subject: input.subject ?? null });
+    await this.notifications.notifyUsersWithPermission(organizationId, 'reports.view', {
+      type: 'REAL_PHISHING_REPORT',
+      title: realReportTitle(input.subject),
+      body: `Signalé par ${normalizedEmail}`,
+      link: '/phishing-reports',
+      groupKey: groupKeys.realReport(organizationId, messageKey, report.id),
+      regroupBody: '{count} personnes ont signalé ce message.',
+    });
   }
 
   /** Already reported by this person within a day (same message), or a burst from one address: only the first counts. */

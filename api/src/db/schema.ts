@@ -329,8 +329,9 @@ export const userPreferences = pgTable('user_preferences', {
   userId: uuid('user_id').notNull().unique().references(() => users.id, { onDelete: 'cascade' }),
   // Applied as a `data-theme` attribute on <html> — see web/src/app/layout.tsx and lib/theme.ts.
   theme: themePreferenceEnum('theme').notNull().default('SYSTEM'),
-  // No personal language or time zone: the interface is French-only and every date follows the ORGANISATION's time zone —
-  // the two columns that stored them were read by nothing and were dropped (data minimisation).
+  // Interface language ('fr' | 'en'), personal like the theme. Free varchar validated in me/dto.ts (UI_LANGUAGES), so adding a language needs no
+  // migration. No personal time zone: every date follows the ORGANISATION's time zone (that column was dropped, data minimisation).
+  language: varchar('language', { length: 5 }).notNull().default('fr'),
   createdAt: timestamp('created_at').notNull().defaultNow(),
   updatedAt: timestamp('updated_at').notNull().defaultNow(),
 });
@@ -554,7 +555,8 @@ export const employees = pgTable(
     status: employeeStatusEnum('status').notNull().default('ACTIVE'),
     createdAt: timestamp('created_at').notNull().defaultNow(),
     deletedAt: timestamp('deleted_at'),
-    // Provenance: MANUAL, CSV or MICROSOFT_ENTRA. The external identity is only set for directory-synchronised people.
+    // Provenance: MANUAL, CSV, MICROSOFT_ENTRA or GOOGLE_WORKSPACE. The external identity is only set for directory-synchronised people
+    // (external_provider = MICROSOFT_ENTRA or GOOGLE_WORKSPACE; external_tenant_id = the Entra tenant or the Google Workspace customer id).
     source: varchar('source', { length: 20 }).notNull().default('MANUAL'),
     externalProvider: varchar('external_provider', { length: 30 }),
     externalId: varchar('external_id', { length: 120 }),
@@ -566,8 +568,10 @@ export const employees = pgTable(
     // Professional attributes from the directory (Microsoft: jobTitle, companyName).
     jobTitle: varchar('job_title', { length: 255 }),
     company: varchar('company', { length: 255 }),
-    // Department (Entra `department`, a CSV column, or typed by hand). Feeds the automatic department groups (groups.departmentRule).
+    // Department (Entra `department`, Google `organizations[].department`, a CSV column, or typed by hand). Feeds the automatic department groups.
     department: varchar('department', { length: 255 }),
+    // Google Workspace organisational unit (`orgUnitPath`, e.g. "/Ventes/Paris"). Read from the directory only; null for everyone else.
+    orgUnitPath: varchar('org_unit_path', { length: 255 }),
   },
   (table) => [
     uniqueIndex('employees_org_email_idx').on(table.organizationId, table.email),
@@ -1124,6 +1128,10 @@ export const campaignRecipients = pgTable(
     trackingTokenHash: text('tracking_token_hash').notNull(),
     sentAt: timestamp('sent_at'),
     deliveredAt: timestamp('delivered_at'),
+    // Set by the delivery worker in the conditional UPDATE that claims this recipient, just before its e-mail is handed to SMTP: a
+    // recipient is claimed once, whatever happens (a BullMQ retry, two jobs after a quick pause/resume), so nobody gets the
+    // simulation twice. NULL = not sent yet — what a resumed campaign still has to send (CampaignsService.prepareDelivery).
+    dispatchedAt: timestamp('dispatched_at'),
     // Set the first time a password-strength measurement was accepted for this recipient, so it counts once.
     strengthRecordedAt: timestamp('strength_recorded_at'),
     // ONE of five coarse levels, stored ONLY when the organisation chose the "identified" mode (never the value, never a hash).
@@ -1567,6 +1575,19 @@ export const realPhishingReports = pgTable('real_phishing_reports', {
   verdict: varchar('verdict', { length: 20 }).notNull().default('PENDING'),
   qualifiedAt: timestamp('qualified_at'),
   qualifiedBy: uuid('qualified_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+});
+
+/**
+ * The organisation's key of the "Signaler" button (Outlook manifest, Gmail script). The public report endpoint has no login: this key is
+ * what ties a real-phishing report to ONE organisation — an address typed by anybody on the Internet no longer does. Kept twice: its hash
+ * (the lookup of an incoming report) and encrypted (shown again to the organisation's administrators, who paste it into the add-ins).
+ * One per organisation, replaced when rotated.
+ */
+export const reportButtonKeys = pgTable('report_button_keys', {
+  organizationId: uuid('organization_id').primaryKey().references(() => organizations.id, { onDelete: 'cascade' }),
+  keyHash: text('key_hash').notNull().unique(),
+  keyEncrypted: text('key_encrypted').notNull(),
   createdAt: timestamp('created_at').notNull().defaultNow(),
 });
 
@@ -2271,8 +2292,8 @@ export const oauthStates = pgTable(
     organizationId: uuid('organization_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
     actorUserId: uuid('actor_user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
     provider: varchar('provider', { length: 30 }).notNull(),
-    // The tenant the admin typed: the callback must come back with exactly this one.
-    expectedTenantId: varchar('expected_tenant_id', { length: 64 }),
+    // What the admin typed: the Entra tenant (Microsoft) or the Workspace primary domain (Google). The callback must come back with exactly this one.
+    expectedTenantId: varchar('expected_tenant_id', { length: 255 }),
     // Where to send the admin back after the consent: a whitelisted screen, never a free URL.
     returnTo: varchar('return_to', { length: 120 }),
     expiresAt: timestamp('expires_at').notNull(),
@@ -2301,6 +2322,66 @@ export const microsoftSyncJobs = pgTable(
     createdAt: timestamp('created_at').notNull().defaultNow(),
   },
   (table) => [index('microsoft_sync_jobs_org_idx').on(table.organizationId, table.createdAt)],
+);
+
+/**
+ * One Google Workspace directory linked to an organisation (several per organisation are allowed). Google has no app-only access for a
+ * third-party SaaS without domain-wide delegation, so the link is an OAuth grant by a Workspace administrator: its refresh token is the
+ * only secret stored, encrypted at rest (common/crypto.ts, purpose 'google-workspace'), revoked at Google and wiped on disconnection.
+ * The Workspace customer id is unique among ACTIVE connections: a Workspace can never feed two Humely organisations at once.
+ */
+export const googleWorkspaceConnections = pgTable(
+  'google_workspace_connections',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
+    // Google's immutable id of the Workspace account (users.customerId), e.g. "C03az79cb". The stable key of the link.
+    customerId: varchar('customer_id', { length: 64 }).notNull(),
+    // Primary domain of the Workspace (`hd` of the consenting admin), shown to identify the directory.
+    domain: varchar('domain', { length: 255 }).notNull(),
+    // The Workspace administrator who granted the access: whose authorisation the link depends on (shown so a revoked grant can be traced).
+    authorizedEmail: varchar('authorized_email', { length: 255 }),
+    refreshTokenEncrypted: text('refresh_token_encrypted'),
+    grantedScopes: text('granted_scopes'),
+    status: varchar('status', { length: 20 }).notNull().default('ACTIVE'),
+    // OK, or REAUTH_REQUIRED once Google refused the refresh token (revoked, admin removed, password policy…): an administrator must reconnect.
+    authStatus: varchar('auth_status', { length: 20 }).notNull().default('OK'),
+    syncStatus: varchar('sync_status', { length: 20 }).notNull().default('IDLE'),
+    syncStartedAt: timestamp('sync_started_at'),
+    lastSyncAt: timestamp('last_sync_at'),
+    lastSyncStatus: varchar('last_sync_status', { length: 20 }),
+    lastSyncErrorCode: varchar('last_sync_error_code', { length: 60 }),
+    autoSyncEnabled: boolean('auto_sync_enabled').notNull().default(true),
+    autoSyncIntervalHours: integer('auto_sync_interval_hours').notNull().default(6),
+    connectedBy: uuid('connected_by').references(() => users.id, { onDelete: 'set null' }),
+    connectedAt: timestamp('connected_at').notNull().defaultNow(),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('google_workspace_connections_active_customer_idx').on(table.customerId).where(sql`${table.status} = 'ACTIVE'`),
+    index('google_workspace_connections_org_idx').on(table.organizationId),
+  ],
+);
+
+/** One Google Workspace import or synchronisation run, with its counters. Same shape and rules as microsoft_sync_jobs. */
+export const googleWorkspaceSyncJobs = pgTable(
+  'google_workspace_sync_jobs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
+    connectionId: uuid('connection_id').notNull().references(() => googleWorkspaceConnections.id, { onDelete: 'cascade' }),
+    kind: varchar('kind', { length: 20 }).notNull().default('SYNC'),
+    payload: jsonb('payload').notNull().default({}),
+    status: varchar('status', { length: 20 }).notNull().default('QUEUED'),
+    counts: jsonb('counts').notNull().default({}),
+    errorCode: varchar('error_code', { length: 60 }),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    startedAt: timestamp('started_at'),
+    finishedAt: timestamp('finished_at'),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (table) => [index('google_workspace_sync_jobs_org_idx').on(table.organizationId, table.createdAt)],
 );
 
 /**

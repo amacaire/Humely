@@ -7,6 +7,12 @@ import { RequirePermissions } from '../auth/require-permissions.decorator';
 import { TenantService, AuthenticatedUser } from '../tenant/tenant.service';
 import { QualifyRealReportDto, ReportPhishingDto } from './dto';
 import { ReportButtonService } from './report-button.service';
+import { AuditService } from '../audit/audit.service';
+
+function installationView(key: string, createdAt: Date) {
+  const api = (process.env.API_URL ?? 'http://localhost:3001').replace(/\/$/, '');
+  return { reportKey: key, manifestUrl: `${api}/addins/outlook/manifest.xml?k=${encodeURIComponent(key)}`, apiUrl: api, createdAt };
+}
 
 /** Public, unauthenticated — hit directly by the Outlook/Gmail add-in, which has no Humely login
  * of its own. Same posture as PublicSimulationController/TrackingController: never leaks whether
@@ -31,7 +37,29 @@ export class ReportButtonTenantController {
   constructor(
     private readonly reportButtonService: ReportButtonService,
     private readonly tenantService: TenantService,
+    private readonly audit: AuditService,
   ) {}
+
+  /**
+   * What the administrator pastes into the add-ins: the Outlook manifest URL (which carries the organisation's key) and the key itself
+   * (Gmail script). The key is what makes a real-phishing report count for this organisation.
+   */
+  @Get('installation')
+  @RequirePermissions('organization.settings.manage')
+  async installation(@Req() req: Request & { user?: AuthenticatedUser }) {
+    const { key, createdAt } = await this.reportButtonService.installationKey(this.tenantService.requireTenantId(req.user));
+    return installationView(key, createdAt);
+  }
+
+  /** A leaked key is replaced: the add-ins installed with the old one stop filing real reports until they are updated. */
+  @Post('installation/rotate')
+  @RequirePermissions('organization.settings.manage')
+  async rotateInstallation(@Req() req: Request & { user?: AuthenticatedUser }) {
+    const organizationId = this.tenantService.requireTenantId(req.user);
+    const { key, createdAt } = await this.reportButtonService.rotateInstallationKey(organizationId);
+    await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'REPORT_BUTTON_KEY_ROTATED', resourceType: 'organization', resourceId: organizationId });
+    return installationView(key, createdAt);
+  }
 
   @Get('reports')
   @RequirePermissions('reports.view')

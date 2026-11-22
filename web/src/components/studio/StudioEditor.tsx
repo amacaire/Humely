@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CircleAlert, FileWarning, RotateCcw } from 'lucide-react';
+import { CircleAlert, FileWarning, Layers, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { apiFetch } from '../../lib/api';
@@ -14,14 +14,15 @@ import { checkQuality, type Finding } from '../../lib/studio/quality';
 import { LEAF_BLOCK_TYPES, createLeafBlock, type DesignTokens, type TemplateBlock, type TemplateBlockDocument } from '../../lib/template-blocks';
 import type { StudioAsset } from './AssetLibrary';
 import { Canvas, type CanvasKey } from './Canvas';
-import { DEVICE_PRESETS, deviceOfWidth, type DeviceId } from './devices';
+import { CanvasBar } from './CanvasBar';
+import { deviceOfWidth, initialFrame, presetsFor, type DeviceId } from './devices';
 import { DragProvider, type DragPayload } from './drag-manager';
-import { LeftPanel } from './LeftPanel';
+import { LeftPanel, type LeftTab } from './LeftPanel';
 import { SaveComponentDialog } from './CustomBlocks';
 import { EmailPreviewDialog, TestSendDialog } from './EmailDialogs';
 import { DemoOutcomeDialog, QualityDialog, ShortcutsDialog, VersionsDialog } from './StudioDialogs';
 import { AssistantDialog } from './StudioAssistant';
-import { DeviceControls, StudioHeader } from './StudioHeader';
+import { StudioHeader } from './StudioHeader';
 import { StudioProperties, type Patch } from './StudioProperties';
 import { clearBackup, readBackup, useAutosave } from './use-autosave';
 import { useCanvasHtml } from './use-canvas-html';
@@ -65,9 +66,11 @@ export function StudioEditor({ kind, template }: { kind: 'page' | 'email'; templ
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hiddenIds, setHiddenIds] = useState<ReadonlySet<string>>(new Set());
   const [mode, setMode] = useState<'edit' | 'test'>('edit');
-  const [device, setDevice] = useState<DeviceId>('desktop');
-  // An e-mail's content is ~600 px wide and is read in a reading pane: a 1280 px frame would show it at a third of its size.
-  const [frameWidth, setFrameWidth] = useState(kind === 'email' ? 1024 : DEVICE_PRESETS.desktop.width);
+  // Opens at the width that shows the message at its real size: an e-mail's reading pane on a computer, the phone's own width on a phone.
+  const [opening] = useState(() => initialFrame(kind, typeof window === 'undefined' ? 1280 : window.innerWidth));
+  const [device, setDevice] = useState<DeviceId>(opening.device);
+  const [frameWidth, setFrameWidth] = useState(opening.width);
+  const [leftTab, setLeftTab] = useState<LeftTab>('blocks');
   const [fit, setFit] = useState(true);
   const [name, setName] = useState(template.name);
   const [subject, setSubject] = useState(template.subject ?? '');
@@ -75,6 +78,9 @@ export function StudioEditor({ kind, template }: { kind: 'page' | 'email'; templ
   const [dialog, setDialog] = useState<null | 'quality' | 'versions' | 'shortcuts' | 'demo' | 'assistant' | 'preview' | 'test' | 'component'>(null);
   const [leftOpen, setLeftOpen] = useState(false);
   const [rightOpen, setRightOpen] = useState(false);
+  const leftOpenRef = useRef(false);
+  const rightOpenRef = useRef(false);
+  useEffect(() => { leftOpenRef.current = leftOpen; rightOpenRef.current = rightOpen; });
   // A crash or a closed tab leaves a local copy: offered back if it was made on top of exactly the version the server still holds.
   const [backup, setBackup] = useState<TemplateBlockDocument | null>(() => {
     const b = readBackup(storageId);
@@ -106,7 +112,7 @@ export function StudioEditor({ kind, template }: { kind: 'page' | 'email'; templ
   const autosave = useAutosave({ doc, extra: `${name}\u0000${subject}`, initialStamp: template.updatedAt, save, storageId });
 
   // --- Preview ------------------------------------------------------------------------------------------------------
-  const canvas = useCanvasHtml(doc, kind);
+  const canvas = useCanvasHtml(doc, kind, mode === 'edit');
   // The delivered message (document, text part, sender) is only worth computing for an e-mail.
   const message = useMessagePreview(doc, subject, template.language, kind === 'email');
   const plainTextState = message.data?.plainText.state;
@@ -229,6 +235,7 @@ export function StudioEditor({ kind, template }: { kind: 'page' | 'email'; templ
   // Keys typed on the page itself (not in a field) and keys forwarded from the preview frame take the same road.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && (leftOpenRef.current || rightOpenRef.current) && !(e.target as HTMLElement | null)?.closest?.('[role="dialog"]')) { setLeftOpen(false); setRightOpen(false); return; }
       // A key pressed inside a dialog belongs to the dialog: Escape closes it (and must not also deselect the block), Delete or
       // Ctrl+Z must never reach the document behind it.
       if ((e.target as HTMLElement | null)?.closest?.('[role="dialog"]')) return;
@@ -241,8 +248,12 @@ export function StudioEditor({ kind, template }: { kind: 'page' | 'email'; templ
   const onFrameKey = useCallback((k: CanvasKey) => handleKey(k), [handleKey]);
 
   // --- Device / frame -----------------------------------------------------------------------------------------------
-  const chooseDevice = (d: DeviceId) => { setDevice(d); setFrameWidth(DEVICE_PRESETS[d].width); };
-  const chooseWidth = (w: number) => { setFrameWidth(w); setDevice(deviceOfWidth(w)); };
+  const chooseDevice = (d: DeviceId) => {
+    const preset = presetsFor(kind)[d].width;
+    // On a phone the "Mobile" preview is the phone itself: its own width, not a 390 px frame that would have to be shrunk to fit.
+    setDevice(d); setFrameWidth(d === 'mobile' && window.innerWidth <= 640 ? initialFrame(kind, window.innerWidth).width : preset);
+  };
+  const chooseWidth = (w: number) => { setFrameWidth(w); setDevice(deviceOfWidth(w, kind)); };
 
   // --- Edit request (double-click) focuses the content field of the properties panel ----------------------------------
   const onEditRequest = useCallback((id: string) => {
@@ -280,10 +291,16 @@ export function StudioEditor({ kind, template }: { kind: 'page' | 'email'; templ
   })();
 
   const status = autosave.state.status;
+  const primary = doc.designTokens.primaryColor;
+  const quickStart: Array<{ type: 'HEADING' | 'TEXT' | 'IMAGE' | 'BUTTON'; label: string }> = [{ type: 'HEADING', label: 'Titre' }, { type: 'TEXT', label: 'Paragraphe' }, { type: 'IMAGE', label: 'Image' }, { type: 'BUTTON', label: 'Bouton' }];
   const emptyHint = (
-    <div className="max-w-xs rounded-2xl border border-dashed border-violet-300 bg-white/85 px-6 py-5 text-center backdrop-blur-sm dark:border-violet-500/40 dark:bg-slate-900/85">
-      <p className="text-sm font-bold text-slate-900 dark:text-slate-100">{kind === 'email' ? 'E-mail vierge' : 'Page vide'}</p>
-      <p className="mt-1 text-xs leading-5 text-slate-600 dark:text-slate-300">{kind === 'email' ? 'Glissez un composant ou une section depuis la gauche, ou cliquez-en un pour l’ajouter. Rien n’est imposé.' : 'Glissez un composant ici depuis la gauche, ou cliquez-en un pour l’ajouter.'}</p>
+    <div className="pointer-events-auto w-full max-w-sm rounded-2xl border border-dashed border-violet-300 bg-white/90 px-6 py-6 text-center dark:border-violet-500/40 dark:bg-slate-900/90">
+      <p className="text-sm font-bold text-slate-900 dark:text-slate-100">{kind === 'email' ? 'Commencez votre e-mail' : 'Commencez votre page'}</p>
+      <p className="mt-1.5 text-xs leading-5 text-slate-600 dark:text-slate-300">Glissez un bloc depuis la bibliothèque, ou ajoutez-en un d’un clic. Rien n’est imposé : tout se modifie ensuite.</p>
+      <div className="mt-4 flex flex-wrap justify-center gap-2">
+        {quickStart.map((q) => <button key={q.type} type="button" onClick={() => addBlocks(createLeafBlock(q.type, primary))} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 outline-none hover:border-violet-300 hover:text-violet-700 focus-visible:ring-2 focus-visible:ring-violet-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"><Plus size={13} aria-hidden />{q.label}</button>)}
+      </div>
+      <button type="button" onClick={() => { setLeftTab('sections'); setLeftOpen(true); setRightOpen(false); }} className="mt-3 text-xs font-semibold text-violet-700 underline underline-offset-2 hover:text-violet-600 dark:text-violet-300">Voir les sections prêtes à l’emploi</button>
     </div>
   );
 
@@ -293,12 +310,9 @@ export function StudioEditor({ kind, template }: { kind: 'page' | 'email'; templ
         <StudioHeader
           kind={kind} name={name} onRename={rename} readOnly={false}
           status={status} lastSavedAt={autosave.state.lastSavedAt} error={autosave.state.error} onSaveNow={() => void autosave.saveNow()}
-          canUndo={history.past.length > 0} canRedo={history.future.length > 0} onUndo={() => dispatch({ type: 'undo' })} onRedo={() => dispatch({ type: 'redo' })}
-          device={device} frameWidth={frameWidth} onDevice={chooseDevice} onFrameWidth={chooseWidth} fit={fit} onFit={setFit}
-          mode={mode} onMode={(m) => { setMode(m); if (m === 'test') setSelectedId(null); }}
+          canUndo={history.past.length > 0} canRedo={history.future.length > 0} onUndo={() => dispatch({ type: 'undo' })} onRedo={() => dispatch({ type: 'redo' })} editing={mode === 'edit'}
           findings={findings} onPreview={kind === 'email' ? () => setDialog('preview') : undefined} onTestSend={kind === 'email' ? () => setDialog('test') : undefined} onQuality={() => setDialog('quality')} onAssistant={() => setDialog('assistant')} onVersions={() => setDialog('versions')} onShortcuts={() => setDialog('shortcuts')}
           onBack={() => { void autosave.saveNow().finally(() => router.push(listHref)); }}
-          leftOpen={leftOpen} rightOpen={rightOpen} onToggleLeft={() => { setLeftOpen((v) => !v); setRightOpen(false); }} onToggleRight={() => { setRightOpen((v) => !v); setLeftOpen(false); }}
         />
 
         {status === 'conflict' && (
@@ -325,19 +339,20 @@ export function StudioEditor({ kind, template }: { kind: 'page' | 'email'; templ
 
         <div className="relative grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] lg:grid-cols-[17.5rem_minmax(0,1fr)_20rem]">
           <div className={`${leftOpen ? 'absolute inset-y-0 left-0 z-30 flex w-[min(18rem,calc(100vw-3rem))] shadow-2xl' : 'hidden'} min-h-0 lg:static lg:z-auto lg:flex lg:w-auto lg:shadow-none`}>
-            <LeftPanel kind={kind} doc={doc} selectedId={selectedId} hiddenIds={hiddenIds} primary={doc.designTokens.primaryColor} onAdd={addBlocks} onSelect={select}
+            <LeftPanel kind={kind} doc={doc} selectedId={selectedId} hiddenIds={hiddenIds} primary={primary} tab={leftTab} onTab={setLeftTab} onAdd={addBlocks} onSelect={select}
               onToggleHidden={(id) => setHiddenIds((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; })} onPickAsset={onPickAsset} />
           </div>
 
           <main className="flex min-h-0 min-w-0 flex-col" aria-label="Zone de création">
+            <CanvasBar kind={kind} frameWidth={frameWidth} onDevice={chooseDevice} onFrameWidth={chooseWidth} fit={fit} onFit={setFit} mode={mode} onMode={(m) => { setMode(m); if (m === 'test') setSelectedId(null); }} />
             <Canvas
+              kind={kind}
               doc={doc} html={canvas.html} renderError={canvas.error} mode={mode} device={device} frameWidth={frameWidth} onFrameWidth={chooseWidth} fit={fit}
               selectedId={selectedId} hiddenIds={hiddenIds} onSelect={select} onEditRequest={onEditRequest} onActivate={onActivate} onKey={onFrameKey} onOverflow={setOverflowPx}
               onDuplicate={duplicate} onDelete={remove} onNudge={nudge} canNudge={canNudge} emptyHint={emptyHint} pageBackground={kind === 'email' ? doc.designTokens.backgroundColor : undefined}
             />
             <footer className="flex min-h-8 shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-slate-200 bg-white px-3 py-1 text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
-              <span className="xl:hidden"><DeviceControls device={device} frameWidth={frameWidth} onDevice={chooseDevice} onFrameWidth={chooseWidth} fit={fit} onFit={setFit} /></span>
-              <span className="hidden lg:inline">{mode === 'test' ? 'Mode test : la page réagit comme pour un destinataire. Rien n’est enregistré ni envoyé.' : 'Cliquez un bloc pour le modifier · double-clic pour son contenu · glissez pour réorganiser'}</span>
+              <span className="hidden lg:inline">{mode === 'test' ? (kind === 'email' ? 'Mode lecture : le message tel que le recevra un collaborateur. Rien n’est enregistré ni envoyé.' : 'Mode test : la page réagit comme pour un destinataire. Rien n’est enregistré ni envoyé.') : 'Cliquez un bloc pour le modifier · double-clic pour son contenu · glissez pour réorganiser'}</span>
               {overflowPx > 0 && <button type="button" onClick={() => setDialog('quality')} className="font-semibold text-amber-700 underline underline-offset-2 dark:text-amber-400">Débordement de {overflowPx} px</button>}
             </footer>
           </main>
@@ -347,6 +362,18 @@ export function StudioEditor({ kind, template }: { kind: 'page' | 'email'; templ
           </div>
           {(leftOpen || rightOpen) && <button type="button" aria-label="Fermer le panneau" onClick={() => { setLeftOpen(false); setRightOpen(false); }} className="absolute inset-0 z-20 bg-slate-900/30 lg:hidden" />}
         </div>
+
+        <nav aria-label="Panneaux de l’éditeur" className="flex shrink-0 items-stretch border-t border-slate-200 bg-white lg:hidden dark:border-slate-800 dark:bg-slate-900">
+          {([
+            { id: 'add', label: 'Ajouter', icon: Plus, on: leftOpen && leftTab !== 'layers', run: () => { if (leftOpen && leftTab !== 'layers') { setLeftOpen(false); } else { setLeftTab('blocks'); setLeftOpen(true); setRightOpen(false); } } },
+            { id: 'layers', label: 'Structure', icon: Layers, on: leftOpen && leftTab === 'layers', run: () => { if (leftOpen && leftTab === 'layers') { setLeftOpen(false); } else { setLeftTab('layers'); setLeftOpen(true); setRightOpen(false); } } },
+            { id: 'props', label: selected ? 'Propriétés' : 'Réglages', icon: SlidersHorizontal, on: rightOpen, run: () => { setRightOpen((v) => !v); setLeftOpen(false); } },
+          ] as const).map((d) => (
+            <button key={d.id} type="button" aria-pressed={d.on} onClick={d.run} className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold outline-none focus-visible:bg-slate-50 dark:focus-visible:bg-slate-800 ${d.on ? 'text-violet-700 dark:text-violet-300' : 'text-slate-500 dark:text-slate-400'}`}>
+              <d.icon size={18} aria-hidden />{d.label}
+            </button>
+          ))}
+        </nav>
 
         <QualityDialog open={dialog === 'quality'} onClose={() => setDialog(null)} findings={findings} kind={kind} overflowPx={overflowPx} deviceLabel={`${frameWidth} px`} onSelect={(id) => { setMode('edit'); select(id); }} onFix={onFix} />
         <VersionsDialog open={dialog === 'versions'} onClose={() => setDialog(null)} kind={kind} templateId={template.id} doc={doc} beforeRestore={async () => { await autosave.saveNow(); }} onRestored={reloadFromServer} />

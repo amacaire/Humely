@@ -3,6 +3,8 @@ import nodemailer from 'nodemailer';
 import { eq } from 'drizzle-orm';
 import { friendlySmtpError } from './smtp-errors';
 import { DatabaseService } from '../db/database.service';
+import { senderAddress } from '../common/mail-address';
+import { assertSmtpHostAllowed, resolveSmtpTarget, SmtpHostRefused, type SmtpTarget } from './smtp-host-guard';
 import { smtpConfigs } from '../db/schema';
 import { decryptSecret, encryptSecret } from '../common/crypto';
 import { UpsertSmtpConfigDto } from './dto';
@@ -37,6 +39,13 @@ export class SmtpConfigService {
 
     if (!existing && !input.password) {
       throw new BadRequestException('Un mot de passe est requis pour la première configuration SMTP.');
+    }
+    // An address inside this server's own network is refused (SSRF): see smtp-host-guard.ts.
+    try {
+      await assertSmtpHostAllowed(input.host);
+    } catch (error) {
+      if (error instanceof SmtpHostRefused) throw new BadRequestException(error.message);
+      throw error;
     }
 
     const passwordEncrypted = input.password ? encryptSecret(input.password) : existing!.passwordEncrypted;
@@ -84,9 +93,22 @@ export class SmtpConfigService {
     };
   }
 
-  buildTransport(config: ResolvedSmtpConfig) {
+  /** `pooled`: one connection kept open and reused for many messages (a campaign's delivery), instead of connecting for each one. */
+  /**
+   * The ONLY way a connection to an organisation's SMTP server is opened: the host is resolved and checked once (smtp-host-guard.ts) and
+   * the connection goes to that checked address, the certificate being verified against the configured name. Throws (refused host,
+   * unresolvable name) before anything is opened.
+   */
+  async openTransport(config: ResolvedSmtpConfig, options: { pooled?: boolean } = {}) {
+    return this.buildTransport(config, { ...options, target: await resolveSmtpTarget(config.host) });
+  }
+
+  /** `pooled`: one connection kept open and reused for many messages (a campaign's delivery), instead of connecting for each one. */
+  private buildTransport(config: ResolvedSmtpConfig, options: { pooled?: boolean; target: SmtpTarget }) {
     return nodemailer.createTransport({
-      host: config.host,
+      ...(options.pooled ? { pool: true, maxConnections: 1, maxMessages: 100 } : {}),
+      host: options.target.connectHost,
+      ...(options.target.servername ? { tls: { servername: options.target.servername } } : {}),
       port: config.port,
       secure: config.encryption === 'TLS',
       requireTLS: config.encryption === 'STARTTLS',
@@ -104,8 +126,9 @@ export class SmtpConfigService {
       throw new NotFoundException('Aucune configuration SMTP enregistrée.');
     }
 
-    const transport = this.buildTransport(config);
+    let transport: Awaited<ReturnType<SmtpConfigService['openTransport']>> | null = null;
     try {
+      transport = await this.openTransport(config);
       await transport.verify();
       await this.recordTestResult(organizationId, 'SUCCESS', null);
       return { success: true };
@@ -115,7 +138,7 @@ export class SmtpConfigService {
       await this.recordTestResult(organizationId, 'FAILED', friendly);
       return { success: false, error: friendly };
     } finally {
-      transport.close();
+      transport?.close();
     }
   }
 
@@ -133,10 +156,11 @@ export class SmtpConfigService {
       throw new NotFoundException('Aucune configuration SMTP enregistrée.');
     }
 
-    const transport = this.buildTransport(config);
+    let transport: Awaited<ReturnType<SmtpConfigService['openTransport']>> | null = null;
     try {
+      transport = await this.openTransport(config);
       await transport.sendMail({
-        from: `"${config.fromName}" <${config.fromEmail}>`,
+        from: senderAddress(config.fromName, config.fromEmail),
         to,
         subject: 'Humely — e-mail de test SMTP',
         html: '<p>Cet e-mail confirme que votre configuration SMTP Humely fonctionne correctement.</p>',
@@ -149,7 +173,7 @@ export class SmtpConfigService {
       await this.recordTestResult(organizationId, 'FAILED', friendly);
       return { success: false, error: friendly };
     } finally {
-      transport.close();
+      transport?.close();
     }
   }
 

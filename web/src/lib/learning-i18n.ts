@@ -56,7 +56,6 @@ export type UiDict = {
     already: string;
   };
   video: { kicker: string; play: (title: string) => string; credit: (author: string) => string; inFrench: string | null; durationLabel: string };
-  replayTimeline: string;
   whyItWorks: Record<LearningPath, string | null>;
   safeNote: Record<LearningPath, string | null>;
   cluesTitle: string;
@@ -108,7 +107,11 @@ export type UiDict = {
   fiveTitle: string;
   reflexTitle: string;
   // quiz
-  quizLead: string;
+  /** One sentence under the title: what this step is, and that nothing is graded. */
+  quizIntro: (n: number) => string;
+  /** Small print: what is (not) recorded about the answers. */
+  quizPrivacy: string;
+  yourAnswer: string;
   questionOf: (n: number, total: number) => string;
   single: string;
   multiple: string;
@@ -123,7 +126,6 @@ export type UiDict = {
   learnedTitle: string;
   insightTitle: string;
   reportingTitle: string;
-  reportingFallback: string;
   contactLabel: string;
   instructionsLabel: string;
   reportingMethod: Record<ReportingMethod, string>;
@@ -208,7 +210,6 @@ const fr: UiDict = {
     already: 'Vous avez déjà terminé ce parcours : vous pouvez le relire quand vous voulez.',
   },
   video: { kicker: 'En vidéo', play: (title) => `Lire la vidéo : ${title}`, credit: (author) => `Vidéo : ${author}`, inFrench: null, durationLabel: 'Regarder · 2 min' },
-  replayTimeline: 'Revoir le déroulé',
   whyItWorks: {
     CLICKED: 'Ces messages sont faits pour paraître crédibles et pousser à agir vite. Cela arrive à tout le monde.',
     CREDENTIAL: 'Ces messages sont faits pour paraître crédibles et pousser à agir vite. Cela arrive à tout le monde.',
@@ -264,7 +265,9 @@ const fr: UiDict = {
   attackerGoalTitle: 'Ce que l’attaquant voulait obtenir',
   fiveTitle: 'Les 5 questions à se poser',
   reflexTitle: 'Le réflexe des 10 secondes',
-  quizLead: 'Quelques questions courtes, avec une explication immédiate. Vos réponses ne sont pas présentées nominativement : seul un taux global de bonnes réponses est suivi.',
+  quizIntro: (n) => `${n} question${n > 1 ? 's' : ''} rapide${n > 1 ? 's' : ''}, chacune suivie d’une explication. Il n’y a pas de note.`,
+  quizPrivacy: 'Vos réponses ne sont pas présentées nominativement : seul un taux global de bonnes réponses est suivi.',
+  yourAnswer: 'Votre réponse',
   questionOf: (n, total) => `Question ${n} sur ${total}`,
   single: 'Une seule réponse',
   multiple: 'Plusieurs réponses possibles',
@@ -278,7 +281,6 @@ const fr: UiDict = {
   learnedTitle: 'Ce que vous retenez',
   insightTitle: 'Votre point d’attention',
   reportingTitle: 'Comment signaler dans votre organisation',
-  reportingFallback: 'Votre organisation n’a pas encore précisé la marche à suivre : contactez votre service informatique ou votre équipe sécurité.',
   contactLabel: 'Contact',
   instructionsLabel: 'Consignes',
   reportingMethod: { REPORT_BUTTON: 'Bouton de signalement', IT_SUPPORT: 'Support informatique', FORWARD: 'Transfert du message', OTHER: 'Consignes de votre organisation' },
@@ -363,7 +365,6 @@ const en: UiDict = {
     already: 'You have already completed this walkthrough: you can read it again whenever you like.',
   },
   video: { kicker: 'In video', play: (title) => `Play the video: ${title}`, credit: (author) => `Video: ${author}`, inFrench: 'This video is in French.', durationLabel: 'Watch · 2 min' },
-  replayTimeline: 'Replay what happened',
   whyItWorks: {
     CLICKED: 'These messages are built to look credible and push you to act fast. It happens to everyone.',
     CREDENTIAL: 'These messages are built to look credible and push you to act fast. It happens to everyone.',
@@ -419,7 +420,9 @@ const en: UiDict = {
   attackerGoalTitle: 'What the attacker wanted',
   fiveTitle: 'The 5 questions to ask',
   reflexTitle: 'The 10-second reflex',
-  quizLead: 'A few short questions with instant explanations. Your answers are not shown by name: only an overall rate of correct answers is tracked.',
+  quizIntro: (n) => `${n} quick question${n > 1 ? 's' : ''}, each followed by an explanation. There is no grade.`,
+  quizPrivacy: 'Your answers are not shown by name: only an overall rate of correct answers is tracked.',
+  yourAnswer: 'Your answer',
   questionOf: (n, total) => `Question ${n} of ${total}`,
   single: 'One answer',
   multiple: 'Several answers possible',
@@ -433,7 +436,6 @@ const en: UiDict = {
   learnedTitle: 'What you take away',
   insightTitle: 'Your focus point',
   reportingTitle: 'How to report in your organisation',
-  reportingFallback: 'Your organisation hasn’t specified a process yet: contact your IT or security team.',
   contactLabel: 'Contact',
   instructionsLabel: 'Instructions',
   reportingMethod: { REPORT_BUTTON: 'Report button', IT_SUPPORT: 'IT support', FORWARD: 'Forward the message', OTHER: 'Your organisation’s instructions' },

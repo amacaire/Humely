@@ -8,7 +8,8 @@ import { BrandingService } from '../organizations/branding.service';
 import { displayNameFor } from '../portfolio/brand-rules';
 import { DatabaseService } from '../db/database.service';
 import { studioAssets } from '../db/schema';
-import { inlineOwnImages, type InlineAttachment, type OwnImageRef } from '../common/template-compiler/inline-images';
+import { inlineOwnImages, refCid, type InlineAttachment, type LoadedImage, type OwnImageRef } from '../common/template-compiler/inline-images';
+import { senderAddress } from '../common/mail-address';
 
 // The social logos shipped with the API (api/public/social-assets). Only these names are ever read from disk.
 const SOCIAL_LOGOS = new Set(['facebook', 'instagram', 'linkedin', 'twitter', 'youtube', 'website']);
@@ -79,21 +80,35 @@ export class EmailService {
   /**
    * The images this API serves (social logos, studio library pictures) are carried inside the message, not fetched by the recipient's
    * mail client: a stored body points at the API's own origin, which the recipient may not be able to reach at all.
+   * `cache`: a campaign's sender reads each image once for all its recipients (same pictures, only the personalisation differs).
    */
-  private async inlineImages(html: string, organizationId: string | null): Promise<{ html: string; attachments: InlineAttachment[] }> {
+  private async inlineImages(html: string, organizationId: string | null, cache?: Map<string, Promise<LoadedImage | null>>): Promise<{ html: string; attachments: InlineAttachment[] }> {
     if (!html.includes('/social-assets/') && !html.includes('/studio-assets/')) return { html, attachments: [] };
-    return inlineOwnImages(html, async (ref: OwnImageRef) => {
-      if (ref.kind === 'social') {
-        if (!SOCIAL_LOGOS.has(ref.name.toLowerCase())) return null;
-        try {
-          return { contentType: 'image/png', content: await readFile(join(__dirname, '..', '..', 'public', 'social-assets', `${ref.name.toLowerCase()}.png`)) };
-        } catch { return null; }
+    return inlineOwnImages(html, (ref: OwnImageRef) => {
+      if (!cache) return this.readOwnImage(ref, organizationId);
+      const key = refCid(ref);
+      let image = cache.get(key);
+      if (!image) {
+        image = this.readOwnImage(ref, organizationId);
+        cache.set(key, image);
+        // A failed read (a transient database error) is not kept: the next recipient tries again.
+        image.catch(() => cache.delete(key));
       }
-      if (!this.database.enabled) return null;
-      const scope = organizationId ? or(eq(studioAssets.organizationId, organizationId), isNull(studioAssets.organizationId)) : isNull(studioAssets.organizationId);
-      const [row] = await this.database.client.select({ mime: studioAssets.mime, data: studioAssets.data }).from(studioAssets).where(and(eq(studioAssets.id, ref.id), scope));
-      return row ? { contentType: row.mime, content: Buffer.from(row.data) } : null;
+      return image;
     });
+  }
+
+  private async readOwnImage(ref: OwnImageRef, organizationId: string | null): Promise<LoadedImage | null> {
+    if (ref.kind === 'social') {
+      if (!SOCIAL_LOGOS.has(ref.name.toLowerCase())) return null;
+      try {
+        return { contentType: 'image/png', content: await readFile(join(__dirname, '..', '..', 'public', 'social-assets', `${ref.name.toLowerCase()}.png`)) };
+      } catch { return null; }
+    }
+    if (!this.database.enabled) return null;
+    const scope = organizationId ? or(eq(studioAssets.organizationId, organizationId), isNull(studioAssets.organizationId)) : isNull(studioAssets.organizationId);
+    const [row] = await this.database.client.select({ mime: studioAssets.mime, data: studioAssets.data }).from(studioAssets).where(and(eq(studioAssets.id, ref.id), scope));
+    return row ? { contentType: row.mime, content: Buffer.from(row.data) } : null;
   }
 
   /**
@@ -109,7 +124,8 @@ export class EmailService {
     // explicit override (course e-mail customisation) wins. Simulations never come through here: they keep their scenario's sender.
     const brandName = mail.organizationId && !mail.fromNameOverride ? await this.branding.senderName(mail.organizationId).catch(() => null) : null;
     if (orgConfig) {
-      const transport = this.smtpConfigService.buildTransport(orgConfig);
+      // Re-checked at every use, and connected to the checked address (the name may resolve elsewhere since it was saved).
+      const transport = await this.smtpConfigService.openTransport(orgConfig);
       try {
         await transport.sendMail({ ...common, from: { name: displayNameFor({ override: mail.fromNameOverride, brand: brandName, configured: orgConfig.fromName }), address: mail.fromEmailOverride ?? orgConfig.fromEmail } });
         return { delivered: true, mode: 'org-smtp' };
@@ -125,39 +141,63 @@ export class EmailService {
     return { delivered: true, mode: 'smtp' };
   }
 
+  /** One simulation e-mail on its own (a single send). A campaign's delivery opens one sender for all its e-mails instead. */
   async sendSimulationEmail(email: SimulationEmail) {
+    const sender = await this.openSimulationSender(email.organizationId);
+    try {
+      return await sender.send(email);
+    } finally {
+      sender.close();
+    }
+  }
+
+  /**
+   * What a campaign's delivery sends through: the organisation's SMTP settings read (and their password decrypted) once, the host checked
+   * once, ONE pooled connection reused for every message, and the images carried inside the message read once — they used to be redone
+   * for each recipient. The caller closes it.
+   */
+  async openSimulationSender(organizationId: string): Promise<{ send: (email: SimulationEmail) => Promise<{ delivered: boolean; mode: 'org-smtp' | 'smtp' | 'development' }>; close: () => void }> {
+    // Deliberate security choice: campaigns always send from the organization's own configured
+    // and verified sending identity, never a spoofed arbitrary third-party address — the scenario's
+    // pretext lives in the display name / subject / body, not in a forged envelope sender.
+    const orgConfig = await this.smtpConfigService.resolveForSending(organizationId);
+    const transport = orgConfig ? await this.smtpConfigService.openTransport(orgConfig, { pooled: true }) : null;
+    const images = new Map<string, Promise<LoadedImage | null>>();
+    return {
+      send: (email) => this.deliverSimulation(email, orgConfig, transport, images),
+      close: () => transport?.close(),
+    };
+  }
+
+  private async deliverSimulation(
+    email: SimulationEmail,
+    orgConfig: Awaited<ReturnType<SmtpConfigService['resolveForSending']>>,
+    transport: Transporter | null,
+    images: Map<string, Promise<LoadedImage | null>>,
+  ): Promise<{ delivered: boolean; mode: 'org-smtp' | 'smtp' | 'development' }> {
     // No `display:none`: a 1x1 image is already visually imperceptible on its own, so hiding it with CSS buys
     // nothing — except being exactly the signature several corporate mail-security gateways (Microsoft Defender
     // for Office 365 Safe Links among them) specifically scan for to detect and silently drop a "hidden tracking
     // pixel" before it ever reaches the inbox, which would make opens under-report for precisely the security-
     // conscious organizations this product is built for.
     const html = `${email.bodyHtml}<img src="${email.pixelUrl}" width="1" height="1" alt="" style="border:0" />`;
-    const inlined = await this.inlineImages(html, email.organizationId);
-
-    // Deliberate security choice: campaigns always send from the organization's own configured
-    // and verified sending identity, never a spoofed arbitrary third-party address — the scenario's
-    // pretext lives in the display name / subject / body, not in a forged envelope sender.
-    const orgConfig = await this.smtpConfigService.resolveForSending(email.organizationId);
+    const inlined = await this.inlineImages(html, email.organizationId, images);
 
     const headers = { [REPORT_TOKEN_HEADER]: email.reportToken };
     const text = email.text;
 
-    if (orgConfig) {
-      const transport = this.smtpConfigService.buildTransport(orgConfig);
-      try {
-        await transport.sendMail({
-          from: `"${email.senderName}" <${orgConfig.fromEmail}>`,
-          to: email.to,
-          subject: email.subject,
-          html: inlined.html,
-          text,
-          headers,
-          attachments: inlined.attachments,
-        });
-        return { delivered: true, mode: 'org-smtp' };
-      } finally {
-        transport.close();
-      }
+    if (orgConfig && transport) {
+      await transport.sendMail({
+        // Never a concatenated string: the display name is authored content (see common/mail-address.ts).
+        from: senderAddress(email.senderName, orgConfig.fromEmail),
+        to: email.to,
+        subject: email.subject,
+        html: inlined.html,
+        text,
+        headers,
+        attachments: inlined.attachments,
+      });
+      return { delivered: true, mode: 'org-smtp' };
     }
 
     if (!this.fallbackTransporter) {
@@ -166,7 +206,7 @@ export class EmailService {
     }
 
     await this.fallbackTransporter.sendMail({
-      from: `"${email.senderName}" <${process.env.EMAIL_FROM ?? 'no-reply@example.com'}>`,
+      from: senderAddress(email.senderName, process.env.EMAIL_FROM ?? 'no-reply@example.com'),
       to: email.to,
       subject: email.subject,
       html: inlined.html,

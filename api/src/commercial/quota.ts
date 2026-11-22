@@ -37,7 +37,8 @@ export function limitsToWindows(limits: QuotaLimits, used: Record<QuotaPeriod, n
 export function quotaUpgradeHint(plan: PlanId | null, period: QuotaPeriod): string | null {
   if (period !== 'MONTH') return null;
   if (plan === 'essentiel') return `L’offre Pro en inclut ${AI_MONTHLY_REQUESTS.pro} par mois.`;
-  if (plan === 'pro') return 'Pour un volume supérieur, contactez-nous : l’offre Entreprise s’adapte à votre usage.';
+  if (plan === 'pro') return `L’offre Entreprise en inclut ${AI_MONTHLY_REQUESTS.entreprise.toLocaleString('fr-FR')} par mois.`;
+  if (plan === 'entreprise') return 'Pour un volume supérieur, contactez-nous.';
   return null;
 }
 

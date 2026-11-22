@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from 'react';
-import { ClipboardCheck, FileText, GitBranch, HelpCircle, Inbox, KeyRound, LayoutTemplate, ListChecks, Mail, PlayCircle, Plus, Puzzle, ChevronDown, Zap, type LucideIcon } from 'lucide-react';
+import { FileText, GitBranch, Link2, HelpCircle, Inbox, KeyRound, LayoutTemplate, ListChecks, Mail, PlayCircle, Plus, Puzzle, ChevronDown, type LucideIcon } from 'lucide-react';
 
 /** `ACTIVITY` is not a content: it opens the library of interactive activities (an organisation does not build those, it picks one). */
-export type AddableKind = 'SLIDE' | 'QUESTION' | 'VIDEO' | 'DOCUMENT' | 'CHECKLIST' | 'ENGAGEMENT' | 'ACTIVITY' | 'EMAIL_HOTSPOT' | 'INBOX_INVESTIGATION' | 'SCENARIO' | 'MATCHING_GAME' | 'PASSWORD_SIMULATOR';
+export type AddableKind = 'SLIDE' | 'QUESTION' | 'VIDEO' | 'DOCUMENT' | 'CHECKLIST' | 'ENGAGEMENT' | 'ASSOCIATION' | 'ACTIVITY' | 'EMAIL_HOTSPOT' | 'INBOX_INVESTIGATION' | 'SCENARIO' | 'MATCHING_GAME' | 'PASSWORD_SIMULATOR';
 
 const BASIC: Array<{ kind: AddableKind; label: string; description: string; icon: LucideIcon }> = [
   { kind: 'SLIDE', label: 'Texte', description: 'Du texte, un point à retenir, un conseil, un récapitulatif.', icon: LayoutTemplate },
@@ -12,11 +12,7 @@ const BASIC: Array<{ kind: AddableKind; label: string; description: string; icon
   { kind: 'VIDEO', label: 'Vidéo', description: 'Un fichier ou un lien YouTube ou Vimeo.', icon: PlayCircle },
   { kind: 'DOCUMENT', label: 'Document', description: 'Un PDF à lire ou à télécharger.', icon: FileText },
   { kind: 'CHECKLIST', label: 'Checklist', description: 'Une liste de vérifications à faire avant d’agir.', icon: ListChecks },
-  { kind: 'ENGAGEMENT', label: 'Engagement', description: 'Une prise de connaissance à confirmer.', icon: ClipboardCheck },
-];
-// An organisation picks an interactive activity from the library (one entry); Humely's own studio builds each kind with its full editor.
-const LIBRARY: Array<{ kind: AddableKind; label: string; description: string; icon: LucideIcon }> = [
-  { kind: 'ACTIVITY', label: 'Activité interactive', description: 'E-mail à examiner, boîte mail, scénario… à choisir dans la bibliothèque Humely.', icon: Zap },
+  { kind: 'ASSOCIATION', label: 'Éléments à relier', description: 'Relier chaque élément à celui qui lui correspond.', icon: Link2 },
 ];
 const BUILDERS: Array<{ kind: AddableKind; label: string; description: string; icon: LucideIcon }> = [
   { kind: 'EMAIL_HOTSPOT', label: 'Email à analyser', description: 'Repérer les indices d’un message piégé.', icon: Mail },
@@ -30,7 +26,8 @@ const BUILDERS: Array<{ kind: AddableKind; label: string; description: string; i
 export function AddContentMenu({ onPick, variant = 'organization', label = 'Ajouter du contenu', className = '' }: { onPick: (kind: AddableKind) => void; /** `platform`: Humely staff, who build the interactive activities themselves. */ variant?: 'organization' | 'platform'; label?: string; className?: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const entries = variant === 'platform' ? [...BASIC, ...BUILDERS] : [...BASIC, ...LIBRARY];
+  // Engagements and interactive activities are no longer offered when a content is added: the menu is the single place to check.
+  const entries = variant === 'platform' ? [...BASIC, ...BUILDERS] : BASIC;
 
   useEffect(() => {
     if (!open) return;

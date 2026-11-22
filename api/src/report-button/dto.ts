@@ -15,6 +15,12 @@ export class ReportPhishingDto {
   @MaxLength(500)
   reportToken?: string;
 
+  /** The organisation's key, built into its Outlook manifest / Gmail script (ReportButtonService.installationKey). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  reportKey?: string;
+
   @IsOptional()
   @IsString()
   @MaxLength(500)

@@ -32,12 +32,12 @@ export function countryForTimeZone(timeZone: string): string | null {
   return hit ? hit[0] : null;
 }
 
-/** Countries with their French name, sorted alphabetically (France first: the product's home market). */
-export function countryOptions(): { value: string; label: string }[] {
+/** Countries with their name in the interface language (French by default), sorted alphabetically (France first: the product's home market). */
+export function countryOptions(language: 'fr' | 'en' = 'fr'): { value: string; label: string }[] {
   let names: Intl.DisplayNames | null = null;
-  try { names = new Intl.DisplayNames(['fr'], { type: 'region' }); } catch { names = null; }
+  try { names = new Intl.DisplayNames([language], { type: 'region' }); } catch { names = null; }
   const label = (code: string) => names?.of(code) ?? code;
-  const all = ISO_COUNTRIES.map((value) => ({ value, label: label(value) })).sort((a, b) => a.label.localeCompare(b.label, 'fr'));
+  const all = ISO_COUNTRIES.map((value) => ({ value, label: label(value) })).sort((a, b) => a.label.localeCompare(b.label, language));
   const france = all.find((c) => c.value === 'FR')!;
   return [france, ...all.filter((c) => c.value !== 'FR')];
 }

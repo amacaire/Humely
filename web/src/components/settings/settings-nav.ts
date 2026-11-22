@@ -2,6 +2,7 @@ import {
   Activity, AlertTriangle, Building2, CreditCard, Database, DatabaseZap, GraduationCap, History, KeyRound, Mail, MailPlus, Palette, Plug,
   ShieldCheck, SlidersHorizontal, Sparkles, Trophy, UserRound, Users, type LucideIcon,
 } from 'lucide-react';
+import { tx } from '../../lib/i18n';
 
 export type SettingsNavItem = {
   label: string;
@@ -23,10 +24,10 @@ export type SettingsNavGroup = { id: string; label: string; items: SettingsNavIt
  * Hiding entries is a convenience only: the backend re-checks every one of these permissions on every request.
  */
 export const ACCOUNT_NAV: SettingsNavItem[] = [
-  { label: 'Profil', href: '/settings/account/profile', icon: UserRound },
-  { label: 'Préférences', href: '/settings/account/preferences', icon: Palette },
-  { label: 'Notifications', href: '/settings/account/notifications', icon: AlertTriangle },
-  { label: 'Sécurité', href: '/settings/account/security', icon: KeyRound },
+  { label: tx('Profil'), href: '/settings/account/profile', icon: UserRound },
+  { label: tx('Préférences'), href: '/settings/account/preferences', icon: Palette },
+  { label: tx('Notifications'), href: '/settings/account/notifications', icon: AlertTriangle },
+  { label: tx('Sécurité'), href: '/settings/account/security', icon: KeyRound },
 ];
 
 const MANAGE = 'organization.settings.manage';
@@ -34,46 +35,46 @@ const MANAGE = 'organization.settings.manage';
 export const CONFIGURATION_GROUPS: SettingsNavGroup[] = [
   {
     id: 'organization',
-    label: 'Organisation',
+    label: tx('Organisation'),
     items: [
-      { label: 'Général', href: '/settings/organization/general', icon: Building2, permission: MANAGE },
-      { label: 'Données & confidentialité', href: '/settings/organization/data', icon: Database, permission: MANAGE },
-      { label: 'Membres & rôles', href: '/settings/organization/users', icon: Users, permission: 'users.view', alsoActiveOn: ['/settings/organization/custom-roles'] },
-      { label: 'Abonnement & facturation', href: '/settings/organization/subscription', icon: CreditCard, permission: MANAGE, alsoActiveOn: ['/settings/organization/billing'] },
+      { label: tx('Général'), href: '/settings/organization/general', icon: Building2, permission: MANAGE },
+      { label: tx('Données & confidentialité'), href: '/settings/organization/data', icon: Database, permission: MANAGE },
+      { label: tx('Membres & rôles'), href: '/settings/organization/users', icon: Users, permission: 'users.view', alsoActiveOn: ['/settings/organization/custom-roles'] },
+      { label: tx('Abonnement & facturation'), href: '/settings/organization/subscription', icon: CreditCard, permission: MANAGE, alsoActiveOn: ['/settings/organization/billing'] },
     ],
   },
   {
     id: 'security',
-    label: 'Sécurité & accès',
+    label: tx('Sécurité & accès'),
     items: [
-      { label: 'Sécurité', href: '/settings/organization/security', icon: ShieldCheck, permission: MANAGE },
-      { label: 'Domaines', href: '/settings/organization/domains', icon: Mail, permission: MANAGE },
-      { label: 'Intégrations', href: '/settings/organization/integrations', icon: Plug, permission: MANAGE },
-      { label: 'Journal d’audit', href: '/settings/organization/audit-log', icon: History, permission: 'administration.audit.view' },
+      { label: tx('Sécurité'), href: '/settings/organization/security', icon: ShieldCheck, permission: MANAGE },
+      { label: tx('Domaines'), href: '/settings/organization/domains', icon: Mail, permission: MANAGE },
+      { label: tx('Intégrations'), href: '/settings/organization/integrations', icon: Plug, permission: MANAGE },
+      { label: tx('Journal d’audit'), href: '/settings/organization/audit-log', icon: History, permission: 'administration.audit.view' },
     ],
   },
   {
     id: 'simulations',
-    label: 'Simulations & formation',
+    label: tx('Simulations & formation'),
     items: [
       // /settings/organization/email only redirects to the SMTP page: the entry stays lit there.
-      { label: 'E-mail (SMTP)', href: '/settings/organization/email', icon: Mail, permission: 'smtp.view', alsoActiveOn: ['/settings/smtp'] },
-      { label: 'Bouton « Signaler »', href: '/settings/report-button', icon: AlertTriangle, permission: MANAGE },
+      { label: tx('E-mail (SMTP)'), href: '/settings/organization/email', icon: Mail, permission: 'smtp.view', alsoActiveOn: ['/settings/smtp'] },
+      { label: tx('Bouton « Signaler »'), href: '/settings/report-button', icon: AlertTriangle, permission: MANAGE },
       // Named after the page it opens (« Apprentissage après simulation »), not "Formation", which three entries would share.
-      { label: 'Après une simulation', href: '/settings/learning', icon: GraduationCap, permission: MANAGE },
-      { label: 'Paramètres de formation', href: '/settings/training', icon: SlidersHorizontal, permission: MANAGE },
-      { label: 'E-mails de formation', href: '/settings/training/emails', icon: MailPlus, permission: MANAGE },
+      { label: tx('Après une simulation'), href: '/settings/learning', icon: GraduationCap, permission: MANAGE },
+      { label: tx('Paramètres de formation'), href: '/settings/training', icon: SlidersHorizontal, permission: MANAGE },
+      { label: tx('E-mails de formation'), href: '/settings/training/emails', icon: MailPlus, permission: MANAGE },
     ],
   },
   {
     id: 'modules',
-    label: 'Modules',
+    label: tx('Modules'),
     items: [
-      { label: 'Human Risk', href: '/settings/organization/human-risk', icon: Activity, permission: MANAGE },
-      { label: 'Fuites de données', href: '/settings/exposure', icon: DatabaseZap, permission: MANAGE },
-      { label: 'Password Health', href: '/settings/password-health', icon: KeyRound, permission: MANAGE },
-      { label: 'Cyber League', href: '/settings/gamification', icon: Trophy, permission: MANAGE },
-      { label: 'Assistant IA', href: '/settings/ai-assistant', icon: Sparkles, permission: MANAGE },
+      { label: tx('Human Risk'), href: '/settings/organization/human-risk', icon: Activity, permission: MANAGE },
+      { label: tx('Fuites de données'), href: '/settings/exposure', icon: DatabaseZap, permission: MANAGE },
+      { label: tx('Password Health'), href: '/settings/password-health', icon: KeyRound, permission: MANAGE },
+      { label: tx('Cyber League'), href: '/settings/gamification', icon: Trophy, permission: MANAGE },
+      { label: tx('Assistant IA'), href: '/settings/ai-assistant', icon: Sparkles, permission: MANAGE },
     ],
   },
 ];

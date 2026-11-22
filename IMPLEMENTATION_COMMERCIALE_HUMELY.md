@@ -1,6 +1,6 @@
 # IMPLEMENTATION_COMMERCIALE_HUMELY : ce qui a été construit, vérifié, et ce qui reste
 
-Mis à jour le 2026-11-08. Rien n'est commité. Les montants publiés **n'ont pas changé** (grille `v1`, provisoire). **Les décisions du fondateur** sont dans `DECISIONS_COMMERCIALES_HUMELY.md` ; ce document dit ce qui est construit. Documents liés : `ARCHITECTURE_ABONNEMENTS_HUMELY.md`, `FACTURATION_HUMELY.md`, `PROGRAMME_PARTENAIRES_HUMELY.md`, `TESTS_COMMERCIAUX_HUMELY.md`, `ELEMENTS_A_VALIDER_PAR_LE_FONDATEUR.md`.
+Mis à jour le 2026-11-08, **complété le 2026-11-18 : Entreprise est vendue en ligne** (5 € par collaborateur, plancher 149 €, jusqu'à 2 000 ; `STRATEGIE_ENTREPRISE_HUMELY.md`). Rien n'est commité. Les montants d'Essentiel et de Pro **n'ont pas changé** (grille `v1`, provisoire). **Les décisions du fondateur** sont dans `DECISIONS_COMMERCIALES_HUMELY.md` ; ce document dit ce qui est construit. Documents liés : `ARCHITECTURE_ABONNEMENTS_HUMELY.md`, `FACTURATION_HUMELY.md`, `PROGRAMME_PARTENAIRES_HUMELY.md`, `TESTS_COMMERCIAUX_HUMELY.md`, `ELEMENTS_A_VALIDER_PAR_LE_FONDATEUR.md`.
 
 ## 1. Phase 0 : les constats de l'audit, vérifiés dans le code
 | Constat de l'audit | Verdict | Conséquence |
@@ -69,3 +69,6 @@ Académie retirée ; comparatif **lié aux droits réels** (un test échoue s'il
 
 ## 12. Fichiers principaux
 API : `src/commercial/*` (catalogue, moteur de prix, droits, effectifs, quotas, services, administration), `src/billing/*` (réécrit : paiement, synchronisation d'abonnement), `src/portfolio/wholesale.ts` + `partner-billing.*`, `src/onboarding/activation.ts`, migrations `0098_commercial_foundations.sql` et `0099_commercial_notification_types.sql`. Web : `lib/commercial/*` (généré), `components/commercial/*`, page d'abonnement réécrite, écrans d'administration commerciale. Migrations `0098`, `0099`, `0100` : **additives** (aucune suppression de données) ; une sauvegarde de la base est recommandée avant de les appliquer ailleurs qu'en développement.
+
+## 13. Entreprise à prix affiché (2026-11-18)
+Catalogue : `entreprise` rejoint `SELF_SERVE_PLAN_IDS`, plafond de vente propre à l'offre, `WHOLESALE_PLAN_IDS` (Essentiel, Pro) pour les revendeurs, `audit.export`, quota IA 1 000 (le contrat garde l'illimité : `CONTRACT_QUOTAS`). Facturation : plafond par offre, `planChangeTiming` (changement mixte refusé). Export d'audit CSV (`GET /audit-log/export.csv`). Site : page tarifs à trois offres et un seul sélecteur, comparatif à trois colonnes, aide au choix à quatre questions, page d'abonnement, accueil. Tests : unitaires (moteur, droits, politique de changement, quotas, déclarations publiques) et scénario Entreprise du smoke commercial. Reste : Stripe réel, fiche de coût, SSO, reconstruction de l'image de la console d'administration.

@@ -37,11 +37,17 @@ export class SetAvatarDto {
 
 const THEMES = ['SYSTEM', 'LIGHT', 'DARK'] as const;
 
-/** The theme only: no personal language (the interface is French-only) nor time zone (dates follow the organisation's). */
+export const UI_LANGUAGES = ['fr', 'en'] as const;
+
+/** The theme and the interface language. No personal time zone: dates follow the organisation's. */
 export class UpdateMyPreferencesDto {
   @IsOptional()
   @IsIn(THEMES)
   theme?: (typeof THEMES)[number];
+
+  @IsOptional()
+  @IsIn(UI_LANGUAGES)
+  language?: (typeof UI_LANGUAGES)[number];
 }
 
 export class UpdateMyNotificationPreferencesDto {

@@ -100,11 +100,11 @@ export const HELP_ARTICLES: HelpArticleSource[] = [
     summary: 'Le bouton Outlook ou Gmail qui permet à chacun de signaler un e-mail suspect, et le tri des signalements réels.',
     body: `<p>Signaler un message suspect est le réflexe que Humely cherche à installer. Le bouton « Signaler » ajoute ce geste à la messagerie de vos collaborateurs : un signalement sur une simulation est compté comme une réussite, un signalement sur un vrai e-mail arrive dans votre file de tri.</p>
 <h2>Installer le bouton</h2>
-<p>Tout se trouve dans <a href="/settings/report-button">Configuration → Bouton « Signaler »</a>, avec les liens à copier.</p>
+<p>Tout se trouve dans <a href="/settings/report-button">Configuration → Bouton « Signaler »</a>, avec les liens à copier. Le lien du manifeste Outlook et le script Gmail contiennent la <strong>clé de votre organisation</strong> : c’est elle qui rattache un signalement de vrai phishing à votre organisation. Un bouton installé sans cette clé ne transmet plus ces signalements (les simulations restent reconnues). Si la clé a circulé hors de l’organisation, créez-en une nouvelle depuis la même page, puis mettez le bouton à jour.</p>
 <h3>Outlook (Microsoft 365)</h3>
 <p>Depuis le centre d’administration Microsoft 365 → Paramètres → Applications intégrées → Charger une application personnalisée, collez l’URL du manifeste indiquée par Humely. Le bouton apparaît dans le ruban de lecture de tous les employés de votre organisation (Microsoft indique jusqu’à 24 heures de délai de déploiement).</p>
 <h3>Gmail (Google Workspace)</h3>
-<p>Créez un projet sur script.google.com à partir des fichiers fournis, remplacez l’URL d’API par celle indiquée sur la page, puis déployez-le comme module complémentaire Gmail pour tout le domaine (ou pour vous seul, pour un premier test).</p>
+<p>Créez un projet sur script.google.com à partir des fichiers fournis, remplacez l’URL d’API et la clé de l’organisation par celles indiquées sur la page, puis déployez-le comme module complémentaire Gmail pour tout le domaine (ou pour vous seul, pour un premier test).</p>
 <h2>Traiter les signalements réels</h2>
 <p>Les signalements qui ne correspondent à aucune simulation arrivent dans <a href="/phishing-reports">Simulateur → Signalements</a>, avec le statut <strong>À qualifier</strong>. Qualifiez chacun : <strong>Phishing confirmé</strong>, <strong>Spam / indésirable</strong> ou <strong>Légitime</strong>. Le tableau de bord rappelle ceux qui attendent encore un verdict.</p>
 <p>Un phishing confirmé peut rapporter des points Cyber League à la personne qui l’a signalé, dans la limite d’un plafond hebdomadaire.</p>`,

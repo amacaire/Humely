@@ -7,12 +7,14 @@ import { ArrowRight, Bell, BellRing, CheckCheck, Settings } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../lib/api';
 import { useAuth } from '../lib/auth-context';
+import { useT } from '../lib/i18n';
 import { badgeText, bellLabel, isUnread, safeLink, type Notification, type NotificationPanel, type UnreadCount } from '../lib/notifications';
 import { NotificationRow } from './notifications/NotificationRow';
 import { useNotificationActions, useNotificationsSync } from './notifications/use-notification-actions';
 
 /** The bell of the top bar: how many notifications wait, and — opened — what needs handling first, then the latest information. */
 export function NotificationBell() {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -81,61 +83,61 @@ export function NotificationBell() {
         )}
       </button>
       {/* Said when the count changes while the page is open (the button's own name is read when it is focused). */}
-      <span className="sr-only" role="status" aria-live="polite">{count > 0 ? `${count} notification${count > 1 ? 's' : ''} non lue${count > 1 ? 's' : ''}` : ''}</span>
+      <span className="sr-only" role="status" aria-live="polite">{count > 0 ? t('{count} {count, plural, one {notification non lue} other {notifications non lues}}', { count }) : ''}</span>
 
       {open && (
         <div
           ref={panelRef}
           id={panelId}
           role="dialog"
-          aria-label="Notifications"
+          aria-label={t('Notifications')}
           tabIndex={-1}
           // A phone has no room for a 400 px panel hanging from the bell: it spans the screen under the top bar.
           className="fixed inset-x-2 top-[76px] z-40 flex max-h-[calc(100dvh-92px)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10 outline-none sm:absolute sm:inset-x-auto sm:right-0 sm:top-[calc(100%+8px)] sm:w-[400px] dark:border-slate-700 dark:bg-slate-900 dark:shadow-black/30"
         >
           <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 dark:border-slate-800">
-            <h3 className="text-sm font-bold text-slate-950 dark:text-white">Notifications</h3>
+            <h3 className="text-sm font-bold text-slate-950 dark:text-white">{t('Notifications')}</h3>
             <div className="flex items-center gap-1">
               {count > 0 && (
-                <button type="button" onClick={() => actions.markAllRead.mutate()} disabled={actions.busy} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-violet-700 outline-none hover:bg-violet-50 focus-visible:ring-2 focus-visible:ring-violet-400 disabled:opacity-50 dark:text-violet-300 dark:hover:bg-violet-500/10"><CheckCheck size={14} aria-hidden />Tout marquer comme lu</button>
+                <button type="button" onClick={() => actions.markAllRead.mutate()} disabled={actions.busy} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-violet-700 outline-none hover:bg-violet-50 focus-visible:ring-2 focus-visible:ring-violet-400 disabled:opacity-50 dark:text-violet-300 dark:hover:bg-violet-500/10"><CheckCheck size={14} aria-hidden />{t('Tout marquer comme lu')}</button>
               )}
-              <Link href="/settings/account/notifications" onClick={() => setOpen(false)} aria-label="Préférences de notification" title="Préférences de notification" className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 outline-none hover:bg-slate-100 hover:text-slate-800 focus-visible:ring-2 focus-visible:ring-violet-400 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"><Settings size={16} aria-hidden /></Link>
+              <Link href="/settings/account/notifications" onClick={() => setOpen(false)} aria-label={t('Préférences de notification')} title={t('Préférences de notification')} className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 outline-none hover:bg-slate-100 hover:text-slate-800 focus-visible:ring-2 focus-visible:ring-violet-400 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"><Settings size={16} aria-hidden /></Link>
             </div>
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-            {isLoading && <p role="status" className="px-4 py-8 text-center text-sm text-slate-500 dark:text-slate-400">Chargement…</p>}
+            {isLoading && <p role="status" className="px-4 py-8 text-center text-sm text-slate-500 dark:text-slate-400">{t('Chargement…')}</p>}
             {isError && (
-              <p role="alert" className="px-4 py-8 text-center text-sm text-slate-600 dark:text-slate-300">Impossible de charger les notifications. <button type="button" onClick={() => void refetch()} className="font-semibold text-violet-700 underline dark:text-violet-300">Réessayer</button></p>
+              <p role="alert" className="px-4 py-8 text-center text-sm text-slate-600 dark:text-slate-300">{t('Impossible de charger les notifications.')} <button type="button" onClick={() => void refetch()} className="font-semibold text-violet-700 underline dark:text-violet-300">{t('Réessayer')}</button></p>
             )}
             {empty && (
               <div className="px-4 py-10 text-center">
                 <span aria-hidden className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300"><CheckCheck size={20} /></span>
-                <p className="mt-3 text-sm font-semibold text-slate-900 dark:text-slate-100">Rien à traiter</p>
-                <p className="mx-auto mt-1 max-w-[260px] text-[13px] leading-5 text-slate-500 dark:text-slate-400">Les échecs, les décisions à prendre et les rapports prêts apparaîtront ici.</p>
+                <p className="mt-3 text-sm font-semibold text-slate-900 dark:text-slate-100">{t('Rien à traiter')}</p>
+                <p className="mx-auto mt-1 max-w-[260px] text-[13px] leading-5 text-slate-500 dark:text-slate-400">{t('Les échecs, les décisions à prendre et les rapports prêts apparaîtront ici.')}</p>
               </div>
             )}
             {panel && panel.todo.length > 0 && (
               <section aria-labelledby={`${panelId}-todo`}>
-                <h4 id={`${panelId}-todo`} className="sticky top-0 z-10 flex items-center justify-between bg-slate-50 px-4 py-2 text-[11px] font-bold uppercase tracking-[0.12em] text-slate-600 dark:bg-slate-800 dark:text-slate-300">À traiter<span className="tabular-nums">{panel.todoTotal}</span></h4>
+                <h4 id={`${panelId}-todo`} className="sticky top-0 z-10 flex items-center justify-between bg-slate-50 px-4 py-2 text-[11px] font-bold uppercase tracking-[0.12em] text-slate-600 dark:bg-slate-800 dark:text-slate-300">{t('À traiter')}<span className="tabular-nums">{panel.todoTotal}</span></h4>
                 <ul className="divide-y divide-slate-100 dark:divide-slate-800">{panel.todo.map((n) => <NotificationRow key={n.id} notification={n} {...rowProps} />)}</ul>
               </section>
             )}
             {panel && panel.recent.length > 0 && (
               <section aria-labelledby={`${panelId}-recent`}>
-                <h4 id={`${panelId}-recent`} className="sticky top-0 z-10 flex items-center justify-between bg-slate-50 px-4 py-2 text-[11px] font-bold uppercase tracking-[0.12em] text-slate-600 dark:bg-slate-800 dark:text-slate-300">Dernières informations<span className="tabular-nums">{panel.recentTotal}</span></h4>
+                <h4 id={`${panelId}-recent`} className="sticky top-0 z-10 flex items-center justify-between bg-slate-50 px-4 py-2 text-[11px] font-bold uppercase tracking-[0.12em] text-slate-600 dark:bg-slate-800 dark:text-slate-300">{t('Dernières informations')}<span className="tabular-nums">{panel.recentTotal}</span></h4>
                 <ul className="divide-y divide-slate-100 dark:divide-slate-800">{panel.recent.map((n) => <NotificationRow key={n.id} notification={n} {...rowProps} />)}</ul>
               </section>
             )}
             {others.length > 0 && (
-              <section aria-label="Vos autres organisations" className="border-t border-slate-100 px-4 py-3 dark:border-slate-800">
-                <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">Dans vos autres organisations</p>
+              <section aria-label={t('Vos autres organisations')} className="border-t border-slate-100 px-4 py-3 dark:border-slate-800">
+                <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">{t('Dans vos autres organisations')}</p>
                 <ul className="mt-1.5 space-y-1">
                   {others.map((o) => (
                     <li key={o.organizationId}>
                       <button type="button" onClick={() => void goToOrganization(o.organizationId)} className="flex min-h-9 w-full items-center justify-between gap-3 rounded-lg px-2 text-left text-[13px] text-slate-700 outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-violet-400 dark:text-slate-200 dark:hover:bg-slate-800">
                         <span className="min-w-0 truncate">{o.name}</span>
-                        <span className="shrink-0 rounded-full bg-violet-100 px-2 py-0.5 text-xs font-bold text-violet-800 dark:bg-violet-500/20 dark:text-violet-200">{o.count} non lue{o.count > 1 ? 's' : ''}</span>
+                        <span className="shrink-0 rounded-full bg-violet-100 px-2 py-0.5 text-xs font-bold text-violet-800 dark:bg-violet-500/20 dark:text-violet-200">{t('{count} {count, plural, one {non lue} other {non lues}}', { count: o.count })}</span>
                       </button>
                     </li>
                   ))}
@@ -146,7 +148,7 @@ export function NotificationBell() {
 
           <div className="shrink-0 border-t border-slate-100 p-1.5 dark:border-slate-800">
             <Link href="/notifications" onClick={() => setOpen(false)} className="flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold text-slate-700 outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-violet-400 dark:text-slate-300 dark:hover:bg-slate-800">
-              Voir toutes les notifications<ArrowRight size={14} aria-hidden />
+              {t('Voir toutes les notifications')}<ArrowRight size={14} aria-hidden />
             </Link>
           </div>
         </div>

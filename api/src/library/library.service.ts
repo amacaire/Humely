@@ -27,6 +27,12 @@ export class LibraryService {
       .select()
       .from(scenarios)
       .where(and(isNull(scenarios.organizationId), eq(scenarios.status, 'PUBLISHED')));
+    // What the person will actually receive, in two lines: the subject and who it comes from (of the published version, merge fields filled with the sample person as in the preview).
+    const versionIds = rows.map((r) => r.publishedVersionId).filter((v): v is string => Boolean(v));
+    const versionRows = versionIds.length
+      ? await this.database.client.select({ id: scenarioVersions.id, subject: scenarioVersions.subject, senderName: scenarioVersions.senderName }).from(scenarioVersions).where(inArray(scenarioVersions.id, versionIds))
+      : [];
+    const sample = { ...SAMPLE_TEMPLATE_VARIABLES, first_name: 'Camille' };
     const tagRows = rows.length
       ? await this.database.client.select({ scenarioId: scenarioTags.scenarioId, name: tags.name }).from(scenarioTags).innerJoin(tags, eq(tags.id, scenarioTags.tagId)).where(inArray(scenarioTags.scenarioId, rows.map((r) => r.id)))
       : [];
@@ -38,6 +44,8 @@ export class LibraryService {
           slug: row.slug,
           name: row.name,
           description: (row.library as { description?: string })?.description ?? '',
+          subject: (() => { const v = versionRows.find((x) => x.id === row.publishedVersionId); return v ? renderTemplate(v.subject, sample).trim() : null; })(),
+          senderName: versionRows.find((x) => x.id === row.publishedVersionId)?.senderName ?? null,
           category: row.category,
           libraryCategory: lib.libraryCategory ?? 'General',
           difficulty: row.difficulty,
@@ -74,14 +82,15 @@ export class LibraryService {
     return wrapLandingDocument({ title: page.name, body });
   }
 
-  /** Card thumbnail: the landing page only (falls back to the e-mail when a template has no page). */
-  async thumbnail(id: string) {
+  /** Card thumbnail. `view` 'landing' (the default, as before): the landing page, falling back to the e-mail when a template has no page; 'email': the e-mail itself — what the person receives. */
+  async thumbnail(id: string, view: 'landing' | 'email' = 'landing') {
     const [scenario] = await this.database.client.select().from(scenarios).where(and(eq(scenarios.id, id), isNull(scenarios.organizationId), eq(scenarios.status, 'PUBLISHED')));
     if (!scenario?.publishedVersionId) throw new NotFoundException('Template introuvable.');
     const [version] = await this.database.client.select().from(scenarioVersions).where(eq(scenarioVersions.id, scenario.publishedVersionId));
     if (!version) throw new NotFoundException('Template introuvable.');
     const sample = { ...SAMPLE_TEMPLATE_VARIABLES, first_name: 'Camille' };
-    const html = (await this.renderLanding(version.landingPageTemplateId, sample)) ?? renderTemplate(version.bodyHtml, sample).replaceAll('{{link}}', '#');
+    const emailHtml = renderTemplate(version.bodyHtml, sample).replaceAll('{{link}}', '#');
+    const html = view === 'email' ? emailHtml : (await this.renderLanding(version.landingPageTemplateId, sample)) ?? emailHtml;
     return { html };
   }
 

@@ -4,14 +4,17 @@ import { TEMPLATE_LANGUAGES } from '../common/template-languages';
 export class CreateEmailTemplateDto {
   @IsString()
   @MinLength(1)
+  @MaxLength(255)
   name!: string;
 
   @IsString()
   @MinLength(1)
+  @MaxLength(255)
   subject!: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(60)
   category?: string;
 
   @IsIn(['PLAINTEXT', 'HTML'])

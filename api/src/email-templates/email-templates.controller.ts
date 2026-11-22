@@ -10,6 +10,7 @@ import { DatabaseService } from '../db/database.service';
 import { Throttle } from '@nestjs/throttler';
 import { CreateEmailTemplateDto, PreviewMessageDto, SendStudioTestDto, SendTemplateTestDto, SetActiveDto, TranslateTemplateDto, UpdateEmailTemplateDto } from './dto';
 import { EmailTemplatesService } from './email-templates.service';
+import { LooseUuidPipe } from '../risk/loose-uuid.pipe';
 
 @Controller('api/v1/email-templates')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
@@ -48,7 +49,7 @@ export class EmailTemplatesController {
 
   @Get(':id')
   @RequirePermissions('templates.view')
-  get(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+  get(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string) {
     return this.service.get(this.tenantService.requireTenantId(req.user), id);
   }
 
@@ -56,7 +57,7 @@ export class EmailTemplatesController {
    * for why this must NOT go through PreviewController's draft-content sanitizer. */
   @Get(':id/preview')
   @RequirePermissions('templates.view')
-  preview(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+  preview(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string) {
     return this.service.renderPreview(this.tenantService.requireTenantId(req.user), id);
   }
 
@@ -71,7 +72,7 @@ export class EmailTemplatesController {
 
   @Post(':id/duplicate')
   @RequirePermissions('templates.create')
-  async duplicate(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+  async duplicate(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const template = await this.service.duplicate(organizationId, req.user!.sub, id);
     await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'EMAIL_TEMPLATE_CREATED', resourceType: 'email_template', resourceId: template.id, metadata: { duplicatedFrom: id } });
@@ -82,7 +83,7 @@ export class EmailTemplatesController {
    * itself is copied as-is, for the caller to translate by hand (no automatic translation). */
   @Post(':id/translate')
   @RequirePermissions('templates.create')
-  async translate(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string, @Body() body: TranslateTemplateDto) {
+  async translate(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string, @Body() body: TranslateTemplateDto) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const template = await this.service.translate(organizationId, req.user!.sub, id, body.language);
     await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'EMAIL_TEMPLATE_CREATED', resourceType: 'email_template', resourceId: template.id, metadata: { translatedFrom: id, language: body.language } });
@@ -94,7 +95,7 @@ export class EmailTemplatesController {
   // the actual authority and denies anyone holding neither key.
   @Patch(':id')
   @AuthorizedInHandler('edit_own or edit_org, decided against the template\'s author by the service')
-  async update(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string, @Body() body: UpdateEmailTemplateDto) {
+  async update(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string, @Body() body: UpdateEmailTemplateDto) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const permissions = await loadEffectivePermissions(this.database, req.user!.sub, organizationId);
     const template = await this.service.update(organizationId, req.user!.sub, permissions, id, body);
@@ -104,7 +105,7 @@ export class EmailTemplatesController {
 
   @Delete(':id')
   @RequirePermissions('templates.delete')
-  async delete(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+  async delete(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const result = await this.service.delete(organizationId, id);
     await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'EMAIL_TEMPLATE_DELETED', resourceType: 'email_template', resourceId: id });
@@ -123,14 +124,14 @@ export class AdminEmailTemplatesController {
   }
 
   @Get(':id/preview')
-  preview(@Param('id') id: string) {
+  preview(@Param('id', new LooseUuidPipe()) id: string) {
     return this.service.renderSystemPreview(id);
   }
 
   // Temporary: one-click "send me a real inbox render of this template" for the admin gallery — see
   // EmailTemplatesService.sendSystemTemplateTest's own doc comment. Safe to remove once no longer needed.
   @Post(':id/send-test')
-  sendTest(@Param('id') id: string, @Body() body: SendTemplateTestDto) {
+  sendTest(@Param('id', new LooseUuidPipe()) id: string, @Body() body: SendTemplateTestDto) {
     return this.service.sendSystemTemplateTest(id, body.to);
   }
 
@@ -140,22 +141,22 @@ export class AdminEmailTemplatesController {
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() body: UpdateEmailTemplateDto) {
+  update(@Param('id', new LooseUuidPipe()) id: string, @Body() body: UpdateEmailTemplateDto) {
     return this.service.adminUpdate(id, body);
   }
 
   @Post(':id/translate')
-  translate(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string, @Body() body: TranslateTemplateDto) {
+  translate(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', new LooseUuidPipe()) id: string, @Body() body: TranslateTemplateDto) {
     return this.service.adminTranslate(req.user!.sub, id, body.language);
   }
 
   @Patch(':id/active')
-  setActive(@Param('id') id: string, @Body() body: SetActiveDto) {
+  setActive(@Param('id', new LooseUuidPipe()) id: string, @Body() body: SetActiveDto) {
     return this.service.adminSetActive(id, body.isActive);
   }
 
   @Delete(':id')
-  delete(@Param('id') id: string) {
+  delete(@Param('id', new LooseUuidPipe()) id: string) {
     return this.service.adminDelete(id);
   }
 }

@@ -1,4 +1,5 @@
 import { AlertOctagon, AlertTriangle, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleSlash, Clock, Info, ShieldAlert, ShieldCheck, ShieldQuestion, type LucideIcon } from 'lucide-react';
+import { tx } from './i18n';
 
 // Pure module (Vitest-testable). The backend decides what is true; this file only says how to show it. No status here is ever computed from data.
 
@@ -146,12 +147,12 @@ export function rateLabel(rate: number | null): string {
 export type ConnectionLike = { syncStatus: string; lastRunStatus: string | null; lastSuccessAt: string | null; stale?: boolean };
 export type ConnectionHealth = { label: string; tone: keyof typeof TONE };
 export function connectionHealth(c: ConnectionLike): ConnectionHealth {
-  if (c.syncStatus === 'QUEUED' || c.syncStatus === 'RUNNING') return { label: 'Collecte en cours', tone: 'violet' };
-  if (c.lastRunStatus === 'FAILED') return { label: 'Dernière collecte échouée', tone: 'rose' };
-  if (!c.lastSuccessAt) return { label: 'Jamais collecté', tone: 'slate' };
-  if (c.stale) return { label: 'Données obsolètes', tone: 'amber' };
-  if (c.lastRunStatus === 'PARTIAL') return { label: 'Collecte partielle', tone: 'amber' };
-  return { label: 'À jour', tone: 'emerald' };
+  if (c.syncStatus === 'QUEUED' || c.syncStatus === 'RUNNING') return { label: tx('Collecte en cours'), tone: 'violet' };
+  if (c.lastRunStatus === 'FAILED') return { label: tx('Dernière collecte échouée'), tone: 'rose' };
+  if (!c.lastSuccessAt) return { label: tx('Jamais collecté'), tone: 'slate' };
+  if (c.stale) return { label: tx('Données obsolètes'), tone: 'amber' };
+  if (c.lastRunStatus === 'PARTIAL') return { label: tx('Collecte partielle'), tone: 'amber' };
+  return { label: tx('À jour'), tone: 'emerald' };
 }
 export const toneChip = (tone: keyof typeof TONE) => TONE[tone];
 

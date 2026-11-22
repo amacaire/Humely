@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowDown, ArrowUp, type LucideIcon, Minus } from 'lucide-react';
+import { useT } from '../../lib/i18n';
 
 const COLOR_CLASSES: Record<string, string> = {
   violet: 'bg-violet-50 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300',
@@ -30,6 +31,7 @@ export function KpiCard({
   color?: keyof typeof COLOR_CLASSES;
   higherIsBetter?: boolean;
 }) {
+  const t = useT();
   // "stable" only when there WAS a comparison and it did not move — never for a figure that has nothing to be compared with.
   const compared = typeof delta === 'number' && Number.isFinite(delta);
   const hasDelta = compared && Math.abs(delta) > 0.0001;
@@ -45,7 +47,7 @@ export function KpiCard({
             {deltaLabel}
           </span>
         ) : compared ? (
-          <span className="flex items-center gap-1 text-[11px] font-medium text-slate-400 dark:text-slate-500"><Minus size={12} />stable</span>
+          <span className="flex items-center gap-1 text-[11px] font-medium text-slate-400 dark:text-slate-500"><Minus size={12} />{t('stable')}</span>
         ) : null}
       </div>
       <div className="mt-5 text-2xl font-bold text-slate-950 dark:text-slate-100">{value}</div>

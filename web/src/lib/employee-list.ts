@@ -3,6 +3,7 @@
 // the profile's "Employés" breadcrumb all return to exactly this view.
 
 import { isSegmentId, type LearningSummary, type SegmentId } from './employee-learning';
+import { tx } from './i18n';
 
 export type Employee = {
   id: string;
@@ -29,20 +30,20 @@ export type Sort = 'name' | 'name_desc' | 'recent' | 'email' | 'department' | 's
 
 /** The words for the four situations of a person (the technical statuses are unchanged: ACTIVE, INACTIVE, archived = deleted_at, erased). */
 export const STATUS_FILTERS: Array<{ value: StatusFilter; label: string; hint: string }> = [
-  { value: '', label: 'Tous', hint: 'Les personnes actives et en pause' },
-  { value: 'ACTIVE', label: 'Actifs', hint: 'Reçoivent les campagnes et les formations ; comptent dans votre abonnement' },
-  { value: 'INACTIVE', label: 'En pause', hint: 'Ne reçoivent rien et ne comptent pas dans votre abonnement ; reprennent quand vous les réactivez' },
-  { value: 'ARCHIVED', label: 'Partis', hint: 'Retirés des listes avec leur historique ; restaurables' },
+  { value: '', label: tx('Tous'), hint: tx('Les personnes actives et en pause') },
+  { value: 'ACTIVE', label: tx('Actifs'), hint: tx('Reçoivent les campagnes et les formations ; comptent dans votre abonnement') },
+  { value: 'INACTIVE', label: tx('En pause'), hint: tx('Ne reçoivent rien et ne comptent pas dans votre abonnement ; reprennent quand vous les réactivez') },
+  { value: 'ARCHIVED', label: tx('Partis'), hint: tx('Retirés des listes avec leur historique ; restaurables') },
 ];
 
 export const SORTS: Array<{ value: Sort; label: string; needsTraining?: boolean }> = [
-  { value: 'name', label: 'Nom (A → Z)' },
-  { value: 'name_desc', label: 'Nom (Z → A)' },
-  { value: 'department', label: 'Département' },
-  { value: 'overdue', label: 'En retard d’abord', needsTraining: true },
-  { value: 'recent', label: 'Ajoutés récemment' },
-  { value: 'email', label: 'E-mail (A → Z)' },
-  { value: 'status', label: 'Statut' },
+  { value: 'name', label: tx('Nom (A → Z)') },
+  { value: 'name_desc', label: tx('Nom (Z → A)') },
+  { value: 'department', label: tx('Département') },
+  { value: 'overdue', label: tx('En retard d’abord'), needsTraining: true },
+  { value: 'recent', label: tx('Ajoutés récemment') },
+  { value: 'email', label: tx('E-mail (A → Z)') },
+  { value: 'status', label: tx('Statut') },
 ];
 const SORT_VALUES = SORTS.map((s) => s.value);
 export const PAGE_SIZES = [10, 25, 50, 100];

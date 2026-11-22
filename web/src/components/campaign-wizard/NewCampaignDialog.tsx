@@ -1,93 +1,43 @@
 "use client";
 
-import Link from 'next/link';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, ArrowRight, BookOpen, Check, Eye, FileEdit, Library, Pencil, Rocket, CalendarClock, Sparkles, Users, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Rocket, X } from 'lucide-react';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { apiFetch, isSmtpNotConfigured } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
+import { campaignRecipientLimit } from '../../lib/commercial/entitlements';
+import { useEntitlements } from '../../lib/entitlements';
 import { browserTimeZone, isTimeZone, nowInZoneForInput, utcOffsetLabel, wallTimeInZoneToUtc, zoneCity } from '../../lib/geo';
+import { tr, tx, useLocale, useT } from '../../lib/i18n';
 import { useToast } from '../../lib/toast-context';
 import { TemplateLibraryPicker, type PickedItem } from '../TemplateLibraryPicker';
 import { TemplatePreview } from '../TemplatePreview';
-import { EmailRecipientsInput } from '../EmailRecipientsInput';
 import { DIFFICULTY } from '../library/library-meta';
 import type { LibraryDifficulty } from '../../lib/learning-types';
-import { AudienceSection, type WizardEmployee, type WizardGroup } from './AudienceSection';
+import { StepRecipients } from './StepRecipients';
+import { StepReview, type ReviewProblem, type ReviewRow } from './StepReview';
+import { StepSending } from './StepSending';
+import { StepSimulation, type ScenarioInfo } from './StepSimulation';
+import { SuccessPanel, type Done } from './SuccessPanel';
+import { primaryClass, secondaryClass } from './ui';
+import { clockNow, collectIssues, firstBlockedStep, outcomeOf, recipientsOf, STEP_ORDER, suggestedName, type IssueCode, type Outcome, type ScheduleMode, type StepKey, type WizardEmployee, type WizardGroup } from './wizard-model';
 
 type Training = { id: string; title: string; isSystem: boolean };
 type Mode = 'LIBRARY' | 'CUSTOM';
 type PreviewData = { title: string; html: string; subject?: string };
-type ScenarioMeta = { landingPageTemplateId: string | null; difficulty: string; category: string };
+type ScenarioMeta = { landingPageTemplateId: string | null; difficulty: string; category: string; subject?: string; senderName?: string };
 
-
-
-type StepKey = 'content' | 'audience' | 'details' | 'options' | 'recap';
-
-// `label`: the short name the stepper shows, so the whole path is visible from the first step.
+// `label`: the short name the stepper shows, so the whole path is visible from the first step. `title`/`hint`: the question the step answers, and one line to answer it.
 const STEPS: { key: StepKey; label: string; title: string; hint: string }[] = [
-  { key: 'content', label: 'Contenu', title: 'Contenu de la simulation', hint: 'Le plus rapide : un modèle Humely complet. Vous pouvez aussi composer avec vos propres e-mails et pages.' },
-  { key: 'audience', label: 'Audience', title: 'Audience', hint: 'Choisissez des groupes, des personnes, ou les deux.' },
-  { key: 'details', label: 'Nom', title: 'Nom de la campagne', hint: 'Comment retrouver cette campagne dans la liste et les rapports.' },
-  { key: 'options', label: 'Options', title: 'Options', hint: 'Facultatif : une formation proposée aux personnes qui cliquent, et le moment de l’envoi.' },
-  { key: 'recap', label: 'Récapitulatif', title: 'Récapitulatif', hint: 'Vérifiez avant de valider : chaque ligne se modifie d’un clic.' },
+  { key: 'simulation', label: tx('Simulation'), title: tx('Quel message vos collaborateurs vont-ils recevoir ?'), hint: tx('Choisissez un scénario prêt à l’emploi, ou composez la simulation avec vos propres modèles.') },
+  { key: 'recipients', label: tx('Destinataires'), title: tx('Qui recevra la simulation ?'), hint: tx('Choisissez des groupes, des personnes, ou les deux : chaque personne ne reçoit le message qu’une fois.') },
+  { key: 'sending', label: tx('Envoi'), title: tx('Quand l’envoyer ?'), hint: tx('Vous pouvez la préparer maintenant et la lancer plus tard.') },
+  { key: 'review', label: tx('Vérification'), title: tx('Vérifiez et nommez votre campagne'), hint: tx('Dernier coup d’œil avant de valider : chaque ligne se modifie d’un clic.') },
 ];
 
-// Same chrome as NewAutomationDialog/NewTrainingProgramDialog — one visual language across every multi-step dialog.
-const inputClass = 'h-11 w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 text-sm text-slate-900 dark:text-slate-100 outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-400/30 disabled:cursor-not-allowed disabled:opacity-50';
-const primaryClass = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 text-sm font-semibold text-white shadow-sm shadow-violet-600/20 hover:bg-violet-500 disabled:opacity-50';
-const secondaryClass = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 text-sm font-semibold text-slate-700 dark:text-slate-300 hover:border-violet-200 hover:text-violet-700 dark:hover:border-violet-500/40 dark:hover:text-violet-300 disabled:opacity-40';
-const cardChoiceClass = (active: boolean) => `rounded-xl border p-4 text-left outline-offset-2 transition focus-visible:outline-2 focus-visible:outline-violet-500 ${active ? 'border-violet-400 bg-violet-50 dark:bg-violet-500/15' : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'}`;
-
-/** One step: its title (focused when the step opens, so a screen reader announces it) and what it is for. */
-function StepShell({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
-  return (
-    <section className="space-y-5" aria-labelledby="wizard-step-title">
-      <div>
-        <h3 id="wizard-step-title" tabIndex={-1} className="text-base font-semibold text-slate-950 outline-none dark:text-slate-100">{title}</h3>
-        <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">{hint}</p>
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function RecapRow({ label, value, onEdit }: { label: string; value: string; onEdit: () => void }) {
-  return (
-    <div className="flex items-center justify-between gap-3 px-4 py-3">
-      <div className="min-w-0">
-        <dt className="text-[11px] font-medium text-slate-500 dark:text-slate-400">{label}</dt>
-        <dd className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">{value}</dd>
-      </div>
-      <button type="button" onClick={onEdit} aria-label={`Modifier : ${label}`} className="flex min-h-9 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-violet-700 outline-none hover:bg-violet-50 focus-visible:ring-2 focus-visible:ring-violet-400 dark:text-violet-300 dark:hover:bg-violet-500/10"><Pencil size={12} aria-hidden />Modifier</button>
-    </div>
-  );
-}
-
-/** One selectable piece of content (e-mail, landing page): what is chosen, and the actions on it. */
-function PickRow({ label, required, item, note, emptyLabel, onPick, onPreview, onClear, previewPending }: { label: string; required?: boolean; item: PickedItem | null; note?: string; emptyLabel: string; onPick: () => void; onPreview?: () => void; onClear?: () => void; previewPending?: boolean }) {
-  const btn = 'flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 px-3 text-xs font-semibold text-slate-600 dark:text-slate-400 outline-offset-2 hover:bg-slate-50 dark:hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-violet-500 disabled:opacity-50';
-  return (
-    <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4">
-      <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">{label}{required && <span className="text-rose-500"> *</span>}</p>
-      {item ? (
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-          <p className="min-w-0 text-sm font-semibold text-slate-900 dark:text-slate-100">{item.name}{note && <span className="ml-2 rounded-full bg-emerald-50 dark:bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">{note}</span>}</p>
-          <div className="flex gap-2">
-            {onPreview && <button type="button" onClick={onPreview} disabled={previewPending} className={btn}><Eye size={12} aria-hidden />Aperçu</button>}
-            <button type="button" onClick={onPick} className={btn}><Pencil size={12} aria-hidden />Changer</button>
-            {onClear && <button type="button" onClick={onClear} aria-label={`Retirer : ${label}`} className={btn}><X size={12} aria-hidden /></button>}
-          </div>
-        </div>
-      ) : (
-        <button type="button" onClick={onPick} className="mt-2 flex min-h-10 items-center gap-2 rounded-lg bg-slate-950 px-4 text-xs font-semibold text-white outline-offset-2 hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-violet-500 dark:bg-violet-600 dark:hover:bg-violet-500">{emptyLabel}</button>
-      )}
-    </div>
-  );
-}
-
 function PreviewDialog({ preview, onClose }: { preview: PreviewData; onClose: () => void }) {
+  const t = useT();
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
     document.addEventListener('keydown', onKey);
@@ -95,11 +45,11 @@ function PreviewDialog({ preview, onClose }: { preview: PreviewData; onClose: ()
   }, [onClose]);
   return (
     <div className="fixed inset-0 z-[102] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={preview.title}>
-      <button type="button" aria-label="Fermer l’aperçu" onClick={onClose} className="absolute inset-0 cursor-default bg-black/40" />
-      <div className="relative max-h-[90vh] w-full max-w-3xl overflow-auto rounded-2xl bg-white dark:bg-slate-900 p-6">
+      <button type="button" aria-label={t('Fermer l’aperçu')} onClick={onClose} className="absolute inset-0 cursor-default bg-black/40" />
+      <div className="relative max-h-[90vh] w-full max-w-3xl overflow-auto rounded-2xl bg-white p-6 dark:bg-slate-900">
         <div className="mb-4 flex items-center justify-between gap-3">
           <h3 className="font-semibold text-slate-900 dark:text-slate-100">{preview.title}</h3>
-          <button type="button" onClick={onClose} aria-label="Fermer" className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-300"><X size={16} aria-hidden /></button>
+          <button type="button" onClick={onClose} aria-label={t('Fermer')} className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-300"><X size={16} aria-hidden /></button>
         </div>
         <TemplatePreview html={preview.html} subject={preview.subject} />
       </div>
@@ -110,7 +60,7 @@ function PreviewDialog({ preview, onClose }: { preview: PreviewData; onClose: ()
 export type NewCampaignPreset = { scenarioId?: string; scenarioName?: string; landingId?: string; groupId?: string };
 
 /** What the dialog reports back once it has saved: enough for the list to refresh and show the campaign where it now lives. */
-export type CampaignSaved = { id: string; name: string; outcome: 'draft' | 'scheduled' | 'launched'; edited: boolean };
+export type CampaignSaved = { id: string; name: string; outcome: Outcome; edited: boolean };
 
 /** The stored setup of a draft (GET /campaigns/:id/edit), used to prefill the dialog in edit mode. */
 type EditSetup = {
@@ -122,33 +72,38 @@ type EditSetup = {
   sendReportEmail: boolean; reportRecipients: string[];
 };
 
-type ScheduleMode = 'DRAFT' | 'SCHEDULED' | 'NOW';
-
 /** The launch step failed AFTER the campaign was saved: it exists (as a draft), so the caller must not offer to "create" it again. */
 class LaunchFailedError extends Error {
-  constructor(readonly saved: { id: string; name: string }, readonly reason: unknown) { super(reason instanceof Error ? reason.message : 'Lancement impossible'); }
+  constructor(readonly saved: { id: string; name: string }, readonly reason: unknown) { super(reason instanceof Error ? reason.message : tr('Lancement impossible')); }
 }
 
 /**
- * Creating a campaign — step-by-step modal, the same visual language as NewAutomationDialog/NewTrainingProgramDialog
- * rather than the old dedicated full page (/campaigns/new, now a redirect — see that route's own doc comment): it
- * keeps the person in the context of the campaigns list they were just looking at. Closing (✕ or Échap) simply
- * abandons any unsaved choice.
+ * Creating a campaign — a four-step modal (simulation, recipients, sending, review), the same family as NewAutomationDialog/NewTrainingProgramDialog: it keeps the person in the
+ * context of the campaigns list they were just looking at. The name is proposed and asked last, where the whole setup can be read; a campaign that is saved is told in the
+ * dialog itself (not in a notification), with the way to its page. Closing (✕ or Échap) abandons any unsaved choice — after a confirmation once something was chosen.
  */
 function CampaignWizard({ open, onClose, preset, initial, onSaved }: { open: boolean; onClose: () => void; preset?: NewCampaignPreset; initial?: EditSetup; onSaved?: (saved: CampaignSaved) => void }) {
+  const t = useT();
+  const locale = useLocale();
   const toast = useToast();
   const { hasPermission } = useAuth();
   const canLaunch = hasPermission('campaigns.launch');
+  // E-mailing the PDF report anywhere is an export: it takes the right to export reports (the server refuses it otherwise).
+  const canMailReport = hasPermission('reports.export');
   const editing = Boolean(initial);
+  const { data: entitlements } = useEntitlements();
+  // The trial caps a campaign's recipients: said when the people are chosen, not at the last click.
+  const recipientLimit = entitlements ? campaignRecipientLimit(entitlements.phase) : null;
 
   // Editing a draft starts from what is stored: the content kind follows what the draft has (a scenario → the library path, else its own e-mail).
   const [mode, setMode] = useState<Mode>(() => (initial && !initial.scenarioId ? 'CUSTOM' : 'LIBRARY'));
   const [scenario, setScenario] = useState<PickedItem | null>(() => (initial?.scenarioId ? { id: initial.scenarioId, name: initial.scenarioName ?? '' } : preset?.scenarioId ? { id: preset.scenarioId, name: preset.scenarioName ?? '' } : null));
   const [emailTemplate, setEmailTemplate] = useState<PickedItem | null>(() => (initial?.emailTemplateId ? { id: initial.emailTemplateId, name: initial.emailTemplateName ?? '' } : null));
-  // null = follow the template's own page; 'NONE' = explicitly no page; an item = the person's own choice.
+  // null = follow the scenario's own page; 'NONE' = explicitly no page; an item = the person's own choice.
   // A stored draft always has its page resolved already, so it is kept as an explicit choice (or 'NONE').
-  const [landingOverride, setLandingOverride] = useState<PickedItem | 'NONE' | null>(() => (initial ? (initial.landingPageTemplateId ? { id: initial.landingPageTemplateId, name: initial.landingPageTemplateName ?? '' } : 'NONE') : preset?.scenarioId && preset.landingId ? { id: preset.landingId, name: `Page de destination — ${preset.scenarioName ?? ''}` } : null));
+  const [landingOverride, setLandingOverride] = useState<PickedItem | 'NONE' | null>(() => (initial ? (initial.landingPageTemplateId ? { id: initial.landingPageTemplateId, name: initial.landingPageTemplateName ?? '' } : 'NONE') : preset?.scenarioId && preset.landingId ? { id: preset.landingId, name: t('Page de destination — {name}', { name: preset.scenarioName ?? '' }) } : null));
   const [name, setName] = useState<string | null>(() => initial?.name ?? null);
+  const [nameTouched, setNameTouched] = useState(false);
   const [trainingId, setTrainingId] = useState(() => initial?.trainingId ?? '');
   const [groupIds, setGroupIds] = useState<string[]>(() => (preset?.groupId ? [preset.groupId] : []));
   const [employeeIds, setEmployeeIds] = useState<string[]>(() => initial?.employeeIds ?? []);
@@ -162,11 +117,19 @@ function CampaignWizard({ open, onClose, preset, initial, onSaved }: { open: boo
   const { data: organization } = useQuery<{ timezone: string }>({ queryKey: ['organization', 'me'], queryFn: () => apiFetch('/organizations/me'), enabled: open });
   const orgZone = organization?.timezone && isTimeZone(organization.timezone) ? organization.timezone : (browserTimeZone() ?? 'Europe/Paris');
   const minDate = nowInZoneForInput(orgZone);
-  const [monthLabel] = useState(() => new Date().toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }));
+  const [monthLabel] = useState(() => new Date().toLocaleDateString(locale, { month: 'long', year: 'numeric' }));
   const [stepIndex, setStepIndex] = useState(0);
   const [maxReached, setMaxReached] = useState(0);
-  const [now] = useState(() => Date.now());
-
+  // Steps where "Suivant" was pressed with something missing: only then does an incomplete field say what it needs (a field never scolds before it was asked for).
+  const [attempted, setAttempted] = useState<Partial<Record<StepKey, boolean>>>({});
+  const [done, setDone] = useState<Done | null>(null);
+  // "Now", for judging whether a chosen date is still in the future: kept in state (never read while rendering) and refreshed while the dialog stays open, so a date
+  // that was valid when typed and is past ten minutes later is caught — the frozen value it replaces never was.
+  const [nowMs, setNowMs] = useState(clockNow);
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(clockNow()), 30_000);
+    return () => clearInterval(id);
+  }, []);
 
   const employeesQuery = useQuery<{ data: WizardEmployee[] }>({ queryKey: ['employees-list'], queryFn: () => apiFetch('/employees?status=ACTIVE'), enabled: open });
   const groupsQuery = useQuery<WizardGroup[]>({ queryKey: ['groups'], queryFn: () => apiFetch('/groups'), enabled: open });
@@ -174,23 +137,38 @@ function CampaignWizard({ open, onClose, preset, initial, onSaved }: { open: boo
   const scenarioMeta = useQuery<ScenarioMeta>({ queryKey: ['scenario-meta', scenario?.id], queryFn: () => apiFetch(`/scenarios/${scenario!.id}`), enabled: open && mode === 'LIBRARY' && Boolean(scenario), retry: false });
   const bundledId = mode === 'LIBRARY' ? scenarioMeta.data?.landingPageTemplateId ?? null : null;
   const bundledPage = useQuery<{ id: string; name: string }>({ queryKey: ['page-template', bundledId], queryFn: () => apiFetch(`/page-templates/${bundledId}`), enabled: open && Boolean(bundledId), retry: false });
-  const { data: smtpConfig, isError: smtpUnknown } = useQuery<{ host: string } | null>({ queryKey: ['smtp-config'], queryFn: () => apiFetch('/settings/smtp'), enabled: open });
+  // No SMTP server configured: the API answers 200 with an EMPTY body, which `response.json()` refuses. That is an answer ("none"), not a failure to read it — otherwise
+  // the wizard would take "missing" for "unknown" and never warn. A real failure (network, 5xx) stays unknown, and never counts as missing.
+  const { data: smtpConfig, isError: smtpUnknown } = useQuery<{ host: string } | null>({
+    queryKey: ['smtp-config'],
+    queryFn: async () => { try { return await apiFetch<{ host: string } | null>('/settings/smtp'); } catch (cause) { if (cause instanceof SyntaxError) return null; throw cause; } },
+    enabled: open,
+  });
 
   const employees = employeesQuery.data?.data ?? [];
   const groups = groupsQuery.data ?? [];
   const trainings = trainingQuery.data ?? [];
   const smtpMissing = smtpConfig !== undefined && !smtpUnknown && !smtpConfig?.host;
 
-  // The landing page follows the template unless the person decided otherwise.
+  // The landing page follows the scenario unless the person decided otherwise.
   const bundledLanding: PickedItem | null = bundledPage.data ? { id: bundledPage.data.id, name: bundledPage.data.name } : null;
   const landing: PickedItem | null = landingOverride === 'NONE' ? null : landingOverride ?? (mode === 'LIBRARY' ? bundledLanding : null);
   const landingIsBundled = landingOverride === null && Boolean(landing);
 
   const contentName = mode === 'LIBRARY' ? scenario?.name : emailTemplate?.name;
-  const displayName = name ?? (contentName ? `${contentName} — ${monthLabel}` : '');
-  const groupTotal = groups.filter((g) => groupIds.includes(g.id)).reduce((sum, g) => sum + g.memberCount, 0);
-  const recipientEstimate = groupTotal + employeeIds.length;
-  const mixed = groupIds.length > 0 && employeeIds.length > 0;
+  const displayName = name ?? suggestedName(contentName, monthLabel);
+  const view = recipientsOf(employees, groups, groupIds, employeeIds);
+  const scenarioInfo: ScenarioInfo | null = scenarioMeta.data ? { difficulty: scenarioMeta.data.difficulty, category: scenarioMeta.data.category, subject: scenarioMeta.data.subject, senderName: scenarioMeta.data.senderName } : null;
+  const difficulty = scenarioMeta.data ? DIFFICULTY[scenarioMeta.data.difficulty as LibraryDifficulty] : undefined;
+
+  const scheduledMs = scheduledAt ? wallTimeInZoneToUtc(scheduledAt, orgZone).getTime() : null;
+  const scheduledUtcMs = scheduledMs !== null && Number.isFinite(scheduledMs) ? scheduledMs : null;
+  const issues = collectIssues({
+    mode, hasScenario: Boolean(scenario), hasEmailTemplate: Boolean(emailTemplate), recipientCount: view.total, recipientLimit, name: displayName,
+    scheduleMode, scheduledUtcMs, nowMs, sendReportEmail: canMailReport && sendReportEmail, reportRecipients: reportRecipients.length, smtpMissing,
+  });
+  const has = (code: IssueCode) => issues.some((i) => i.code === code);
+  const scheduledHuman = scheduledUtcMs !== null && scheduledUtcMs > nowMs ? t('{date} (heure de {city})', { date: new Date(scheduledUtcMs).toLocaleString(locale, { dateStyle: 'full', timeStyle: 'short', timeZone: orgZone }), city: zoneCity(orgZone) }) : null;
 
   const openPreview = (result: PreviewData) => setPreview(result);
   const previewEmail = useMutation({
@@ -198,30 +176,30 @@ function CampaignWizard({ open, onClose, preset, initial, onSaved }: { open: boo
       // Renders the STORED body (GET .../:id/preview) — never re-sanitized through the draft-content endpoint,
       // which would strip a system template's own <style> (see EmailTemplatesService.renderPreview).
       if (emailTemplate) {
-        return { title: `E-mail — ${emailTemplate.name}`, ...(await apiFetch<{ html: string; subject?: string }>(`/email-templates/${emailTemplate.id}/preview`)) };
+        return { title: t('E-mail — {name}', { name: emailTemplate.name }), ...(await apiFetch<{ html: string; subject?: string }>(`/email-templates/${emailTemplate.id}/preview`)) };
       }
       if (scenario) {
         const s = await apiFetch<{ subject: string; bodyHtml: string }>(`/scenarios/${scenario.id}`);
-        return { title: `E-mail — ${scenario.name}`, ...(await apiFetch<{ html: string; subject?: string }>('/templates/preview', { method: 'POST', body: JSON.stringify({ contentType: 'HTML', body: s.bodyHtml, subject: s.subject, templateKind: 'EMAIL' }) })) };
+        return { title: t('E-mail — {name}', { name: scenario.name }), ...(await apiFetch<{ html: string; subject?: string }>('/templates/preview', { method: 'POST', body: JSON.stringify({ contentType: 'HTML', body: s.bodyHtml, subject: s.subject, templateKind: 'EMAIL' }) })) };
       }
-      throw new Error('Aucun e-mail à prévisualiser.');
+      throw new Error(t('Aucun e-mail à prévisualiser.'));
     },
     onSuccess: openPreview,
-    onError: (cause) => toast.error(cause instanceof Error ? cause.message : 'Prévisualisation impossible'),
+    onError: (cause) => toast.error(cause instanceof Error ? cause.message : t('Prévisualisation impossible')),
   });
   const previewLanding = useMutation({
     mutationFn: async (): Promise<PreviewData> => {
-      if (!landing) throw new Error('Aucune page à prévisualiser.');
-      return { title: `Page — ${landing.name}`, ...(await apiFetch<{ html: string }>(`/page-templates/${landing.id}/preview`)) };
+      if (!landing) throw new Error(t('Aucune page à prévisualiser.'));
+      return { title: t('Page — {name}', { name: landing.name }), ...(await apiFetch<{ html: string }>(`/page-templates/${landing.id}/preview`)) };
     },
     onSuccess: openPreview,
-    onError: (cause) => toast.error(cause instanceof Error ? cause.message : 'Prévisualisation impossible'),
+    onError: (cause) => toast.error(cause instanceof Error ? cause.message : t('Prévisualisation impossible')),
   });
 
   // One operation from the person's side: save (create, or update the draft in place — never a second campaign), then launch if asked.
   // The launch is the existing POST /campaigns/:id/launch, so every launch rule (SMTP, recipients, status) applies unchanged.
   const saveMutation = useMutation({
-    mutationFn: async (): Promise<CampaignSaved> => {
+    mutationFn: async (): Promise<Done> => {
       const body = JSON.stringify({
         name: displayName.trim(),
         scenarioId: mode === 'LIBRARY' ? scenario?.id : undefined,
@@ -230,9 +208,9 @@ function CampaignWizard({ open, onClose, preset, initial, onSaved }: { open: boo
         trainingId: trainingId || undefined,
         employeeIds,
         groupIds,
-        scheduledAt: scheduleMode === 'SCHEDULED' && scheduledAt ? wallTimeInZoneToUtc(scheduledAt, orgZone).toISOString() : undefined,
-        sendReportEmail,
-        reportRecipients: sendReportEmail ? reportRecipients : undefined,
+        scheduledAt: scheduleMode === 'SCHEDULED' && scheduledUtcMs !== null ? new Date(scheduledUtcMs).toISOString() : undefined,
+        sendReportEmail: canMailReport ? sendReportEmail : false,
+        reportRecipients: canMailReport && sendReportEmail ? reportRecipients : undefined,
       });
       const saved = initial
         ? await apiFetch<{ id: string; name: string }>(`/campaigns/${initial.id}`, { method: 'PATCH', body })
@@ -244,32 +222,28 @@ function CampaignWizard({ open, onClose, preset, initial, onSaved }: { open: boo
           throw new LaunchFailedError(saved, cause);
         }
       }
-      return { id: saved.id, name: saved.name, outcome: scheduleMode === 'NOW' ? 'launched' : scheduleMode === 'SCHEDULED' ? 'scheduled' : 'draft', edited: editing };
+      return { kind: 'saved', id: saved.id, name: saved.name, outcome: outcomeOf(scheduleMode), edited: editing, recipients: view.total, when: scheduleMode === 'SCHEDULED' ? scheduledHuman : null };
     },
-    onSuccess: (saved) => {
-      const sentence = saved.outcome === 'launched' ? 'lancée : les e-mails partent.' : saved.outcome === 'scheduled' ? 'planifiée.' : saved.edited ? 'mise à jour.' : 'créée en brouillon.';
-      toast.success(`Campagne « ${saved.name} » ${sentence}`);
-      onSaved?.(saved);
-      onClose();
+    onSuccess: (result) => {
+      if (result.kind === 'saved') onSaved?.({ id: result.id, name: result.name, outcome: result.outcome, edited: result.edited });
+      setDone(result);
     },
     onError: (cause) => {
-      // Saved but not launched: it now exists as a draft, so the dialog closes (a retry here would create a second one) and says so.
+      // Saved but not launched: it now exists as a draft, so the wizard must not offer to create it again — it says so, with the way to its page.
       if (cause instanceof LaunchFailedError) {
-        toast.error(`« ${cause.saved.name} » est enregistrée en brouillon, mais le lancement a échoué : ${cause.message}`, isSmtpNotConfigured(cause.reason) ? { label: 'Configurer le SMTP', href: '/settings/smtp' } : undefined);
         onSaved?.({ id: cause.saved.id, name: cause.saved.name, outcome: 'draft', edited: editing });
-        onClose();
+        setDone({ kind: 'launch-failed', id: cause.saved.id, name: cause.saved.name, reason: cause.message, smtp: isSmtpNotConfigured(cause.reason) });
         return;
       }
-      toast.error(cause instanceof Error ? cause.message : editing ? 'Modification impossible' : 'Création impossible', isSmtpNotConfigured(cause) ? { label: 'Configurer le SMTP', href: '/settings/smtp' } : undefined);
+      toast.error(cause instanceof Error ? cause.message : editing ? t('Modification impossible') : t('Création impossible'), isSmtpNotConfigured(cause) ? { label: t('Configurer le SMTP'), href: '/settings/smtp' } : undefined);
     },
   });
 
   // Leaving: a started campaign is confirmed first — Échap and ✕ used to drop every choice at once. The layers above the
   // wizard (template pickers, previews, this confirmation) close themselves first and never close the wizard with them.
   const [confirmClose, setConfirmClose] = useState(false);
-  const [attempted, setAttempted] = useState<StepKey | null>(null);
   const nestedOpen = pickers.scenario || pickers.email || pickers.page || preview !== null || confirmClose;
-  const dirty = initial ? maxReached > 0 || name !== initial.name : maxReached > 0 || name !== null || employeeIds.length > 0 || groupIds.some((id) => id !== preset?.groupId) || emailTemplate !== null || mode !== 'LIBRARY' || (scenario !== null && scenario.id !== preset?.scenarioId);
+  const dirty = !done && (initial ? maxReached > 0 || name !== initial.name : maxReached > 0 || name !== null || employeeIds.length > 0 || groupIds.some((id) => id !== preset?.groupId) || emailTemplate !== null || mode !== 'LIBRARY' || (scenario !== null && scenario.id !== preset?.scenarioId));
   const requestClose = () => (dirty ? setConfirmClose(true) : onClose());
   // Returns whether the wizard handled the key (no layer above it was open).
   const escape = useRef<() => boolean>(() => false);
@@ -286,10 +260,13 @@ function CampaignWizard({ open, onClose, preset, initial, onSaved }: { open: boo
   // Focus: into the dialog when it opens, onto each step's title when the step changes; Tab stays inside the dialog
   // while no layer is open above it.
   const panelRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const problemsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
     document.getElementById('wizard-step-title')?.focus();
-  }, [open, stepIndex]);
+    bodyRef.current?.scrollTo({ top: 0 });
+  }, [open, stepIndex, done]);
   useEffect(() => {
     if (!open || nestedOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -307,251 +284,258 @@ function CampaignWizard({ open, onClose, preset, initial, onSaved }: { open: boo
 
   const toggle = (setter: (fn: (c: string[]) => string[]) => void) => (id: string) => setter((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
   const setPicker = (key: keyof typeof pickers, isOpen: boolean) => setPickers((p) => ({ ...p, [key]: isOpen }));
-  const difficulty = scenarioMeta.data ? DIFFICULTY[scenarioMeta.data.difficulty as LibraryDifficulty] : undefined;
 
   if (!open) return null;
-
-  const contentReady = mode === 'LIBRARY' ? Boolean(scenario) : Boolean(emailTemplate);
-  const scheduleReady = scheduleMode !== 'SCHEDULED' || (Boolean(scheduledAt) && wallTimeInZoneToUtc(scheduledAt, orgZone).getTime() > now);
-  const reportReady = !sendReportEmail || reportRecipients.length > 0;
-
-  const stepValid: Record<StepKey, boolean> = {
-    content: contentReady,
-    audience: recipientEstimate > 0,
-    details: displayName.trim().length > 0,
-    options: scheduleReady && reportReady,
-    recap: true,
-  };
-  const stepError: Partial<Record<StepKey, string>> = {
-    content: mode === 'LIBRARY' ? 'Choisissez un modèle de la bibliothèque.' : 'Choisissez un modèle d’e-mail.',
-    audience: 'Sélectionnez au moins un employé ou un groupe.',
-    details: 'Donnez un nom à la campagne.',
-    options: !scheduleReady ? 'Choisissez une date et une heure dans le futur.' : 'Ajoutez au moins un destinataire du rapport, ou désactivez son envoi.',
-  };
 
   const last = STEPS.length - 1;
   const current = STEPS[stepIndex];
   const isLast = stepIndex === last;
-  const goTo = (i: number) => { setAttempted(null); setStepIndex(i); setMaxReached((m) => Math.max(m, i)); };
-  // "Suivant" is never a dead greyed button: pressed too early, it says what is missing (and only then).
-  const next = () => { if (!stepValid[current.key]) { setAttempted(current.key); return; } goTo(Math.min(last, stepIndex + 1)); };
-  const jump = (key: StepKey) => goTo(STEPS.findIndex((s) => s.key === key));
-  const showError = attempted === current.key && !stepValid[current.key];
+  const goTo = (i: number) => { setStepIndex(i); setMaxReached((m) => Math.max(m, i)); };
+  const stepIssues = (key: StepKey) => issues.filter((i) => i.step === key);
+  // "Suivant" is never a dead greyed button: pressed too early, it shows what is missing, in the step, at the field.
+  const next = () => {
+    if (stepIssues(current.key).length > 0) {
+      setAttempted((a) => ({ ...a, [current.key]: true }));
+      requestAnimationFrame(() => bodyRef.current?.querySelector('[role="alert"]')?.scrollIntoView({ block: 'nearest' }));
+      return;
+    }
+    goTo(Math.min(last, stepIndex + 1));
+  };
+  const jump = (key: StepKey) => { setAttempted((a) => ({ ...a, [key]: true })); goTo(STEP_ORDER.indexOf(key)); };
 
-  const trainingLabel = trainings.find((t) => t.id === trainingId)?.title;
+  const issueText = (code: IssueCode): string => {
+    switch (code) {
+      case 'content-missing': return mode === 'LIBRARY' ? t('Choisissez un scénario.') : t('Choisissez un modèle d’e-mail.');
+      case 'recipients-missing': return t('Choisissez au moins un groupe ou une personne.');
+      case 'recipients-over-limit': return t('Vous avez choisi plus de destinataires que l’essai n’en autorise ({limit} au plus).', { limit: recipientLimit ?? 0 });
+      case 'date-missing': return t('Choisissez la date et l’heure d’envoi.');
+      case 'date-past': return t('La date d’envoi est déjà passée.');
+      case 'report-recipients-missing': return t('Ajoutez une adresse pour le rapport, ou désactivez-le.');
+      case 'smtp-missing': return t('Le serveur d’envoi (SMTP) n’est pas configuré : enregistrez en brouillon, ou configurez-le.');
+      case 'name-missing': return t('Donnez un nom à la campagne.');
+    }
+  };
+  const reviewProblems: ReviewProblem[] = issues.filter((i) => i.code !== 'name-missing').map((i) => ({ code: i.code, text: issueText(i.code), step: i.step }));
+  const submit = () => {
+    // The date was valid when chosen: it is judged again at the moment of validating.
+    if (scheduleMode === 'SCHEDULED' && scheduledUtcMs !== null && scheduledUtcMs <= clockNow()) {
+      setNowMs(clockNow());
+      setAttempted((a) => ({ ...a, review: true }));
+      return;
+    }
+    if (issues.length > 0) {
+      setAttempted((a) => ({ ...a, review: true }));
+      setNameTouched(true);
+      const target = firstBlockedStep(issues);
+      if (target && target !== 'review') problemsRef.current?.focus();
+      return;
+    }
+    saveMutation.mutate();
+  };
+
+  // Which messages a step shows, and when: what the person caused shows at once (a date in the past, too many recipients); what is merely not filled yet waits for "Suivant".
+  const sendingCodes = stepIssues('sending').map((i) => i.code).filter((code) => code === 'date-past' || attempted.sending);
+  const recipientsIssue = has('recipients-over-limit') ? 'recipients-over-limit' : has('recipients-missing') && attempted.recipients ? 'recipients-missing' : null;
+
+  const groupNames = groups.filter((g) => groupIds.includes(g.id)).map((g) => g.name);
+  const handPicked = employeeIds.filter((id) => !view.viaGroup.has(id) && employees.some((e) => e.id === id)).length;
+  const trainingLabel = trainings.find((tn) => tn.id === trainingId)?.title;
+  const reportOn = canMailReport && sendReportEmail;
+  const reviewRows: ReviewRow[] = [
+    {
+      label: mode === 'LIBRARY' ? t('Message') : t('Modèle d’e-mail'),
+      value: (mode === 'LIBRARY' ? scenario?.name : emailTemplate?.name) ?? t('À choisir'),
+      detail: mode === 'LIBRARY' ? [scenarioMeta.data?.category, difficulty ? t('difficulté : {level}', { level: t(difficulty.label).toLowerCase() }) : null, emailTemplate ? t('e-mail remplacé : {name}', { name: emailTemplate.name }) : null].filter(Boolean).join(' · ') || undefined : undefined,
+      step: 'simulation',
+    },
+    { label: t('Page de simulation'), value: landing?.name ?? t('Aucune page'), detail: landing ? undefined : t('Le clic mène directement à la page pédagogique.'), step: 'simulation' },
+    {
+      label: t('Destinataires'),
+      value: view.total === 0 ? t('Aucun destinataire') : t('{count, plural, one {# personne} other {# personnes}}', { count: view.total }),
+      detail: [groupNames.length > 0 ? t('Groupes : {names}', { names: groupNames.join(', ') }) : null, handPicked > 0 ? t('{count, plural, one {# personne choisie à la main} other {# personnes choisies à la main}}', { count: handPicked }) : null].filter(Boolean).join(' · ') || undefined,
+      step: 'recipients',
+    },
+    {
+      label: t('Envoi'),
+      value: scheduleMode === 'DRAFT' ? t('Brouillon, à lancer vous-même') : scheduleMode === 'NOW' ? t('Lancement immédiat') : scheduledHuman ?? t('Date à choisir'),
+      step: 'sending',
+    },
+    {
+      label: t('Suivi après la simulation'),
+      value: [trainingLabel ? t('Formation : {title}', { title: trainingLabel }) : null, reportOn ? t('rapport envoyé à {count, plural, one {# adresse} other {# adresses}}', { count: reportRecipients.length }) : null].filter(Boolean).join(' · ') || t('Aucun suivi supplémentaire'),
+      step: 'sending',
+    },
+  ];
+  const consequence = scheduleMode === 'NOW'
+    ? <><span className="font-semibold">{t('{count, plural, one {# personne recevra le message} other {# personnes recevront le message}} dès la validation.', { count: view.total })}</span> {t('Un envoi lancé ne peut pas être rappelé.')}</>
+    : scheduleMode === 'SCHEDULED'
+      ? t('La campagne partira automatiquement à la date choisie. Comme un envoi lancé manuellement, elle ne pourra pas être rappelée une fois partie.')
+      : editing ? t('Rien n’est envoyé. Le brouillon est mis à jour : vous le lancerez quand vous serez prêt.') : t('Rien n’est envoyé. La campagne est enregistrée en brouillon : vous la lancerez quand vous serez prêt.');
+
+  const nextStep = STEPS[Math.min(last, stepIndex + 1)];
+  const progressLabel = t('Étape {current} sur {total}', { current: stepIndex + 1, total: STEPS.length });
 
   return (
     <div className="fixed inset-0 z-[100] flex items-stretch justify-center bg-slate-900/40 backdrop-blur-sm sm:items-center sm:p-4">
       {/* A full screen on a phone, a window from sm up. */}
-      <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby="new-campaign-title" className="flex h-full w-full flex-col overflow-hidden bg-white shadow-2xl shadow-slate-900/20 sm:h-auto sm:max-h-[92vh] sm:max-w-3xl sm:rounded-3xl dark:bg-slate-900 dark:shadow-black/40">
-        <header className="shrink-0 border-b border-slate-100 px-5 pb-4 pt-5 sm:px-7 dark:border-slate-800">
+      <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby="new-campaign-title" className="flex h-full w-full flex-col overflow-hidden bg-white shadow-2xl shadow-slate-900/20 sm:h-[min(50rem,94vh)] sm:max-w-3xl sm:rounded-3xl dark:bg-slate-900 dark:shadow-black/40">
+        <header className="shrink-0 border-b border-slate-100 px-5 pb-4 pt-5 sm:px-8 dark:border-slate-800">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
-              <h2 id="new-campaign-title" className="text-lg font-semibold tracking-tight text-slate-950 dark:text-slate-100">{editing ? 'Modifier la campagne' : 'Nouvelle campagne'}</h2>
-              <p className="mt-0.5 truncate text-sm text-slate-500 dark:text-slate-400">{editing ? `Brouillon « ${initial?.name} » — vos changements remplacent le brouillon existant.` : 'Choisissez un contenu, une audience, puis lancez votre simulation.'}</p>
+              <h2 id="new-campaign-title" className="text-lg font-semibold tracking-tight text-slate-950 dark:text-slate-100">{editing ? t('Modifier la campagne') : t('Nouvelle campagne')}</h2>
+              <p className={`mt-0.5 text-sm text-slate-500 dark:text-slate-400 ${editing ? 'truncate' : 'max-sm:hidden'}`}>
+                {editing ? t('Brouillon « {name} » — vos changements remplacent le brouillon existant.', { name: initial?.name ?? '' }) : done ? t('Terminé') : t('Quatre étapes courtes : le message, les destinataires, l’envoi, la vérification.')}
+              </p>
             </div>
-            <button type="button" onClick={requestClose} aria-label="Fermer" className="-mr-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 outline-none hover:bg-slate-100 hover:text-slate-700 focus-visible:ring-2 focus-visible:ring-violet-400 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-200">
-              <X size={17} aria-hidden />
+            <button type="button" onClick={requestClose} aria-label={t('Fermer')} className="-mr-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-400 outline-none hover:bg-slate-100 hover:text-slate-700 focus-visible:ring-2 focus-visible:ring-violet-400 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-200">
+              <X size={18} aria-hidden />
             </button>
           </div>
-          {/* Every step named from the start; a reached step can be revisited. */}
-          <ol className="mt-4 flex items-center gap-1.5 sm:gap-2" aria-label="Étapes">
-            {STEPS.map((s, i) => {
-              const active = i === stepIndex;
-              const done = i < stepIndex || (i <= maxReached && !active && stepValid[s.key]);
-              const reachable = i <= maxReached;
-              return (
-                <li key={s.key} className={`flex items-center gap-1.5 sm:gap-2 ${i < last ? 'flex-auto' : 'shrink-0'}`}>
-                  <button type="button" disabled={!reachable || active} onClick={() => goTo(i)} aria-current={active ? 'step' : undefined}
-                    className="group flex shrink-0 items-center gap-2 rounded-lg py-1 pr-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-violet-400 disabled:cursor-default">
-                    <span aria-hidden className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold tabular-nums ${active ? 'bg-violet-600 text-white' : done ? 'bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-200' : 'border border-slate-200 text-slate-400 dark:border-slate-700 dark:text-slate-500'}`}>
-                      {done && !active ? <Check size={12} /> : i + 1}
-                    </span>
-                    {/* Below sm only the numbers show: the step's title is right underneath. The name stays for screen readers. */}
-                    <span className={`sr-only whitespace-nowrap text-xs font-medium sm:not-sr-only ${active ? 'text-slate-950 dark:text-slate-100' : 'text-slate-500 dark:text-slate-400'} ${reachable && !active ? 'group-hover:text-violet-700 dark:group-hover:text-violet-300' : ''}`}>
-                      {s.label}<span className="sr-only">{active ? ' (étape actuelle)' : done ? ' (complétée)' : ''}</span>
-                    </span>
-                  </button>
-                  {i < last && <span aria-hidden className={`h-px min-w-3 flex-1 ${i < stepIndex ? 'bg-violet-300 dark:bg-violet-500/50' : 'bg-slate-200 dark:bg-slate-700'}`} />}
-                </li>
-              );
-            })}
-          </ol>
+
+          {!done && (
+            <>
+              {/* A phone: where you are in words, and a bar that fills as you go. From sm up: every step named, a reached one can be revisited. */}
+              <div className="mt-4 sm:hidden">
+                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{progressLabel} <span className="font-normal text-slate-500 dark:text-slate-400">· {t(current.label)}</span></p>
+                <div aria-hidden className="mt-2 flex gap-1.5">{STEPS.map((s, i) => <span key={s.key} className={`h-1.5 flex-1 rounded-full ${i <= stepIndex ? 'bg-violet-600' : 'bg-slate-200 dark:bg-slate-700'}`} />)}</div>
+              </div>
+              <ol className="mt-4 hidden items-center gap-2 sm:flex" aria-label={progressLabel}>
+                {STEPS.map((s, i) => {
+                  const active = i === stepIndex;
+                  const complete = i < stepIndex || (i <= maxReached && !active && !stepIssues(s.key).length);
+                  const reachable = i <= maxReached;
+                  return (
+                    <li key={s.key} className={`flex items-center gap-2 ${i < last ? 'flex-auto' : 'shrink-0'}`}>
+                      <button type="button" disabled={!reachable || active} onClick={() => goTo(i)} aria-current={active ? 'step' : undefined} className="group flex shrink-0 items-center gap-2.5 rounded-lg py-1 pr-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-violet-400 disabled:cursor-default">
+                        <span aria-hidden className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums ${active ? 'bg-violet-600 text-white' : complete ? 'bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-200' : 'border border-slate-200 text-slate-500 dark:border-slate-700 dark:text-slate-400'}`}>
+                          {complete && !active ? <Check size={14} /> : i + 1}
+                        </span>
+                        <span className={`whitespace-nowrap text-sm font-medium ${active ? 'text-slate-950 dark:text-slate-100' : 'text-slate-600 dark:text-slate-400'} ${reachable && !active ? 'group-hover:text-violet-700 dark:group-hover:text-violet-300' : ''}`}>
+                          {t(s.label)}<span className="sr-only">{active ? ` ${t('(étape actuelle)')}` : complete ? ` ${t('(complétée)')}` : ''}</span>
+                        </span>
+                      </button>
+                      {i < last && <span aria-hidden className={`h-px min-w-3 flex-1 ${i < stepIndex ? 'bg-violet-300 dark:bg-violet-500/50' : 'bg-slate-200 dark:bg-slate-700'}`} />}
+                    </li>
+                  );
+                })}
+              </ol>
+            </>
+          )}
         </header>
 
-        {smtpMissing && (
-          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-5 py-2.5 text-amber-900 sm:px-7 dark:border-amber-500/30 dark:bg-amber-950/40 dark:text-amber-200">
-            <span className="flex items-center gap-2 text-xs font-medium"><AlertTriangle size={13} className="shrink-0" aria-hidden />Le serveur d’envoi (SMTP) n’est pas configuré — la campagne ne pourra envoyer aucun e-mail.</span>
-            <Link href="/settings/smtp" target="_blank" className="shrink-0 text-xs font-semibold underline-offset-2 hover:underline">Configurer</Link>
-          </div>
-        )}
-
-        {/* A fixed height, not just flex-1: without it the dialog shrink-wraps to each step's own content height,
-            so a short step (e.g. "Nom et objectif") visibly shrinks the whole window next to a longer one (e.g.
-            "Options") — jarring when stepping back and forth. A step taller than this scrolls internally instead
-            of growing the dialog, which is what keeps every step exactly the same size. No shrink-0 here (unlike
-            the header/footer, which do have it): on a short viewport this is the one allowed to give up space so
-            max-h-[92vh] on the dialog still works rather than pushing the footer off-screen. */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:h-[32rem] sm:flex-initial sm:px-7">
-          {current.key === 'content' && (
-            <StepShell title={current.title} hint={current.hint}>
-              <div className="space-y-4">
-                <div role="radiogroup" aria-label="Type de contenu" className="grid gap-3 sm:grid-cols-2">
-                  {([['LIBRARY', 'Modèle Humely', 'E-mail, page de destination et parcours d’apprentissage, prêts à l’emploi.', Library], ['CUSTOM', 'Composer moi-même', 'Partez de vos modèles d’e-mail et, si vous le souhaitez, de votre page.', Sparkles]] as const).map(([value, title, text, Icon]) => (
-                    <button key={value} type="button" role="radio" aria-checked={mode === value} onClick={() => setMode(value)} className={cardChoiceClass(mode === value)}>
-                      <Icon size={18} className="text-violet-600" aria-hidden />
-                      <p className="mt-2 text-sm font-bold text-slate-900 dark:text-slate-100">{title}</p>
-                      <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">{text}</p>
-                    </button>
-                  ))}
-                </div>
-
-                {mode === 'LIBRARY' ? (
-                  <>
-                    <PickRow label="Modèle" required item={scenario} emptyLabel="Choisir dans la bibliothèque" onPick={() => setPicker('scenario', true)} onPreview={() => previewEmail.mutate()} previewPending={previewEmail.isPending} note={difficulty?.label} />
-                    {scenario && (
-                      <>
-                        <PickRow label="Page de destination" item={landing} note={landingIsBundled ? 'incluse dans le modèle' : undefined} emptyLabel="Ajouter une page de destination" onPick={() => setPicker('page', true)} onPreview={() => previewLanding.mutate()} previewPending={previewLanding.isPending} onClear={landing ? () => setLandingOverride('NONE') : undefined} />
-                        <details className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 px-4 py-3 text-xs">
-                          <summary className="cursor-pointer font-semibold text-slate-600 dark:text-slate-400">Personnaliser l’e-mail</summary>
-                          <div className="mt-3"><PickRow label="Remplacer l’e-mail du modèle par le vôtre" item={emailTemplate} emptyLabel="Choisir un modèle d’e-mail" onPick={() => setPicker('email', true)} onPreview={() => previewEmail.mutate()} previewPending={previewEmail.isPending} onClear={() => setEmailTemplate(null)} /></div>
-                        </details>
-                      </>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <PickRow label="Modèle d’e-mail" required item={emailTemplate} emptyLabel="Choisir un modèle d’e-mail" onPick={() => setPicker('email', true)} onPreview={() => previewEmail.mutate()} previewPending={previewEmail.isPending} />
-                    <PickRow label="Page de destination" item={landing} emptyLabel="Choisir une page de destination" onPick={() => setPicker('page', true)} onPreview={() => previewLanding.mutate()} previewPending={previewLanding.isPending} onClear={landing ? () => setLandingOverride('NONE') : undefined} />
-                  </>
-                )}
-                <p className="flex items-start gap-1.5 text-[11px] leading-4 text-slate-500 dark:text-slate-400"><BookOpen size={12} aria-hidden className="mt-0.5 shrink-0" />La page de destination s’affiche juste après le clic, avant la révélation pédagogique. Tout formulaire y est neutralisé.</p>
+        {/* The body keeps one height for every step (the window does not jump between steps); a step taller than it scrolls inside. */}
+        <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-8 sm:py-7">
+          {done ? (
+            <SuccessPanel done={done} onClose={onClose} />
+          ) : (
+            <section aria-labelledby="wizard-step-title" className="space-y-6">
+              <div>
+                <h3 id="wizard-step-title" tabIndex={-1} className="text-xl font-semibold tracking-tight text-slate-950 outline-none dark:text-slate-100">{t(current.title)}</h3>
+                <p className="mt-1 text-[15px] leading-6 text-slate-500 dark:text-slate-400">{t(current.hint)}</p>
               </div>
-            </StepShell>
-          )}
 
-          {current.key === 'audience' && (
-            <StepShell title={current.title} hint={current.hint}>
-              <div className="space-y-4">
-                {/* The running total sits above the lists (it used to fall below the fold, under the people list). */}
-                <p aria-live="polite" className="flex items-start gap-2 rounded-xl bg-slate-50 px-3.5 py-2.5 text-sm text-slate-700 dark:bg-slate-800/60 dark:text-slate-300">
-                  <Users size={15} aria-hidden className="mt-0.5 shrink-0 text-slate-400" />
-                  <span><span className="font-semibold text-slate-900 dark:text-slate-100">{recipientEstimate === 0 ? 'Aucun destinataire pour l’instant' : `${mixed ? 'Jusqu’à ' : ''}${recipientEstimate} destinataire${recipientEstimate > 1 ? 's' : ''}`}</span>{mixed && <span className="text-slate-500 dark:text-slate-400"> — une personne présente dans un groupe et sélectionnée individuellement n’est comptée qu’une fois.</span>}</span>
-                </p>
-                <AudienceSection employees={employees} groups={groups} groupIds={groupIds} employeeIds={employeeIds} onToggleGroup={toggle(setGroupIds)} onToggleEmployee={toggle(setEmployeeIds)} onSelectEmployees={(ids) => setEmployeeIds((c) => [...new Set([...c, ...ids])])} onClearEmployees={() => setEmployeeIds([])} />
-              </div>
-            </StepShell>
-          )}
+              {current.key === 'simulation' && (
+                <StepSimulation
+                  mode={mode}
+                  onMode={setMode}
+                  scenario={scenario}
+                  scenarioInfo={scenarioInfo}
+                  emailTemplate={emailTemplate}
+                  landing={landing}
+                  landingIsBundled={landingIsBundled}
+                  showIssue={Boolean(attempted.simulation) && has('content-missing')}
+                  onPick={(kind) => setPicker(kind, true)}
+                  onPreviewEmail={() => previewEmail.mutate()}
+                  onPreviewLanding={() => previewLanding.mutate()}
+                  previewPending={{ email: previewEmail.isPending, landing: previewLanding.isPending }}
+                  onClearLanding={() => setLandingOverride('NONE')}
+                  onClearEmail={() => setEmailTemplate(null)}
+                />
+              )}
 
-          {current.key === 'details' && (
-            <StepShell title={current.title} hint={current.hint}>
-              <div className="space-y-4">
-                <div>
-                  <label htmlFor="campaign-name" className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-400">Nom de la campagne <span className="text-rose-500">*</span></label>
-                  <input id="campaign-name" value={displayName} onChange={(e) => setName(e.target.value)} placeholder="Ex. Simulation de rentrée" aria-invalid={!displayName.trim()} autoFocus className={inputClass} />
-                </div>
-              </div>
-            </StepShell>
-          )}
+              {current.key === 'recipients' && (
+                <StepRecipients
+                  employees={employees}
+                  groups={groups}
+                  loading={employeesQuery.isLoading}
+                  failed={employeesQuery.isError}
+                  onRetry={() => { void employeesQuery.refetch(); }}
+                  groupIds={groupIds}
+                  employeeIds={employeeIds}
+                  view={view}
+                  limit={recipientLimit}
+                  issue={recipientsIssue}
+                  onToggleGroup={toggle(setGroupIds)}
+                  onToggleEmployee={toggle(setEmployeeIds)}
+                  onSelectEmployees={(ids) => setEmployeeIds((c) => [...new Set([...c, ...ids])])}
+                  onClearEmployees={() => setEmployeeIds([])}
+                />
+              )}
 
-          {current.key === 'options' && (
-            <StepShell title={current.title} hint={current.hint}>
-              <div className="space-y-5">
-                <div>
-                  <label htmlFor="campaign-training" className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-400">Formation associée</label>
-                  <select id="campaign-training" value={trainingId} onChange={(e) => setTrainingId(e.target.value)} className={inputClass}>
-                    <option value="">Aucune formation</option>
-                    {trainings.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
-                  </select>
-                  <p className="mt-1.5 text-[11px] text-slate-400 dark:text-slate-500">Proposée aux personnes qui cliquent sur le lien simulé.</p>
-                </div>
+              {current.key === 'sending' && (
+                <StepSending
+                  editing={editing}
+                  canLaunch={canLaunch}
+                  scheduleMode={scheduleMode}
+                  onScheduleMode={setScheduleMode}
+                  scheduledAt={scheduledAt}
+                  onScheduledAt={(value) => { setScheduledAt(value); setNowMs(clockNow()); }}
+                  minDate={minDate}
+                  zoneLabel={`${zoneCity(orgZone)} (${utcOffsetLabel(orgZone)})`}
+                  scheduledHuman={scheduledHuman}
+                  issues={sendingCodes}
+                  smtpMissing={smtpMissing}
+                  trainings={trainings}
+                  trainingId={trainingId}
+                  onTraining={setTrainingId}
+                  canMailReport={canMailReport}
+                  sendReportEmail={sendReportEmail}
+                  onSendReportEmail={setSendReportEmail}
+                  reportRecipients={reportRecipients}
+                  onReportRecipients={setReportRecipients}
+                />
+              )}
 
-                <div>
-                  <p id="schedule-label" className="mb-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400">Envoi</p>
-                  <div role="radiogroup" aria-labelledby="schedule-label" className={`grid gap-2 ${canLaunch ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
-                    {([
-                      ['DRAFT', editing ? 'Garder en brouillon' : 'Enregistrer en brouillon', 'Vous la lancerez vous-même, plus tard.', FileEdit],
-                      ['SCHEDULED', 'Programmer l’envoi', 'Lancement automatique à la date choisie.', CalendarClock],
-                      ...(canLaunch ? [['NOW', 'Lancer immédiatement', 'Les e-mails partent dès la validation.', Rocket] as const] : []),
-                    ] as const).map(([value, title, text, Icon]) => (
-                      <button key={value} type="button" role="radio" aria-checked={scheduleMode === value} onClick={() => setScheduleMode(value)} className={`rounded-xl border px-3.5 py-3 text-left outline-offset-2 focus-visible:outline-2 focus-visible:outline-violet-500 ${scheduleMode === value ? 'border-violet-400 bg-violet-50 dark:bg-violet-500/15' : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'}`}>
-                        <Icon size={16} aria-hidden className={scheduleMode === value ? 'text-violet-600 dark:text-violet-300' : 'text-slate-400'} />
-                        <span className={`mt-1.5 block text-xs font-semibold ${scheduleMode === value ? 'text-violet-700 dark:text-violet-300' : 'text-slate-800 dark:text-slate-200'}`}>{title}</span>
-                        <span className="mt-0.5 block text-[11px] leading-4 text-slate-500 dark:text-slate-400">{text}</span>
-                      </button>
-                    ))}
-                  </div>
-                  {scheduleMode === 'SCHEDULED' && (
-                    <div className="mt-3">
-                      <label htmlFor="campaign-date" className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-400">Date et heure — heure de {zoneCity(orgZone)} ({utcOffsetLabel(orgZone)})</label>
-                      <input id="campaign-date" type="datetime-local" min={minDate} value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)} className={`${inputClass} max-w-xs`} />
-                    </div>
-                  )}
-                </div>
-
-                <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 p-3.5">
-                  <span>
-                    <span className="block text-xs font-semibold text-slate-800 dark:text-slate-200">Envoyer le rapport par e-mail</span>
-                    <span className="mt-0.5 block text-[11px] leading-4 text-slate-500 dark:text-slate-400">Le rapport PDF partira automatiquement aux adresses ci-dessous à la fin de la période d’observation (7 jours après l’envoi par défaut), le temps que les destinataires réagissent : envoyé plus tôt, il montrerait presque 0 % de clic.</span>
-                  </span>
-                  <input type="checkbox" checked={sendReportEmail} onChange={(e) => setSendReportEmail(e.target.checked)} className="h-5 w-5 shrink-0 accent-violet-600" />
-                </label>
-                {sendReportEmail && (
-                  <div>
-                    <span className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-400">Destinataires du rapport</span>
-                    <EmailRecipientsInput value={reportRecipients} onChange={setReportRecipients} />
-                    <p className="mt-1.5 text-[11px] text-slate-400 dark:text-slate-500">{reportRecipients.length === 0 ? 'Aucun destinataire : ajoutez au moins une adresse.' : `${reportRecipients.length} destinataire${reportRecipients.length > 1 ? 's' : ''}.`}</p>
-                  </div>
-                )}
-              </div>
-            </StepShell>
-          )}
-
-          {current.key === 'recap' && (
-            <StepShell title={current.title} hint={current.hint}>
-              <div className="space-y-4">
-                <dl className="divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800">
-                  <RecapRow label={mode === 'LIBRARY' ? 'Modèle' : 'E-mail'} value={(mode === 'LIBRARY' ? scenario?.name : emailTemplate?.name) ?? 'À choisir'} onEdit={() => jump('content')} />
-                  <RecapRow label="Page de destination" value={landing?.name ?? 'Aucune'} onEdit={() => jump('content')} />
-                  <RecapRow label="Audience" value={recipientEstimate === 0 ? 'Aucun destinataire' : `${mixed ? 'Jusqu’à ' : ''}${recipientEstimate} personne${recipientEstimate > 1 ? 's' : ''}`} onEdit={() => jump('audience')} />
-                  <RecapRow label="Nom" value={displayName.trim() || 'À renseigner'} onEdit={() => jump('details')} />
-                  <RecapRow label="Formation" value={trainingLabel ?? 'Aucune'} onEdit={() => jump('options')} />
-                  <RecapRow label="Envoi" value={scheduleMode === 'DRAFT' ? 'Brouillon, à lancer vous-même' : scheduleMode === 'NOW' ? 'Lancement immédiat' : scheduledAt ? `${wallTimeInZoneToUtc(scheduledAt, orgZone).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short', timeZone: orgZone })} (heure de ${zoneCity(orgZone)})` : 'Date à choisir'} onEdit={() => jump('options')} />
-                  <RecapRow label="Rapport par e-mail" value={sendReportEmail ? `${reportRecipients.length} destinataire${reportRecipients.length > 1 ? 's' : ''}` : 'Non envoyé'} onEdit={() => jump('options')} />
-                </dl>
-                {scheduleMode === 'NOW' ? (
-                  <p role="note" className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-xs leading-5 text-amber-900 dark:border-amber-500/30 dark:bg-amber-950/40 dark:text-amber-200">
-                    <Rocket size={14} aria-hidden className="mt-0.5 shrink-0" />
-                    <span><span className="font-semibold">{recipientEstimate === 0 ? 'Les e-mails' : `${mixed ? 'Jusqu’à ' : ''}${recipientEstimate} personne${recipientEstimate > 1 ? 's' : ''}`} {recipientEstimate === 0 ? 'partiront' : 'recevront le message'} dès la validation.</span> Un envoi lancé ne peut pas être rappelé.</span>
-                  </p>
-                ) : (
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {scheduleMode === 'SCHEDULED'
-                      ? 'La campagne partira automatiquement à la date choisie. Comme un envoi lancé manuellement, elle ne pourra pas être rappelée une fois partie.'
-                      : editing ? 'La campagne reste en brouillon : vous la lancerez vous-même quand vous serez prêt.' : 'La campagne démarre en brouillon : vous la lancerez vous-même quand vous serez prêt.'}
-                  </p>
-                )}
-              </div>
-            </StepShell>
+              {current.key === 'review' && (
+                <StepReview
+                  name={displayName}
+                  onName={(value) => { setName(value); setNameTouched(true); }}
+                  nameError={has('name-missing') && (nameTouched || Boolean(attempted.review))}
+                  rows={reviewRows}
+                  problems={reviewProblems}
+                  onEdit={jump}
+                  consequence={consequence}
+                  consequenceTone={scheduleMode === 'NOW' ? 'warning' : 'neutral'}
+                  problemsRef={problemsRef}
+                />
+              )}
+            </section>
           )}
         </div>
 
-        <footer className="shrink-0 border-t border-slate-100 bg-white px-5 py-4 sm:px-7 dark:border-slate-800 dark:bg-slate-900">
-          {showError && <p role="alert" className="mb-3 text-right text-xs font-medium text-rose-600 dark:text-rose-400">{stepError[current.key]}</p>}
-          <div className="flex items-center justify-between gap-3">
-            <button type="button" onClick={() => goTo(Math.max(0, stepIndex - 1))} disabled={stepIndex === 0} className={secondaryClass}>
-              <ArrowLeft size={15} aria-hidden />Précédent
-            </button>
-            {!isLast ? (
-              <button type="button" onClick={next} className={primaryClass}>Suivant<ArrowRight size={15} aria-hidden /></button>
-            ) : (
-              <button type="button" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || smtpMissing} title={smtpMissing ? 'Configurez le serveur SMTP avant d’enregistrer la campagne' : undefined} className={primaryClass}>
-                {scheduleMode === 'NOW' && <Rocket size={15} aria-hidden />}
-                {saveMutation.isPending ? (scheduleMode === 'NOW' ? 'Lancement…' : 'Enregistrement…') : scheduleMode === 'NOW' ? (editing ? 'Enregistrer et lancer' : 'Créer et lancer') : scheduleMode === 'SCHEDULED' ? (editing ? 'Enregistrer et programmer' : 'Programmer la campagne') : editing ? 'Enregistrer les modifications' : 'Créer le brouillon'}
+        {!done && (
+          <footer className="shrink-0 border-t border-slate-100 bg-white px-5 py-4 sm:px-8 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center justify-between gap-3">
+              <button type="button" onClick={() => goTo(Math.max(0, stepIndex - 1))} disabled={stepIndex === 0} className={`${secondaryClass} max-sm:px-3.5`}>
+                <ArrowLeft size={16} aria-hidden /><span className="max-sm:sr-only">{t('Précédent')}</span>
               </button>
-            )}
-          </div>
-        </footer>
+              {/* On the last step what the button will do is said right beside it, not only further up the page. */}
+              {isLast && scheduleMode !== 'DRAFT' && (
+                <p className={`hidden min-w-0 flex-1 text-sm leading-5 sm:block ${scheduleMode === 'NOW' ? 'font-medium text-amber-800 dark:text-amber-300' : 'text-slate-600 dark:text-slate-300'}`}>
+                  {scheduleMode === 'NOW' ? t('Les e-mails partent dès la validation.') : scheduledHuman ? t('Les e-mails partiront le {date}.', { date: scheduledHuman }) : null}
+                </p>
+              )}
+              {!isLast ? (
+                <button type="button" onClick={next} className={`${primaryClass} whitespace-nowrap max-sm:flex-1`}>{t('Suivant : {step}', { step: t(nextStep.label) })}<ArrowRight size={16} aria-hidden /></button>
+              ) : (
+                <button type="button" onClick={submit} disabled={saveMutation.isPending} className={`${primaryClass} whitespace-nowrap max-sm:flex-1`}>
+                  {scheduleMode === 'NOW' && <Rocket size={16} aria-hidden />}
+                  {saveMutation.isPending ? (scheduleMode === 'NOW' ? t('Lancement…') : t('Enregistrement…')) : scheduleMode === 'NOW' ? (editing ? t('Enregistrer et lancer') : t('Créer et lancer')) : scheduleMode === 'SCHEDULED' ? (editing ? t('Enregistrer et programmer') : t('Programmer la campagne')) : editing ? t('Enregistrer les modifications') : t('Créer le brouillon')}
+                </button>
+              )}
+            </div>
+          </footer>
+        )}
       </div>
 
       <TemplateLibraryPicker kind="scenario" scope="library" open={pickers.scenario} onClose={() => setPicker('scenario', false)} onSelect={(item) => { setScenario(item); setLandingOverride(null); setPicker('scenario', false); }} />
@@ -562,10 +546,10 @@ function CampaignWizard({ open, onClose, preset, initial, onSaved }: { open: boo
         open={confirmClose}
         onClose={() => setConfirmClose(false)}
         onConfirm={() => { setConfirmClose(false); onClose(); }}
-        title={editing ? 'Abandonner les modifications ?' : 'Abandonner cette campagne ?'}
-        description={editing ? 'Le brouillon reste tel qu’il est enregistré.' : 'Rien n’a encore été créé.'}
-        consequences={[editing ? 'Les changements faits dans cet assistant seront perdus.' : 'Les choix faits dans cet assistant (contenu, audience, nom, options) seront perdus.']}
-        confirmLabel="Abandonner"
+        title={editing ? t('Abandonner les modifications ?') : t('Abandonner cette campagne ?')}
+        description={editing ? t('Le brouillon reste tel qu’il est enregistré.') : t('Rien n’a encore été créé.')}
+        consequences={[editing ? t('Les changements faits dans cet assistant seront perdus.') : t('Les choix faits dans cet assistant (message, destinataires, envoi) seront perdus.')]}
+        confirmLabel={t('Abandonner')}
         tone="warning"
         layer="top"
       />
@@ -578,6 +562,7 @@ function CampaignWizard({ open, onClose, preset, initial, onSaved }: { open: boo
  * fetched first and the wizard only mounts once it is there, so every field starts prefilled instead of flashing empty.
  */
 export function NewCampaignDialog({ open, onClose, preset, campaignId, onSaved }: { open: boolean; onClose: () => void; preset?: NewCampaignPreset; campaignId?: string; onSaved?: (saved: CampaignSaved) => void }) {
+  const t = useT();
   const setup = useQuery<EditSetup>({ queryKey: ['campaign-edit', campaignId], queryFn: () => apiFetch(`/campaigns/${campaignId}/edit`), enabled: open && Boolean(campaignId), gcTime: 0, retry: false });
   if (!open) return null;
   if (campaignId && !setup.data) {
@@ -586,11 +571,11 @@ export function NewCampaignDialog({ open, onClose, preset, campaignId, onSaved }
         <div role={setup.isError ? 'alert' : 'status'} className="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-2xl dark:bg-slate-900">
           {setup.isError ? (
             <>
-              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{setup.error instanceof Error ? setup.error.message : 'Impossible de charger la campagne.'}</p>
-              <button type="button" onClick={onClose} className={`${secondaryClass} mt-4`}>Fermer</button>
+              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{setup.error instanceof Error ? setup.error.message : t('Impossible de charger la campagne.')}</p>
+              <button type="button" onClick={onClose} className={`${secondaryClass} mt-4`}>{t('Fermer')}</button>
             </>
           ) : (
-            <p className="text-sm text-slate-500 dark:text-slate-400">Chargement du brouillon…</p>
+            <p className="text-sm text-slate-500 dark:text-slate-400">{t('Chargement du brouillon…')}</p>
           )}
         </div>
       </div>

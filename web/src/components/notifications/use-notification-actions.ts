@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../../lib/api';
 import { useToast } from '../../lib/toast-context';
+import { tr } from '../../lib/i18n';
 
 const CHANNEL = 'humely-notifications';
 
@@ -32,7 +33,7 @@ export function useNotificationActions() {
   const queryClient = useQueryClient();
   const toast = useToast();
   const settled = () => { void queryClient.invalidateQueries({ queryKey: ['notifications'] }); broadcastChange(); };
-  const failed = (cause: unknown) => toast.error(cause instanceof Error ? cause.message : 'Action impossible');
+  const failed = (cause: unknown) => toast.error(cause instanceof Error ? cause.message : tr('Action impossible'));
   const post = (path: string) => apiFetch(path, { method: 'POST' });
   const options = { onSettled: settled, onError: failed };
 

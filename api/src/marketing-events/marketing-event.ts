@@ -32,7 +32,7 @@ const SESSION_ID_PATTERN = /^[a-zA-Z0-9-]{8,36}$/;
 // generic "any JSON object": the server decides what's a legitimate property, never the client.
 type PropertyValidator = (v: unknown) => boolean;
 const isShortString = (max: number): PropertyValidator => (v) => typeof v === 'string' && v.length > 0 && v.length <= max;
-const isPlanId = (v: unknown) => v === 'essentiel' || v === 'pro';
+const isPlanId = (v: unknown) => v === 'essentiel' || v === 'pro' || v === 'entreprise';
 const isBillingPeriod = (v: unknown) => v === 'monthly' || v === 'annual';
 const isPositiveInt = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 1_000_000;
 // Mirrors CONTACT_TOPICS in contact/contact-message.ts — hand-kept in sync, same as isPlanId mirrors pricing.ts.

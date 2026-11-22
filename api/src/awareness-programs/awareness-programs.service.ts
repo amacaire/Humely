@@ -692,7 +692,7 @@ export class AwarenessProgramsService {
   }
 
   /** A copy of the configuration as a DRAFT. Never copies AUTOMATIC mode: duplicating must not switch on unattended sending. */
-  async duplicate(organizationId: string, createdBy: string, programId: string) {
+  async duplicate(organizationId: string, createdBy: string, programId: string, options: { keepReportEmail: boolean } = { keepReportEmail: true }) {
     const [source] = await this.database.client.select().from(awarenessPrograms).where(and(eq(awarenessPrograms.id, programId), eq(awarenessPrograms.organizationId, organizationId)));
     if (!source) throw new NotFoundException('Programme introuvable.');
     const pool = await this.database.client.select().from(awarenessProgramTrainings).where(eq(awarenessProgramTrainings.programId, programId));
@@ -728,8 +728,9 @@ export class AwarenessProgramsService {
           weeklyCap: source.weeklyCap,
           currentDifficulty: 'EASY',
           mode: 'MANUAL_APPROVAL',
-          sendReportEmail: source.sendReportEmail,
-          reportRecipients: source.reportRecipients,
+          // Kept only for someone who may export reports (campaigns/report-mail-permission.ts).
+          sendReportEmail: options.keepReportEmail && source.sendReportEmail,
+          reportRecipients: options.keepReportEmail ? source.reportRecipients : [],
           welcomeNewHires: source.welcomeNewHires,
           riskFocus: source.riskFocus,
           createdBy,

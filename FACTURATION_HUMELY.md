@@ -1,6 +1,6 @@
 # FACTURATION_HUMELY : tarification, effectifs facturables, paiement
 
-Mis à jour le 2026-11-08 (décisions du fondateur appliquées). Ce document décrit le code livré. **Les montants en vigueur restent ceux publiés avant ce chantier** (grille `v1`, provisoire) : aucun prix n'a été changé. La structure graduée validée (`v2-proposed`, libre-service jusqu'à 500 collaborateurs) existe mais n'est pas activée : ses montants attendent la fiche de coût.
+Mis à jour le 2026-11-18 (Entreprise vendue en ligne) ; décisions du fondateur du 2026-11-08 appliquées. Ce document décrit le code livré. **Les montants en vigueur restent ceux publiés avant ce chantier** (grille `v1`, provisoire) : aucun prix n'a été changé. La structure graduée validée (`v2-proposed`, libre-service jusqu'à 500 collaborateurs) existe mais n'est pas activée : ses montants attendent la fiche de coût.
 
 ## 1. Règles de calcul (`pricing-engine.ts`)
 
@@ -8,7 +8,7 @@ Mis à jour le 2026-11-08 (décisions du fondateur appliquées). Ce document dé
 2. **Plancher mensuel** : la base mensuelle n'est jamais inférieure au plancher de l'offre ; il se libère exactement au point d'équilibre (ex. grille proposée, Essentiel : 14 collaborateurs → 29 €, 15 → 30 €).
 3. **Annuel** : un paiement = base mensuelle × (12 − mois offerts) ; l'équivalent mensuel affiché = ce paiement ÷ 12, **arrondi au centime** (le paiement annuel, lui, est exact). Valeur actuelle : 2 mois offerts (10 mois facturés pour 12).
 4. **Montants entiers en centimes** : aucun calcul en virgule flottante sur de l'argent.
-5. **Au-delà du plafond libre-service** (10 000 en `v1`, 1 000 en `v2-proposed`) : pas de prix, l'offre devient un **devis** Entreprise.
+5. **Au-delà du plafond libre-service de l'offre** (propre à chaque offre : 10 000 en `v1` et 500 en `v2-proposed` pour Essentiel et Pro ; **2 000 pour Entreprise**) : pas de prix en ligne, **devis** (409 `QUOTE_REQUIRED`, plafond indiqué).
 6. **Entrée hostile** (négatif, absurde, texte) : ramenée dans les bornes avant tout calcul ; un champ de prix envoyé par le client est **rejeté** (liste blanche).
 
 Tests : `pricing-engine.spec.ts` (valeurs juste avant, sur et juste après **chaque seuil**, planchers, annuel, devis, invariants exhaustifs), `billing/pricing.spec.ts` (valeurs historiques inchangées).
@@ -33,7 +33,8 @@ Voir `ARCHITECTURE_ABONNEMENTS_HUMELY.md` §4 : collaborateur actif, non archiv�
 |---|---|
 | **Souscription** (`POST /billing/checkout`) | Propriétaire seulement. Le prix est calculé **côté serveur** ; refus si l'effectif est inférieur aux collaborateurs facturables, si un abonnement est déjà actif (`ALREADY_SUBSCRIBED`), si l'organisation est facturée par un revendeur ou sous contrat, ou si l'effectif impose un devis. **Carte bancaire et prélèvement SEPA** sont proposés. Adresse de facturation et numéro de TVA collectés ; prix hors taxes ; taxes automatiques **seulement si** `STRIPE_AUTOMATIC_TAX=true` (à activer à la première vente, après validation de l'expert-comptable). |
 | **Retour du navigateur** | **Jamais une preuve de paiement** : seul le webhook (ou une relecture demandée par le serveur) écrit l'état. |
-| **Hausse** (plus de collaborateurs, offre supérieure, annuel) | Appliquée **tout de suite**, facturée **au prorata à partir du changement**, jamais rétroactivement ; l'**aperçu** montre le montant exact avant confirmation ; l'état est relu chez Stripe. |
+| **Hausse** (plus de collaborateurs, offre supérieure — dont Pro → Entreprise —, annuel) | Appliquée **tout de suite**, facturée **au prorata à partir du changement**, jamais rétroactivement ; l'**aperçu** montre le montant exact avant confirmation ; l'état est relu chez Stripe. |
+| **Changement mixte** (offre supérieure avec moins de collaborateurs ou passage au mensuel ; offre inférieure avec plus de collaborateurs) | **Refusé** (409 `MIXED_CHANGE`) avec la marche à suivre : changer d'abord l'offre, puis l'effectif. Raison : un même jour ne peut servir à la fois l'ouverture immédiate des droits et une baisse sans avoir (`change-policy.ts`, `planChangeTiming`) |
 | **Baisse** (moins de collaborateurs, offre inférieure, passage de l'annuel au mensuel) | **Prend effet au renouvellement**, sans avoir : un **échéancier Stripe** garde la période en cours telle quelle puis démarre le nouveau prix. Jusque-là, l'offre, les droits et le plafond d'effectif restent ceux qui ont été payés. Le propriétaire voit le changement programmé et peut l'**annuler**. Une hausse faite entre-temps l'écrase ; une résiliation aussi. |
 | **Résiliation** | À la fin de la période payée (`cancel_at_period_end`), annulable avant. **Aucun remboursement sur une période commencée.** |
 | **Échec de paiement** | `past_due` enregistré avec sa date de début ; notification dans l'application **et e-mail de la plateforme** aux gestionnaires (une fois par épisode) ; l'accès reste ouvert **7 jours** (grâce) ; ensuite **consultation seule** 30 jours ; rétabli dès `invoice.paid`. |

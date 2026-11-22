@@ -22,8 +22,8 @@ function SaveIndicator({ state, onRetry, dirty }: { state: SaveState; onRetry: (
   return <span className="text-xs text-slate-400 dark:text-slate-500">Enregistrement automatique</span>;
 }
 
-const iconButton = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 outline-none hover:bg-slate-100 dark:hover:bg-slate-800 focus-visible:ring-2 focus-visible:ring-violet-400 disabled:opacity-30 disabled:hover:bg-transparent';
-const labelledButton = 'inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 px-2.5 text-xs font-semibold text-slate-700 dark:text-slate-300 outline-none transition-colors hover:bg-slate-50 dark:hover:bg-slate-800 focus-visible:ring-2 focus-visible:ring-violet-400 sm:px-3';
+const iconButton = 'flex size-9 shrink-0 items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 outline-none transition-colors hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-slate-100 focus-visible:ring-2 focus-visible:ring-violet-400 disabled:pointer-events-none disabled:opacity-30';
+const labelledButton = 'inline-flex min-h-9 shrink-0 items-center gap-2 rounded-lg px-3 text-[13px] font-semibold text-slate-600 dark:text-slate-300 outline-none transition-colors hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-slate-100 focus-visible:ring-2 focus-visible:ring-violet-400';
 
 /** The title as a field: it reads as a heading and is edited in place; Enter or leaving the field saves it, Escape gives the previous one back. */
 function StudioTitle({ title, onCommit, disabled }: { title: string; onCommit: (title: string) => void; disabled: boolean }) {
@@ -44,9 +44,9 @@ function StudioTitle({ title, onCommit, disabled }: { title: string; onCommit: (
       onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { setDraft(title); e.currentTarget.blur(); } }}
       maxLength={160}
       disabled={disabled}
-      aria-label="Titre de la formation"
+      aria-label="Renommer la formation"
       placeholder="Formation sans titre"
-      className="min-w-0 flex-1 truncate rounded-lg border border-transparent bg-transparent px-2 py-1 text-[15px] font-bold text-slate-950 dark:text-slate-100 outline-none placeholder:font-normal hover:border-slate-200 dark:hover:border-slate-700 focus:border-violet-400 focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-violet-100 dark:focus:ring-violet-500/20 disabled:hover:border-transparent"
+      className="-mx-2 min-w-0 flex-1 truncate rounded-lg border border-transparent bg-transparent px-2 py-1 text-lg font-semibold leading-tight tracking-tight text-slate-950 dark:text-slate-50 outline-none placeholder:font-normal placeholder:text-slate-400 hover:border-slate-200 dark:hover:border-slate-700 focus:border-violet-400 focus:bg-white dark:focus:bg-slate-900 focus:ring-4 focus:ring-violet-100 dark:focus:ring-violet-500/20 disabled:hover:border-transparent sm:text-xl"
     />
   );
 }
@@ -71,23 +71,33 @@ export function StudioTopBar({
   hasUnsaved: boolean;
   readOnly: boolean;
 }) {
+  // One line, in the same column as the content list below it: the way back, the title, the save state, the history, then the actions.
   return (
-    <header className="border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2.5 shadow-[0_1px_0_rgba(15,23,42,0.03)] sm:px-4 xl:px-8">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="flex min-w-0 flex-1 basis-60 items-center gap-1.5">
-          <Link href={backHref} aria-label={backLabel} title={backLabel} className={iconButton}><ArrowLeft size={16} aria-hidden /></Link>
+    <header className="px-3 pt-4 sm:px-4 xl:px-8">
+      <div className="flex min-h-16 items-center gap-2 rounded-2xl border border-slate-200/80 bg-white px-3 py-3 shadow-[0_2px_10px_rgba(15,23,42,0.025)] dark:border-slate-800 dark:bg-slate-900 sm:gap-3 sm:px-3">
+        <Link href={backHref} aria-label={backLabel} title={backLabel} className="flex size-9 shrink-0 items-center justify-center rounded-xl text-slate-500 outline-none transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-violet-400 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"><ArrowLeft size={16} aria-hidden /></Link>
+
+        <div className="flex min-w-0 flex-1 items-center gap-3">
           <StudioTitle title={title} onCommit={onTitleCommit} disabled={readOnly} />
+          <div className="hidden shrink-0 items-center gap-2.5 md:flex" aria-live="polite">
+            <StatusBadge status={status} />
+            <SaveIndicator state={saveState} onRetry={onRetrySave} dirty={hasUnsaved} />
+          </div>
         </div>
-        <div className="ml-auto flex items-center gap-1">
-          {!readOnly && <button type="button" onClick={onUndo} disabled={!canUndo} title="Annuler (Ctrl+Z)" aria-label="Annuler" className={iconButton}><Undo2 size={16} aria-hidden /></button>}
-          {!readOnly && <button type="button" onClick={onRedo} disabled={!canRedo} title="Rétablir (Ctrl+Maj+Z)" aria-label="Rétablir" className={iconButton}><Redo2 size={16} aria-hidden /></button>}
-          <span className="mx-1 hidden h-5 w-px bg-slate-200 dark:bg-slate-700 sm:block" aria-hidden />
-          <button type="button" onClick={onSettings} title="Réglages de la formation" aria-label="Réglages de la formation" className={labelledButton}><Settings2 size={14} aria-hidden /><span className="hidden sm:inline">Réglages</span></button>
-          <button type="button" onClick={onPreview} title="Prévisualiser la formation" aria-label="Prévisualiser la formation" className={labelledButton}><Eye size={14} aria-hidden /><span className="hidden sm:inline">Prévisualiser</span></button>
-          <button type="button" onClick={onPublish} className="inline-flex min-h-9 shrink-0 items-center rounded-lg bg-slate-950 dark:bg-violet-600 px-3.5 text-xs font-semibold text-white outline-none transition-colors hover:bg-slate-800 dark:hover:bg-violet-500 focus-visible:ring-2 focus-visible:ring-violet-400 sm:px-4">Publier</button>
+
+        {!readOnly && (
+          <div role="group" aria-label="Historique des modifications" className="hidden shrink-0 items-center gap-0.5 sm:flex">
+            <button type="button" onClick={onUndo} disabled={!canUndo} title="Annuler (Ctrl+Z)" aria-label="Annuler" className={iconButton}><Undo2 size={16} aria-hidden /></button>
+            <button type="button" onClick={onRedo} disabled={!canRedo} title="Rétablir (Ctrl+Maj+Z)" aria-label="Rétablir" className={iconButton}><Redo2 size={16} aria-hidden /></button>
+          </div>
+        )}
+        <span className="hidden h-5 w-px shrink-0 bg-slate-200 dark:bg-slate-700 sm:block" aria-hidden />
+        <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
+          <button type="button" onClick={onSettings} title="Réglages de la formation" aria-label="Réglages de la formation" className={labelledButton}><Settings2 size={15} aria-hidden /><span className="hidden lg:inline">Réglages</span></button>
+          <button type="button" onClick={onPreview} title="Prévisualiser la formation" aria-label="Prévisualiser la formation" className={labelledButton}><Eye size={15} aria-hidden /><span className="hidden lg:inline">Prévisualiser</span></button>
         </div>
+        <button type="button" onClick={onPublish} className="inline-flex min-h-9 shrink-0 items-center rounded-lg bg-violet-600 px-4 text-[13px] font-semibold text-white shadow-sm shadow-violet-600/25 outline-none transition-colors hover:bg-violet-500 focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900">Publier</button>
       </div>
-      <div className="mt-1 flex items-center gap-2 pl-[46px]" aria-live="polite"><StatusBadge status={status} /><SaveIndicator state={saveState} onRetry={onRetrySave} dirty={hasUnsaved} /></div>
     </header>
   );
 }
