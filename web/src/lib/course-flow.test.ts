@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { completionRequired, navigationOf, orderingStart, nextBlocked, remainingRequired, shuffledBySeed, tocEntries } from './course-flow';
+import { arrowsMoveTheCourse, completionRequired, playerWidthOf, navigationOf, orderingStart, nextBlocked, remainingRequired, shuffledBySeed, tocEntries } from './course-flow';
 
 const slide = { id: 's', type: 'SLIDE' };
 const question = (over: Record<string, unknown> = {}) => ({ id: 'q', type: 'QUESTION', ...over });
@@ -93,5 +93,35 @@ describe('orderingStart', () => {
       expect(shown.map((o) => o.id)).toEqual(orderingStart(opts, `s${i}`).map((o) => o.id));
       expect(shown.map((o) => o.id).sort()).toEqual(opts.map((o) => o.id).sort());
     }
+  });
+});
+
+describe('playerWidthOf', () => {
+  it('reads text and questions in a narrow column, gives exercises and media the wide one', () => {
+    for (const type of ['SLIDE', 'KEY_POINT', 'SECURITY_TIP', 'CHECKLIST', 'SUMMARY', 'QUESTION', 'ENGAGEMENT']) expect(playerWidthOf({ type })).toBe('reading');
+    for (const type of ['SCENARIO', 'ASSOCIATION', 'EMAIL_HOTSPOT', 'INBOX_INVESTIGATION', 'MATCHING_GAME', 'PASSWORD_SIMULATOR', 'VIDEO', 'DOCUMENT']) expect(playerWidthOf({ type })).toBe('wide');
+    expect(playerWidthOf(undefined)).toBe('wide');
+  });
+});
+
+describe('arrowsMoveTheCourse', () => {
+  const none = { metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };
+  const target = (over: Partial<{ tag: string; editable: boolean; inChoiceGroup: boolean; inDialog: boolean }> = {}) => ({ tag: 'BODY', editable: false, inChoiceGroup: false, inDialog: false, ...over });
+  it('moves when nothing else is using the arrows', () => {
+    expect(arrowsMoveTheCourse(null, none)).toBe(true);
+    expect(arrowsMoveTheCourse(target(), none)).toBe(true);
+    expect(arrowsMoveTheCourse(target({ tag: 'BUTTON' }), none)).toBe(true);
+  });
+  it('never takes the arrows from a field, a choice among options or a dialog', () => {
+    expect(arrowsMoveTheCourse(target({ tag: 'input' }), none)).toBe(false);
+    expect(arrowsMoveTheCourse(target({ tag: 'TEXTAREA' }), none)).toBe(false);
+    expect(arrowsMoveTheCourse(target({ tag: 'DIV', editable: true }), none)).toBe(false);
+    expect(arrowsMoveTheCourse(target({ tag: 'BUTTON', inChoiceGroup: true }), none)).toBe(false);
+    expect(arrowsMoveTheCourse(target({ inDialog: true }), none)).toBe(false);
+  });
+  it('leaves key combinations to the browser', () => {
+    expect(arrowsMoveTheCourse(target(), { ...none, altKey: true })).toBe(false);
+    expect(arrowsMoveTheCourse(target(), { ...none, metaKey: true })).toBe(false);
+    expect(arrowsMoveTheCourse(target(), { ...none, shiftKey: true })).toBe(false);
   });
 });

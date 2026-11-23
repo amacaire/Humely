@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { flattenCourseItems, type CourseDocument, type CourseItem } from './course-content';
-import { moveItemBy, removeItemFrom, reorderItems, sectionIdOf } from './course-structure';
+import { insertItemAt, moveItemBy, removeItemFrom, reorderItems, sectionIdOf } from './course-structure';
 
 const point = (id: string): CourseItem => ({ id, type: 'KEY_POINT', title: id, body: 'x' });
 const doc = (sections: string[][]): CourseDocument => ({ version: 1, objectives: [], sections: sections.map((ids, i) => ({ id: `s${i}`, title: '', items: ids.map(point) })) });
@@ -76,5 +76,34 @@ describe('sectionIdOf', () => {
   it('finds the section of a content', () => {
     expect(sectionIdOf(doc([['a'], ['b']]), 'b')).toBe('s1');
     expect(sectionIdOf(doc([['a']]), 'x')).toBeNull();
+  });
+});
+
+describe('insertItemAt', () => {
+  it('inserts at the start, in the middle and at the end of the flat sequence', () => {
+    const d = doc([['a', 'b', 'c']]);
+    expect(order(insertItemAt(d, point('x'), 0))).toBe('xabc');
+    expect(order(insertItemAt(d, point('x'), 1))).toBe('axbc');
+    expect(order(insertItemAt(d, point('x'), 3))).toBe('abcx');
+  });
+
+  it('clamps an index outside the sequence', () => {
+    expect(order(insertItemAt(doc([['a', 'b']]), point('x'), 99))).toBe('abx');
+    expect(order(insertItemAt(doc([['a', 'b']]), point('x'), -4))).toBe('xab');
+  });
+
+  it('joins the section of the previous content, or the first one at the very start', () => {
+    const d = doc([['a', 'b'], ['c']]);
+    expect(shape(insertItemAt(d, point('x'), 2))).toBe('abx|c');
+    expect(shape(insertItemAt(d, point('x'), 3))).toBe('ab|cx');
+    expect(shape(insertItemAt(d, point('x'), 0))).toBe('xab|c');
+  });
+
+  it('creates a section for a course that has none, and never mutates its input', () => {
+    const empty = doc([]);
+    expect(order(insertItemAt(empty, point('x'), 0))).toBe('x');
+    const d = doc([['a']]);
+    insertItemAt(d, point('x'), 1);
+    expect(order(d)).toBe('a');
   });
 });

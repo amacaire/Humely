@@ -1,4 +1,4 @@
-import { aggregate, coursesReport, dropOff, formatDurationFr, overviewReport, questionStats, staleAssignments, toCsv, usersReport, type AssignmentRow } from './course-report';
+import { aggregate, isOverdue, coursesReport, dropOff, formatDurationFr, overviewReport, questionStats, staleAssignments, toCsv, usersReport, type AssignmentRow } from './course-report';
 
 const at = (iso: string) => new Date(iso);
 const row = (over: Partial<AssignmentRow> = {}): AssignmentRow => ({
@@ -203,5 +203,18 @@ describe('dropOff', () => {
   });
   it('breaks ties by id so the order never flickers', () => {
     expect(dropOff([open('b'), open('a')], titles).stoppedAt.map((s) => s.itemId)).toEqual(['a', 'b']);
+  });
+});
+
+describe('overdue assignments', () => {
+  const now = at('2026-02-01T00:00:00Z');
+  it('counts unfinished assignments past their deadline, never a completed one', () => {
+    const late = row({ dueAt: at('2026-01-15T00:00:00Z') });
+    const doneLate = done({ dueAt: at('2026-01-15T00:00:00Z') });
+    const upcoming = row({ dueAt: at('2026-03-01T00:00:00Z') });
+    const noDeadline = row({ dueAt: null });
+    expect(aggregate('c', 'C', [late, doneLate, upcoming, noDeadline], now).overdueCount).toBe(1);
+    expect(isOverdue(doneLate, now)).toBe(false);
+    expect(isOverdue(noDeadline, now)).toBe(false);
   });
 });

@@ -17,6 +17,8 @@ export type AssignmentRow = {
   inviteStatus?: 'NOT_SENT' | 'PENDING' | 'SENT' | 'FAILED';
   inviteSentAt?: Date | null;
   inviteError?: string | null;
+  /** The deadline set when the course was assigned (null: none). A COMPLETED assignment is never late. */
+  dueAt?: Date | null;
   // Latest sign of life on this assignment (last attempt start/finish, start or completion); null while nothing happened.
   lastActivityAt: Date | null;
 };
@@ -35,12 +37,14 @@ export type ReportLine = {
   avgRetries: number;
   avgScore: number | null;
   lastActivityAt: string | null;
+  /** Assignments past their deadline and not completed yet (0 when no deadline was set). */
+  overdueCount: number;
 };
 
 const avg = (values: number[]) => (values.length === 0 ? null : values.reduce((a, b) => a + b, 0) / values.length);
 const pct = (part: number, total: number) => (total === 0 ? 0 : Math.round((100 * part) / total));
 
-export function aggregate(id: string, name: string, rows: AssignmentRow[]): ReportLine {
+export function aggregate(id: string, name: string, rows: AssignmentRow[], now: Date = new Date()): ReportLine {
   const started = rows.filter((r) => r.attemptCount > 0 || r.status !== 'ASSIGNED');
   const completed = rows.filter((r) => r.status === 'COMPLETED');
   // A "new attempt" is any attempt after the first one.
@@ -63,7 +67,13 @@ export function aggregate(id: string, name: string, rows: AssignmentRow[]): Repo
     avgRetries: started.length === 0 ? 0 : Math.round((10 * totalRetries) / started.length) / 10,
     avgScore: avgScore === null ? null : Math.round(avgScore),
     lastActivityAt: lastActivity(rows),
+    overdueCount: rows.filter((r) => isOverdue(r, now)).length,
   };
+}
+
+/** Past its deadline and not finished: the only lateness the report states (no deadline, no lateness). */
+export function isOverdue(row: Pick<AssignmentRow, 'status' | 'dueAt'>, now: Date = new Date()): boolean {
+  return row.status !== 'COMPLETED' && !!row.dueAt && row.dueAt.getTime() < now.getTime();
 }
 
 function lastActivity(rows: AssignmentRow[]): string | null {

@@ -1,4 +1,4 @@
-import { flattenCourseItems, type CourseDocument, type CourseItem } from './course-content';
+import { createSection, flattenCourseItems, type CourseDocument, type CourseItem } from './course-content';
 
 // Moving and removing contents, as pure functions over the course document. The studio keeps everything in one implicit section (and an older course may have
 // several): a content moves in the WHOLE flat sequence, the sections keeping their sizes — so a move across a boundary hands the neighbour over to the other section,
@@ -44,4 +44,24 @@ export function removeItemFrom(doc: CourseDocument, itemId: string): { doc: Cour
 /** The section a content lives in (the studio selects a content by section id and item id). */
 export function sectionIdOf(doc: CourseDocument, itemId: string): string | null {
   return doc.sections.find((section) => section.items.some((item) => item.id === itemId))?.id ?? null;
+}
+
+/** The course with `item` inserted at `index` of the flat sequence (0 = first, the length = last). It joins the section of the content just before it (the first section
+ * when it opens the course), so an insertion never reshapes the sections; a course without any section gets one. */
+export function insertItemAt(doc: CourseDocument, item: CourseItem, index: number): CourseDocument {
+  if (doc.sections.length === 0) return { ...doc, sections: [{ ...createSection(), items: [item] }] };
+  const flat = flattenCourseItems(doc);
+  const at = Math.max(0, Math.min(flat.length, index));
+  const previous = at > 0 ? flat[at - 1] : null;
+  const sectionId = previous ? previous.sectionId : doc.sections[0].id;
+  return {
+    ...doc,
+    sections: doc.sections.map((section) => {
+      if (section.id !== sectionId) return section;
+      const position = previous ? section.items.findIndex((i) => i.id === previous.item.id) + 1 : 0;
+      const items = [...section.items];
+      items.splice(position, 0, item);
+      return { ...section, items };
+    }),
+  };
 }

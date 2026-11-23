@@ -1,6 +1,6 @@
 "use client";
 
-import { Library, Settings2, Sparkles } from 'lucide-react';
+import { Library, Sparkles } from 'lucide-react';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, HttpError } from '../../lib/api';
@@ -21,7 +21,7 @@ import { ManagedActivityPanel } from './ManagedActivityPanel';
 import { SaveAsTemplateDialog } from './SaveAsTemplateDialog';
 import { analyzeCourse, itemIssues } from '../../lib/course-completion';
 import { estimateMinutes } from '../../lib/course-duration';
-import { moveItemBy, removeItemFrom, sectionIdOf } from '../../lib/course-structure';
+import { insertItemAt, moveItemBy, removeItemFrom, reorderItems, sectionIdOf } from '../../lib/course-structure';
 import { convertTextStyle, isTextItem, type TextItem, type TextStyle } from '../../lib/text-style';
 import { isAdvancedActivity } from '../../lib/activity-kinds';
 import { itemKindLabel } from '../../lib/course-content';
@@ -30,6 +30,7 @@ import { InboxInvestigationEditor } from './InboxInvestigationEditor';
 import { MatchingGameEditor } from './MatchingGameEditor';
 import { CourseFilesProvider, studioFileUrlHook } from './course-files';
 import { CourseAiAssistant } from './CourseAiAssistant';
+import { teachingTextLength } from '../ai-course/quiz-source';
 import { DocumentEditor } from './DocumentEditor';
 import { AssociationEditor } from './AssociationEditor';
 import { EngagementEditor } from './EngagementEditor';
@@ -242,17 +243,15 @@ export function Studio({ training, initial, scope = ORG_SCOPE }: { training: Tra
     history.set(next);
     setSelection({ sectionId: targetSectionId ?? next.sections[next.sections.length - 1].id, itemId: item.id });
   }, [history, toast]);
-  const addContent = useCallback((kind: AddableKind) => {
+  // `index` = where in the sequence the new content goes (0 = first); absent = at the end. The author lands in its editor, the way adding has always worked.
+  const addContent = useCallback((kind: AddableKind, index?: number) => {
     if (kind === 'ACTIVITY') { setActivityOpen(true); return; }
     const doc = docRef.current;
     if (flattenCourseItems(doc).length >= MAX_COURSE_ITEMS) { toast.error(`Une formation compte ${MAX_COURSE_ITEMS} contenus au plus : retirez-en un avant d’en ajouter.`); return; }
     const item = itemFromKind(kind);
-    const targetSectionId = doc.sections[doc.sections.length - 1]?.id;
-    const next = targetSectionId
-      ? mapSection(doc, targetSectionId, (s) => ({ ...s, items: [...s.items, item] }))
-      : { ...doc, sections: [...doc.sections, { ...createSection(), items: [item] }] };
+    const next = insertItemAt(doc, item, index ?? Number.MAX_SAFE_INTEGER);
     history.set(next);
-    setSelection({ sectionId: targetSectionId ?? next.sections[next.sections.length - 1].id, itemId: item.id });
+    setSelection({ sectionId: sectionIdOf(next, item.id) ?? next.sections[next.sections.length - 1].id, itemId: item.id });
   }, [history, toast]);
   // Contents the AI assistant proposed and the author ticked: appended to the end of the course (the studio keeps everything in one implicit section), never
   // beyond the course cap, and never published — they are ordinary contents from here on. Objectives are only filled in when the course has none yet.
@@ -302,6 +301,11 @@ export function Studio({ training, initial, scope = ORG_SCOPE }: { training: Tra
   // nothing at an invisible edge would look like a broken button.
   const moveItem = useCallback((itemId: string, direction: -1 | 1) => {
     const next = moveItemBy(docRef.current, itemId, direction);
+    if (next !== docRef.current) history.set(next);
+  }, [history]);
+
+  const reorderTo = useCallback((itemId: string, targetIndex: number) => {
+    const next = reorderItems(docRef.current, itemId, targetIndex);
     if (next !== docRef.current) history.set(next);
   }, [history]);
 
@@ -467,24 +471,24 @@ export function Studio({ training, initial, scope = ORG_SCOPE }: { training: Tra
           </div>
         </div>
       ) : (
-        <div className="px-3 py-4 sm:px-4 xl:px-8 xl:py-8">
-          <div className="mb-4 flex items-center justify-between gap-3">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">Contenu de la formation</h2>
-            <div className="flex items-center gap-2">
-              {!readOnly && <button type="button" onClick={() => setAiOpen(true)} className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-violet-200 dark:border-violet-800 bg-violet-50 dark:bg-violet-500/10 px-3 text-xs font-semibold text-violet-700 dark:text-violet-300 outline-none hover:bg-violet-100 dark:hover:bg-violet-500/20 focus-visible:ring-2 focus-visible:ring-violet-400"><Sparkles size={13} aria-hidden />Générer avec l’IA</button>}
-              <button type="button" onClick={() => setSettingsOpen(true)} className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 px-3 text-xs font-semibold text-slate-600 dark:text-slate-400 outline-none hover:bg-slate-50 dark:hover:bg-slate-800 focus-visible:ring-2 focus-visible:ring-violet-400"><Settings2 size={13} aria-hidden />Réglages de la formation</button>
-            </div>
-          </div>
+        <div className="px-3 pb-24 pt-4 sm:px-4 xl:px-8 xl:py-8">
           <ContentList
             variant={scope.key}
             analysis={analysis}
             doc={history.doc}
+            readOnly={readOnly}
+            actions={(
+              <>
+                {!readOnly && <button type="button" onClick={() => setAiOpen(true)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-violet-200 dark:border-violet-800 bg-violet-50 dark:bg-violet-500/10 px-3 text-xs font-semibold text-violet-700 dark:text-violet-300 outline-none hover:bg-violet-100 dark:hover:bg-violet-500/20 focus-visible:ring-2 focus-visible:ring-violet-400"><Sparkles size={13} aria-hidden />Générer avec l’IA</button>}
+              </>
+            )}
             onSelect={setSelection}
             onPreviewItem={openPreviewAt}
             onAddItem={addContent}
             onRemoveItem={removeItem}
             onDuplicateItem={duplicateItem}
             onMoveItem={(_sectionId, itemId, direction) => moveItem(itemId, direction)}
+            onReorder={reorderTo}
           />
         </div>
       )}
@@ -504,7 +508,7 @@ export function Studio({ training, initial, scope = ORG_SCOPE }: { training: Tra
       />
       {templateOpen && selectedItem && isAdvancedActivity(selectedItem) && <SaveAsTemplateDialog open onClose={() => setTemplateOpen(false)} item={selectedItem} />}
       <ActivityGallery open={activityOpen} onClose={() => setActivityOpen(false)} trainingId={training.id} onAdd={appendItem} />
-      <CourseAiAssistant open={aiOpen} onClose={() => setAiOpen(false)} trainingId={training.id} capacity={Math.max(MAX_COURSE_ITEMS - flattenCourseItems(history.doc).length, 0)} onInsert={insertGenerated} />
+      <CourseAiAssistant open={aiOpen} onClose={() => setAiOpen(false)} trainingId={training.id} capacity={Math.max(MAX_COURSE_ITEMS - flattenCourseItems(history.doc).length, 0)} teachingText={aiOpen ? teachingTextLength(history.doc) : 0} onInsert={insertGenerated} />
     </div>
     </CourseFilesProvider>
   );

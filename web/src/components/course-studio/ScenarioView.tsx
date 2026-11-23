@@ -92,7 +92,7 @@ export function ScenarioView({ item, onSolved, player = false }: { item: Scenari
   return (
     <div className="space-y-6">
       <div>
-        <span className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300"><GitBranch size={12} aria-hidden />Mise en situation</span>
+        <span className="mb-3 inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-indigo-700 dark:text-indigo-300"><GitBranch size={12} aria-hidden />Mise en situation</span>
         <h2 className={`font-bold leading-tight text-slate-950 dark:text-slate-100 ${player ? 'text-2xl sm:text-3xl' : 'text-xl'}`}>{item.title || 'Scénario'}</h2>
         {item.context && <p className="mt-2 max-w-3xl text-base leading-7 text-slate-600 dark:text-slate-400">{item.context}</p>}
       </div>

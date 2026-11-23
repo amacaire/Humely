@@ -79,3 +79,28 @@ export function blockedReason(item: { type: string } | undefined, timeLocked: bo
     default: return undefined;
   }
 }
+
+// --- how the player lays a content out ---------------------------------------------------------------------------------------------
+
+export type PlayerWidth = 'reading' | 'wide';
+
+/** The width a content is given in the player: text and questions are read in a narrow column (about 65 characters a line); interactive exercises, media and the
+ * mailbox need room, so they keep the wide one. */
+export function playerWidthOf(item: { type: string } | undefined): PlayerWidth {
+  switch (item?.type) {
+    case 'SLIDE': case 'KEY_POINT': case 'SECURITY_TIP': case 'CHECKLIST': case 'SUMMARY': case 'QUESTION': case 'ENGAGEMENT': return 'reading';
+    default: return 'wide';
+  }
+}
+
+/** What the page knows about the element holding the focus when an arrow key is pressed. */
+export type KeyTarget = { tag: string; editable: boolean; /** inside a radio group, a group of options, a listbox, a slider… — where the arrows already mean something. */ inChoiceGroup: boolean; inDialog: boolean };
+
+/** Whether an arrow key should move through the course. Never while the arrows belong to something else: a text field, a choice among options (they move the choice),
+ * a dialog, or a key combination (browser history, text selection…). */
+export function arrowsMoveTheCourse(target: KeyTarget | null, modifiers: { metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }): boolean {
+  if (modifiers.metaKey || modifiers.ctrlKey || modifiers.altKey || modifiers.shiftKey) return false;
+  if (!target) return true;
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tag.toUpperCase()) || target.editable) return false;
+  return !target.inChoiceGroup && !target.inDialog;
+}

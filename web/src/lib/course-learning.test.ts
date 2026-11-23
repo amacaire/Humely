@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatDurationFr, formatPercent, lineStatus, msFromAssignment, msFromStart, niceTicks, participation, retriesOf, scoreBuckets, sortLines, sortRows, type AssignmentDetail, type ReportLine } from './course-learning';
 
-const line = (over: Partial<ReportLine>): ReportLine => ({ id: 'x', name: 'A', assigned: 1, startedCount: 0, completedCount: 0, lastActivityAt: null, startedPercent: 0, completedPercent: 0, avgMsFromStart: null, avgMsFromAssignment: null, totalRetries: 0, avgRetries: 0, avgScore: null, ...over });
+const line = (over: Partial<ReportLine>): ReportLine => ({ id: 'x', name: 'A', assigned: 1, overdueCount: 0, startedCount: 0, completedCount: 0, lastActivityAt: null, startedPercent: 0, completedPercent: 0, avgMsFromStart: null, avgMsFromAssignment: null, totalRetries: 0, avgRetries: 0, avgScore: null, ...over });
 
 describe('formatDurationFr', () => {
   it('uses the reference wording', () => {

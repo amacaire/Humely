@@ -33,3 +33,29 @@ describe('linksCsv', () => {
     expect(csv).toContain('"Dupont; Jean";j@b.fr');
   });
 });
+
+import { dueDatePresets, inviteTally, localDateInput, longDate } from './assign';
+describe('due date helpers', () => {
+  it('writes a date the way a date input holds it, in the local calendar', () => {
+    expect(localDateInput(new Date(2026, 0, 5))).toBe('2026-01-05');
+    expect(localDateInput(new Date(2026, 11, 31))).toBe('2026-12-31');
+  });
+  it('offers a week, two weeks and a month ahead, crossing month and year ends', () => {
+    const p = dueDatePresets(new Date(2026, 11, 20));
+    expect(p.map((x) => x.value)).toEqual(['2026-12-27', '2027-01-03', '2027-01-19']);
+    expect(p.map((x) => x.label)).toEqual(['Dans 7 jours', 'Dans 14 jours', 'Dans 30 jours']);
+  });
+  it('never offers a day before today', () => {
+    const now = new Date(2026, 5, 15);
+    for (const preset of dueDatePresets(now)) expect(preset.value > localDateInput(now)).toBe(true);
+  });
+  it('writes a long French date', () => {
+    expect(longDate('2026-12-12')).toBe('12 décembre 2026');
+  });
+});
+describe('inviteTally', () => {
+  it('counts each outcome apart', () => {
+    expect(inviteTally(['SENT', 'SENT', 'PENDING', 'FAILED', 'NOT_SENT'])).toEqual({ sent: 2, pending: 1, failed: 1, notSent: 1 });
+    expect(inviteTally([])).toEqual({ sent: 0, pending: 0, failed: 0, notSent: 0 });
+  });
+});

@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import type { EmailHotspotItem, EmailHotspotZone } from '../../lib/course-content';
 import { avatarColour, initialsOf } from '../../lib/inbox-mail';
 import { Kicker } from './CourseItemView';
+import { ClickOutcomeDemo } from './MailBriefing';
 import { MailWindow } from './MailWindow';
 
 // The same violet already used everywhere else in the studio's own item views (QuestionView's rings, the SLIDE
@@ -110,13 +111,15 @@ function EmailExploreView({ item, immersive }: { item: EmailHotspotItem; immersi
     id: item.id,
     title,
     mission: mission.text,
-    rules: [
-      'Lisez le message en entier : l’expéditeur, l’objet et chaque phrase.',
-      'Cliquez sur les passages qui devraient vous faire réagir. Chaque clic vous dit tout de suite si c’est un vrai indice et pourquoi.',
-      'Certains passages sont anodins : ils vous diront pourquoi ils ne sont pas suspects, et ne comptent pas dans le compteur d’indices.',
-      'Quand vous pensez avoir terminé, cliquez sur « J’ai terminé : voir les indices manqués » : les indices que vous n’avez pas trouvés s’affichent avec leur explication.',
-      'Rien n’est réellement envoyé, et vous pouvez passer à la suite à tout moment.',
+    eyebrow: 'Mission : analyser un e-mail',
+    steps: [
+      { title: 'Lisez le message en entier', text: 'L’expéditeur, l’objet et chaque phrase comptent : un indice peut se cacher n’importe où.' },
+      { title: 'Cliquez sur ce qui vous fait réagir', text: 'Chaque clic vous dit aussitôt si c’est un vrai indice, et pourquoi.' },
+      { title: 'Tous les passages ne sont pas suspects', text: 'Un passage anodin vous explique pourquoi il est normal, et ne compte pas dans le compteur d’indices.' },
+      { title: 'Révélez ce que vous avez manqué', text: 'Quand vous pensez avoir terminé, cliquez sur « J’ai terminé : voir les indices manqués » : ceux que vous n’avez pas trouvés s’affichent avec leur explication.' },
     ],
+    aside: 'Rien n’est réellement envoyé. Vous pouvez passer à la suite à tout moment.',
+    demo: <ClickOutcomeDemo />,
   };
   const listRow = { name: item.zones.find((z) => z.field === 'sender')?.text ?? '', subject: item.zones.find((z) => z.field === 'subject')?.text ?? '', preview: '' };
 

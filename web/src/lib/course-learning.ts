@@ -41,6 +41,8 @@ export type ReportLine = {
   avgRetries: number;
   avgScore: number | null;
   lastActivityAt: string | null;
+  /** Unfinished assignments past their deadline (0 when no deadline was set on them). */
+  overdueCount: number;
 };
 
 export type InviteStatus = 'NOT_SENT' | 'PENDING' | 'SENT' | 'FAILED';
@@ -93,7 +95,7 @@ export function formatDurationFr(ms: number | null): string {
 
 export const formatPercent = (value: number | null) => (value === null ? '—' : `${value}%`);
 
-export type SortKey = keyof Pick<ReportLine, 'name' | 'assigned' | 'startedCount' | 'completedCount' | 'completedPercent' | 'avgScore' | 'lastActivityAt'>;
+export type SortKey = keyof Pick<ReportLine, 'name' | 'assigned' | 'startedCount' | 'completedCount' | 'completedPercent' | 'avgScore' | 'lastActivityAt' | 'overdueCount'>;
 
 /** Where a line stands, for the status filter: nothing assigned, assigned but untouched, partly done, everything done. */
 export type LineStatus = 'NONE' | 'NOT_STARTED' | 'IN_PROGRESS' | 'DONE';

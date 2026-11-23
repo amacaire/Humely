@@ -122,7 +122,7 @@ export function PasswordSimulatorView({ item }: { item: PasswordSimulatorItem })
   return (
     <div className="space-y-6">
       <header>
-        <span className="inline-flex items-center gap-2 rounded-full bg-violet-50 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-violet-700 ring-1 ring-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:ring-violet-500/30"><KeyRound size={12} aria-hidden />Simulateur</span>
+        <span className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-violet-700 dark:text-violet-300"><KeyRound size={15} aria-hidden />Simulateur</span>
         <h2 className="mt-3 text-2xl font-bold leading-tight tracking-tight text-slate-900 dark:text-slate-100 sm:text-3xl">{item.title || 'Testez la solidité d’un mot de passe'}</h2>
         {item.intro && <p className="mt-2 max-w-3xl text-[15px] leading-7 text-slate-600 dark:text-slate-300">{item.intro}</p>}
       </header>

@@ -42,6 +42,23 @@ export async function optimizeTemplateBrief(kind: 'EMAIL' | 'LANDING_PAGE', brie
 export type GenerationLevel = 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED';
 export const GENERATION_MINUTES = [5, 10, 15, 20] as const;
 export const GENERATION_LEVEL_LABEL: Record<GenerationLevel, string> = { BEGINNER: 'Débutant', INTERMEDIATE: 'Intermédiaire', ADVANCED: 'Avancé' };
+/** What each level asks of the assistant, in the author's words (api/src/ai/course-prompts.ts LEVEL_GUIDANCE says the same to the model). */
+export const GENERATION_LEVEL_HINT: Record<GenerationLevel, string> = {
+  BEGINNER: 'Aucun prérequis : des mots simples et des exemples du quotidien.',
+  INTERMEDIATE: 'Les bases sont connues : des cas plus nuancés, où deux réactions semblent raisonnables.',
+  ADVANCED: 'Des situations ambiguës et des arbitrages à justifier.',
+};
+
+/** How big a proposal is aimed to be for a duration. Hand-synced with api/src/ai/course-prompts.ts `shapeFor`, which is what the assistant is really asked for. */
+export function generationShape(minutes: number): { contents: [number, number]; questions: [number, number] } {
+  if (minutes <= 5) return { contents: [6, 8], questions: [2, 3] };
+  if (minutes <= 10) return { contents: [9, 12], questions: [3, 4] };
+  if (minutes <= 15) return { contents: [12, 15], questions: [4, 5] };
+  return { contents: [15, 18], questions: [5, 6] };
+}
+
+/** How many questions can be asked for from a course's own text (the server accepts up to 10). */
+export const COURSE_QUIZ_COUNTS = [3, 5, 8] as const;
 
 /** What the automatic quality gate did to the proposal: what it removed, what deserves a second look, whether it asked the assistant for a second try. */
 export type GenerationQuality = {

@@ -51,13 +51,14 @@ export function InboxInvestigationView({ item, onSolved, immersive = false }: { 
     id: item.id,
     title: item.title || 'Enquête dans la boîte de réception',
     mission: item.instruction || 'Explorez librement votre boîte de réception, puis signalez le message qui vous semble frauduleux.',
-    rules: [
-      `Ouvrez chacun des ${total} messages de la boîte de réception : lisez l’expéditeur, l’objet et le contenu.`,
-      'Inspectez les pièces jointes et les liens : un clic ouvre une pièce jointe ou affiche l’adresse réelle d’un lien, sans jamais l’ouvrir pour de vrai.',
-      `Un seul message est frauduleux. Une fois les ${total} messages ouverts, le bouton « Signaler » s’active : utilisez-le sur le message suspect, puis confirmez.`,
-      'Vous avez le droit de vous tromper : un mauvais choix écarte ce message et l’enquête continue.',
-      'Rien n’est réellement envoyé. Le bouton « Suivant » se débloque quand le message frauduleux est trouvé.',
+    eyebrow: 'Mission : enquêter dans la boîte',
+    steps: [
+      { title: `Ouvrez les ${total} messages`, text: 'Lisez l’expéditeur, l’objet et le contenu de chacun.' },
+      { title: 'Inspectez pièces jointes et liens', text: 'Un clic ouvre une pièce jointe ou affiche l’adresse réelle d’un lien, sans jamais l’ouvrir pour de vrai.' },
+      { title: 'Signalez le message frauduleux', text: `Un seul l’est. Une fois les ${total} messages ouverts, le bouton « Signaler » s’active : utilisez-le sur le message suspect, puis confirmez.` },
     ],
+    notes: ['Vous avez le droit de vous tromper : un mauvais choix écarte ce message et l’enquête continue.'],
+    aside: 'Rien n’est réellement envoyé. « Suivant » se débloque quand le message frauduleux est trouvé.',
   };
   const gate = useMailBriefing(briefing, immersive);
   const allRead = total > 0 && readIds.size >= total;

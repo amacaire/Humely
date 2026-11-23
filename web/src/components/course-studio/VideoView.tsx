@@ -20,7 +20,7 @@ export function VideoView({ item, player = false, onWatched }: { item: VideoItem
   return (
     <div className="space-y-5">
       <div>
-        <span className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-blue-700"><PlayCircle size={12} aria-hidden />Vidéo</span>
+        <span className="mb-3 inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-blue-700 dark:text-blue-300"><PlayCircle size={12} aria-hidden />Vidéo</span>
         {item.title && <h2 className={`font-bold leading-tight text-slate-950 dark:text-slate-100 ${player ? 'text-2xl sm:text-3xl' : 'text-xl'}`}>{item.title}</h2>}
       </div>
       {item.description && <p className={`whitespace-pre-line text-slate-700 dark:text-slate-300 ${player ? 'text-lg leading-8' : 'text-[15px] leading-7'}`}>{item.description}</p>}

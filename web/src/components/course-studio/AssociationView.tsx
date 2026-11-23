@@ -125,7 +125,7 @@ export function AssociationView({ item, onSolved, player = false }: { item: Asso
   return (
     <div className="space-y-6">
       <div>
-        <span className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-violet-50 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-violet-700 dark:bg-violet-500/15 dark:text-violet-300"><Link2 size={12} aria-hidden />Éléments à relier</span>
+        <span className="mb-3 inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-violet-700 dark:text-violet-300"><Link2 size={12} aria-hidden />Éléments à relier</span>
         {item.title && <h2 className={`font-bold leading-tight text-slate-950 dark:text-slate-100 ${player ? 'text-2xl sm:text-3xl' : 'text-xl'}`}>{item.title}</h2>}
         {item.instruction && <p className={`mt-2 whitespace-pre-line text-slate-700 dark:text-slate-300 ${player ? 'text-lg leading-8' : 'text-[15px] leading-7'}`}>{item.instruction}</p>}
         {!solved && <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">Touchez un élément de gauche, puis celui de droite qui lui correspond. Touchez un élément de droite déjà relié pour défaire la liaison.</p>}

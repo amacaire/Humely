@@ -28,3 +28,27 @@ export function linksCsv(rows: Array<{ name: string; email: string; url: string 
   };
   return `﻿${[['Nom', 'E-mail', 'Lien'], ...rows.map((r) => [r.name, r.email, r.url])].map((row) => row.map(cell).join(';')).join('\r\n')}\r\n`;
 }
+
+/** `YYYY-MM-DD` of a date in the browser's own calendar — what a date input holds. */
+export function localDateInput(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+/** The deadlines offered as one click: in a week, two weeks, a month. The server accepts today or later, so none of them is ever refused. */
+export function dueDatePresets(now: Date = new Date()): Array<{ days: number; label: string; value: string }> {
+  return [7, 14, 30].map((days) => {
+    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
+    return { days, label: `Dans ${days} jours`, value: localDateInput(date) };
+  });
+}
+
+/** "12 décembre 2026" from a `YYYY-MM-DD`, read at noon so no time zone can shift the day. */
+export function longDate(yyyyMmDd: string): string {
+  return new Date(`${yyyyMmDd}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+/** Where the e-mails of an assignment stand, from each person's own status: the three outcomes a person waits for, and those not sent at all. */
+export function inviteTally(statuses: ReadonlyArray<'PENDING' | 'SENT' | 'FAILED' | 'NOT_SENT'>): { sent: number; pending: number; failed: number; notSent: number } {
+  const count = (status: string) => statuses.filter((s) => s === status).length;
+  return { sent: count('SENT'), pending: count('PENDING'), failed: count('FAILED'), notSent: count('NOT_SENT') };
+}

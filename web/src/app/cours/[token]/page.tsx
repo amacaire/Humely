@@ -15,7 +15,7 @@ import { useMinReadGate } from '../../../components/course-player/use-min-read-g
 import { publicApiFetch, publicApiUrl, PublicApiError } from '../../../lib/api';
 import type { AnsweredQuestion, CompletionResult, Correction, PlayerItem, PlayerQuestion, PublicCourse } from '../../../lib/course-learning';
 import { isImmersiveItem } from '../../../lib/course-content';
-import { blockedReason, navigationOf, nextBlocked, remainingRequired, tocEntries } from '../../../lib/course-flow';
+import { blockedReason, navigationOf, nextBlocked, playerWidthOf, remainingRequired, tocEntries } from '../../../lib/course-flow';
 import { portalLinkApi } from '../../../lib/employee-portal';
 
 type Phase = 'intro' | 'playing' | 'done';
@@ -195,6 +195,7 @@ export default function CoursePlayerPage() {
           thumbnailUrl={course.thumbnailUrl}
           sectionCount={sectionCount}
           questionCount={course.questionCount}
+          contentCount={items.length}
           durationMinutes={course.durationMinutes}
           difficulty={course.difficulty}
           objectives={course.course.objectives}
@@ -242,7 +243,7 @@ export default function CoursePlayerPage() {
             </>
           ) : (
             <>
-              <span className="lx-pop mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-gradient-to-br from-violet-100 to-indigo-100 text-violet-600"><CheckCircle2 size={36} aria-hidden /></span>
+              <span className="lx-pop mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300"><CheckCircle2 size={36} aria-hidden /></span>
               <h1 className="text-2xl font-bold text-slate-950">Cours terminé</h1>
               <p className="text-base text-slate-500">Merci d’avoir suivi cette formation.</p>
             </>
@@ -286,7 +287,7 @@ export default function CoursePlayerPage() {
       onNext={() => (last ? void finish() : setIndex((i) => i + 1))}
       nextDisabled={busy || blocked || finishBlocked}
       nextTitle={finishBlocked ? `Il reste ${remaining} contenu${remaining > 1 ? 's' : ''} à terminer : ouvrez le sommaire` : blockedReason(current?.item, timeLocked) && blocked ? blockedReason(current?.item, timeLocked) : undefined}
-      nextLabel={timeLocked ? `Patientez ${timeRemaining}s` : last ? (busy ? 'Enregistrement…' : 'Terminer') : 'Suivant'}
+      nextLabel={timeLocked ? `Patientez ${timeRemaining}s` : last ? (busy ? 'Enregistrement…' : 'Terminer la formation') : 'Suivant'}
       isLast={last}
       entries={tocEntries(items.map((f) => f.item), isDone).map((e) => ({ ...e, title: (items[e.index].item as { title?: string; prompt?: string }).title || (items[e.index].item as { prompt?: string }).prompt || '' }))}
       remaining={remaining}
@@ -306,6 +307,8 @@ export default function CoursePlayerPage() {
       itemKey={current?.item.id}
       footer={footer}
       immersive={immersive}
+      width={playerWidthOf(current?.item)}
+      announcement={current ? `Contenu ${index + 1} sur ${items.length}` : undefined}
       banner={immersive && actionError ? <p role="alert" className="shrink-0 bg-rose-50 px-4 py-2 text-sm text-rose-700">Votre progression n’a pas pu être enregistrée. Réessayez.</p> : undefined}
     >
       {current && (current.item.type === 'QUESTION'

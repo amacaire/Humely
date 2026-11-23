@@ -15,6 +15,7 @@ export function Modal({
   layer = 'base',
   variant = 'default',
   icon,
+  closeOnBackdrop = true,
 }: {
   open: boolean;
   onClose: () => void;
@@ -29,6 +30,8 @@ export function Modal({
   variant?: 'default' | 'form';
   /** The tile shown before the title (form variant only). */
   icon?: React.ReactNode;
+  /** false: a click beside the dialog does nothing (Escape and the close button still close it) — for a dialog holding work that a stray click would lose. */
+  closeOnBackdrop?: boolean;
 }) {
   const t = useT();
   const titleId = useId();
@@ -75,7 +78,7 @@ export function Modal({
       <button
         aria-label={t('Fermer')}
         tabIndex={-1}
-        onClick={onClose}
+        onClick={closeOnBackdrop ? onClose : undefined}
         className="absolute inset-0 bg-slate-950/40 backdrop-blur-[1px] dark:bg-black/60"
       />
       <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined} tabIndex={-1} className={`relative w-full ${widthClass} outline-none border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900 ${form ? 'pt-rise flex max-h-[94dvh] flex-col rounded-t-2xl shadow-xl shadow-slate-900/10 dark:shadow-black/40 sm:rounded-2xl' : 'rounded-2xl shadow-2xl shadow-slate-900/10 dark:shadow-black/30'}`}>

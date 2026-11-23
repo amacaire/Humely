@@ -517,6 +517,7 @@ export class CourseLearningService {
         inviteStatus: trainingAssignments.inviteStatus,
         inviteSentAt: trainingAssignments.inviteSentAt,
         inviteError: trainingAssignments.inviteError,
+        dueAt: trainingAssignments.dueAt,
         lastAttemptAt: sql<Date | null>`(select max(coalesce(ta.completed_at, ta.started_at)) from ${trainingAttempts} ta where ta.assignment_id = ${trainingAssignments.id})`,
       })
       .from(trainingAssignments)

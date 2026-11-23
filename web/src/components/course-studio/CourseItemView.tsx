@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, ListChecks, Quote, Shield, Sparkles, Square, CheckSquare, Trophy } from 'lucide-react';
+import { AlertTriangle, ListChecks, Shield, Sparkles, Square, CheckSquare, Trophy } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import type { CourseItem, QuestionItem } from '../../lib/course-content';
 import type { Correction, PlayerQuestion } from '../../lib/course-learning';
@@ -26,31 +26,33 @@ import { CALLOUT_STYLES } from './callout-styles';
 /** A small colored label above a non-slide item, naming what kind of content this is — the same visual language a
  * learner will recognize across every course, so a security tip always looks like a security tip. */
 export function Kicker({ icon: Icon, label, className }: { icon: React.ElementType; label: string; className: string }) {
+  // The caller passes a pill palette ("bg-sky-50 text-sky-700"); the label is plain coloured text now, so only its text colour is kept.
+  const colour = className.split(' ').filter((c) => c.startsWith('text-') || c.startsWith('dark:text-')).join(' ');
   return (
-    <span className={`mb-3 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide ${className}`}>
-      <Icon size={12} aria-hidden />
+    <span className={`mb-3 inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] ${colour}`}>
+      <Icon size={15} aria-hidden />
       {label}
     </span>
   );
 }
+
+// The typography of a slide's rich text, in one place. In the player it is an editorial page: a comfortable body size, short paragraphs, headings that open space, numbered
+// steps for an ordered list, a violet marker for a bulleted one. Compact (studio dialog) it keeps the smaller type.
+const SLIDE_TEXT = 'max-w-none text-slate-700 dark:text-slate-300 [&_a]:text-violet-700 [&_a]:underline dark:[&_a]:text-violet-300 [&_strong]:font-semibold [&_strong]:text-slate-950 dark:[&_strong]:text-slate-50 [&_img]:my-6 [&_img]:h-auto [&_img]:max-w-full [&_img]:rounded-xl [&_li]:my-1.5 [&_li]:marker:text-violet-500 [&_ul]:list-disc [&_ul]:pl-6 [&_blockquote:not([data-callout])]:my-5 [&_blockquote:not([data-callout])]:border-l-[3px] [&_blockquote:not([data-callout])]:border-slate-300 [&_blockquote:not([data-callout])]:pl-5 [&_blockquote:not([data-callout])]:italic [&_blockquote:not([data-callout])]:text-slate-600 dark:[&_blockquote:not([data-callout])]:border-slate-600 dark:[&_blockquote:not([data-callout])]:text-slate-400 [&_h2]:font-semibold [&_h2]:tracking-tight [&_h2]:text-slate-950 dark:[&_h2]:text-slate-50 [&_h3]:font-semibold [&_h3]:tracking-tight [&_h3]:text-slate-900 dark:[&_h3]:text-slate-100';
+const SLIDE_TEXT_PLAYER = 'text-[1.0625rem] leading-[1.75] sm:text-[1.1875rem] sm:leading-[1.8] [&_p]:my-4 [&_h2]:mt-10 [&_h2]:mb-3 [&_h2]:text-2xl [&_h3]:mt-8 [&_h3]:mb-2 [&_h3]:text-xl [&_ol]:my-6 [&_ol]:list-none [&_ol]:pl-0 [&_ol]:[counter-reset:step] [&_ol>li]:relative [&_ol>li]:my-4 [&_ol>li]:min-h-8 [&_ol>li]:pl-12 [&_ol>li]:[counter-increment:step] [&_ol>li]:before:absolute [&_ol>li]:before:left-0 [&_ol>li]:before:top-0.5 [&_ol>li]:before:flex [&_ol>li]:before:size-8 [&_ol>li]:before:items-center [&_ol>li]:before:justify-center [&_ol>li]:before:rounded-full [&_ol>li]:before:bg-violet-100 [&_ol>li]:before:text-sm [&_ol>li]:before:font-semibold [&_ol>li]:before:text-violet-800 [&_ol>li]:before:content-[counter(step)] dark:[&_ol>li]:before:bg-violet-500/20 dark:[&_ol>li]:before:text-violet-200';
+const SLIDE_TEXT_COMPACT = 'text-[15px] leading-7 [&_p]:my-3 [&_h2]:text-xl [&_h3]:mt-5 [&_h3]:text-base [&_ol]:list-decimal [&_ol]:pl-6';
 
 function SlideView({ item, player }: { item: Extract<CourseItem, { type: 'SLIDE' }>; player: boolean }) {
   // Defense in depth for the studio's OWN preview only — see sanitize-rich-text.ts. Anything another viewer ever loads
   // already went through the server's sanitizer (api/src/training/rich-text.ts) before being stored.
   const safeContent = useMemo(() => sanitizeRichTextForDisplay(item.content), [item.content]);
   return (
-    <div className="space-y-4">
-      <div>
-        <h2 className={`font-bold text-slate-950 dark:text-slate-100 ${player ? 'text-3xl leading-tight sm:text-4xl' : 'text-2xl'}`}>{item.title || 'Sans titre'}</h2>
-        <span aria-hidden className="mt-3 block h-1 w-12 rounded-full bg-gradient-to-r from-violet-500 to-indigo-400" />
-      </div>
+    <div className={player ? 'space-y-7' : 'space-y-4'}>
+      <h2 className={`font-semibold tracking-tight text-slate-950 dark:text-slate-50 ${player ? 'text-[2rem] leading-[1.15] sm:text-[2.5rem]' : 'text-2xl'}`}>{item.title || 'Sans titre'}</h2>
       {safeContent.trim() ? (
-        <div
-          className={`max-w-none text-slate-600 dark:text-slate-400 ${player ? 'text-lg leading-8 text-slate-800 dark:text-slate-200' : 'text-[15px] leading-7'} [&_a]:text-violet-600 [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-violet-200 [&_blockquote]:pl-4 [&_blockquote]:italic [&_blockquote]:text-slate-500 dark:text-slate-400 [&_h2]:text-xl [&_h2]:font-bold [&_h2]:text-slate-950 dark:text-slate-100 [&_h3]:mt-5 [&_h3]:text-base [&_h3]:font-bold [&_h3]:tracking-tight [&_h3]:text-slate-900 dark:text-slate-100 [&_img]:my-2 [&_img]:max-w-full [&_img]:rounded-xl [&_li]:ml-4 [&_li]:my-1 [&_li]:marker:text-violet-400 [&_ol]:list-decimal [&_p]:my-3 [&_strong]:font-bold [&_strong]:text-slate-900 dark:text-slate-100 [&_ul]:list-disc ${CALLOUT_STYLES}`}
-          dangerouslySetInnerHTML={{ __html: safeContent }}
-        />
+        <div className={`${SLIDE_TEXT} ${player ? SLIDE_TEXT_PLAYER : SLIDE_TEXT_COMPACT} ${CALLOUT_STYLES}`} dangerouslySetInnerHTML={{ __html: safeContent }} />
       ) : (
-        <p className="text-[15px] leading-7 text-slate-400 dark:text-slate-500">Aucun contenu.</p>
+        <p className="text-[15px] leading-7 text-slate-500 dark:text-slate-400">Aucun contenu.</p>
       )}
     </div>
   );
@@ -76,25 +78,29 @@ function PreviewQuestion({ item, onAnswered }: { item: QuestionItem; onAnswered?
   return <LearnerQuestion question={question} onAnswer={onAnswer} seed="preview" />;
 }
 
-function ChecklistView({ title, items }: { title: string; items: string[] }) {
+function ChecklistView({ title, items, player }: { title: string; items: string[]; player: boolean }) {
   const lines = items.filter(Boolean);
   const [checked, setChecked] = useState<Set<number>>(new Set());
   const toggle = (i: number) => setChecked((s) => { const next = new Set(s); if (next.has(i)) next.delete(i); else next.add(i); return next; });
+  const all = lines.length > 0 && checked.size === lines.length;
   return (
     <div>
-      <Kicker icon={ListChecks} label="À faire" className="bg-teal-50 text-teal-700" />
-      <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-xl font-bold text-slate-950 dark:text-slate-100">{title || 'Checklist'}</h2>
-        {lines.length > 0 && <span className="shrink-0 text-xs font-semibold text-slate-400 dark:text-slate-500">{checked.size}/{lines.length} cochés</span>}
-      </div>
-      <ul className="mt-3 space-y-1.5">
+      <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-teal-700 dark:text-teal-300"><ListChecks size={15} aria-hidden />À faire</p>
+      <h2 className={`mt-3 font-semibold tracking-tight text-slate-950 dark:text-slate-50 ${player ? 'text-[2rem] leading-[1.15] sm:text-[2.5rem]' : 'text-xl'}`}>{title || 'Checklist'}</h2>
+      {lines.length > 0 && (
+        <div className="mt-5 flex items-center gap-3 text-sm text-slate-600 dark:text-slate-400">
+          <span aria-hidden className="h-1.5 w-28 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800"><span className="block h-full rounded-full bg-teal-600 transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${(checked.size / lines.length) * 100}%` }} /></span>
+          <span role="status" className="tabular-nums">{all ? 'Tout est coché' : `${checked.size} sur ${lines.length} coché${checked.size > 1 ? 's' : ''}`}</span>
+        </div>
+      )}
+      <ul className={`mt-5 divide-y divide-slate-200 border-y border-slate-200 dark:divide-slate-800 dark:border-slate-800`}>
         {lines.map((line, i) => {
           const done = checked.has(i);
           return (
             <li key={i}>
-              <button type="button" onClick={() => toggle(i)} aria-pressed={done} className={`flex w-full items-start gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm transition-colors motion-reduce:transition-none ${done ? 'bg-teal-50/70 text-teal-900' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'}`}>
-                {done ? <CheckSquare size={18} className="mt-0.5 shrink-0 text-teal-600" aria-hidden /> : <Square size={18} className="mt-0.5 shrink-0 text-slate-300 dark:text-slate-600" aria-hidden />}
-                <span className={done ? 'line-through decoration-teal-400/70' : ''}>{line}</span>
+              <button type="button" onClick={() => toggle(i)} aria-pressed={done} className={`flex min-h-14 w-full items-start gap-4 px-1 py-4 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-400 motion-reduce:transition-none ${player ? 'text-lg leading-7' : 'text-sm'} ${done ? 'text-slate-500 dark:text-slate-500' : 'text-slate-800 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-900'}`}>
+                {done ? <CheckSquare size={24} className="mt-0.5 shrink-0 text-teal-600 dark:text-teal-400" aria-hidden /> : <Square size={24} className="mt-0.5 shrink-0 text-slate-400 dark:text-slate-500" aria-hidden />}
+                <span className={done ? 'line-through decoration-slate-400/70' : ''}>{line}</span>
               </button>
             </li>
           );
@@ -104,85 +110,41 @@ function ChecklistView({ title, items }: { title: string; items: string[] }) {
   );
 }
 
-type FactTone = {
-  bar: string;
-  badgeBg: string;
-  eyebrow: string;
-  quoteColor: string;
-  dividerBorder: string;
-};
+type FactTone = { rule: string; eyebrow: string };
 
-const KEY_POINT_TONE: FactTone = {
-  bar: 'from-violet-500 to-indigo-500',
-  badgeBg: 'bg-violet-600',
-  eyebrow: 'text-violet-600 dark:text-violet-300',
-  quoteColor: 'text-violet-100 dark:text-violet-500/10',
-  dividerBorder: 'border-violet-100 dark:border-violet-500/15',
-};
+const KEY_POINT_TONE: FactTone = { rule: 'border-violet-600 dark:border-violet-400', eyebrow: 'text-violet-700 dark:text-violet-300' };
+const WARNING_TONE: FactTone = { rule: 'border-rose-600 dark:border-rose-400', eyebrow: 'text-rose-700 dark:text-rose-300' };
+const SECURITY_TIP_TONE: FactTone = { rule: 'border-amber-500 dark:border-amber-400', eyebrow: 'text-amber-800 dark:text-amber-300' };
 
-const WARNING_TONE: FactTone = {
-  bar: 'from-rose-500 to-rose-700',
-  badgeBg: 'bg-rose-600',
-  eyebrow: 'text-rose-600 dark:text-rose-300',
-  quoteColor: 'text-rose-100 dark:text-rose-500/10',
-  dividerBorder: 'border-rose-100 dark:border-rose-500/15',
-};
-
-const SECURITY_TIP_TONE: FactTone = {
-  bar: 'from-amber-500 to-orange-500',
-  badgeBg: 'bg-amber-600',
-  eyebrow: 'text-amber-600 dark:text-amber-300',
-  quoteColor: 'text-amber-100 dark:text-amber-500/10',
-  dividerBorder: 'border-amber-100 dark:border-amber-500/15',
-};
-
-/** A one-idea callout (KEY_POINT, SECURITY_TIP): a short principle, stated as a maxim, with its concrete
- * application underneath — an editorial "pull quote" card rather than a flat tinted box, so it reads as a
- * deliberate pause point in the course, not a decoration. Shared by both tones; only the palette differs. */
+/** A one-idea content (KEY_POINT, SECURITY_TIP): a short principle stated as a maxim, with its concrete application underneath. No box, no decoration: a coloured rule in the margin
+ * and a larger type carry the pause. Shared by the three tones; only the colour of the rule and of the label differs, and the label says the kind in words. */
 function FactCardView({ item, player, tone, icon: Icon, eyebrowLabel, fallbackTitle }: { item: { title: string; body: string }; player: boolean; tone: FactTone; icon: React.ElementType; eyebrowLabel: string; fallbackTitle: string }) {
   return (
-    <div className={`relative overflow-hidden rounded-[28px] bg-white dark:bg-slate-900 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_22px_48px_-26px_rgba(15,23,42,0.22)]`}>
-      <span aria-hidden className={`absolute inset-y-0 left-0 w-1.5 bg-gradient-to-b ${tone.bar}`} />
-      <Quote aria-hidden size={player ? 128 : 96} strokeWidth={1} className={`pointer-events-none absolute -top-5 -right-4 ${tone.quoteColor}`} />
-      <div className={`relative pl-8 sm:pl-11 ${player ? 'px-8 py-8 sm:px-12 sm:py-10' : 'px-6 py-6 sm:px-7'}`}>
-        <div className="flex items-center gap-3">
-          <span aria-hidden className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white shadow-sm ${tone.badgeBg}`}><Icon size={18} aria-hidden /></span>
-          <span className={`text-[11px] font-bold uppercase tracking-[0.16em] ${tone.eyebrow}`}>{eyebrowLabel}</span>
-        </div>
-        <p className={`mt-5 font-bold leading-snug tracking-tight text-slate-950 dark:text-slate-100 ${player ? 'text-2xl sm:text-[28px]' : 'text-xl'}`}>
-          {item.title || fallbackTitle}
-        </p>
-        {item.body && (
-          <div className={`mt-5 border-t pt-4 ${tone.dividerBorder}`}>
-            <p className={`text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500`}>Concrètement</p>
-            <p className={`mt-1.5 whitespace-pre-wrap leading-7 text-slate-600 dark:text-slate-400 ${player ? 'text-base sm:text-[17px]' : 'text-sm'}`}>{item.body}</p>
-          </div>
-        )}
-      </div>
-    </div>
+    <section className={`border-l-[3px] ${tone.rule} ${player ? 'py-1 pl-6 sm:pl-8' : 'py-0.5 pl-5'}`}>
+      <p className={`flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] ${tone.eyebrow}`}><Icon size={15} aria-hidden />{eyebrowLabel}</p>
+      <p className={`mt-4 font-semibold tracking-tight text-slate-950 dark:text-slate-50 ${player ? 'text-[1.75rem] leading-[1.25] sm:text-4xl sm:leading-[1.2]' : 'text-xl leading-snug'}`}>{item.title || fallbackTitle}</p>
+      {item.body && <p className={`mt-5 whitespace-pre-wrap text-slate-600 dark:text-slate-400 ${player ? 'text-lg leading-8 sm:text-xl sm:leading-9' : 'text-sm leading-7'}`}>{item.body}</p>}
+    </section>
   );
 }
 
-/** The course's closing payoff screen: a handful of points a learner should carry out the door, not one more list
- * among many. No panel, no tint — it sits directly on the page like every other item; what carries the weight is
- * the numbered spine and the room each point gets to stand on its own line. */
+/** The course's closing screen: a handful of points a learner should carry out the door. No panel, no tint — it sits directly on the page like every other content; what
+ * carries the weight is the numbered spine and the room each point gets to stand on its own line. */
 function SummaryView({ item, player }: { item: { title: string; points: string[] }; player: boolean }) {
   const points = item.points.filter(Boolean);
   return (
     <div>
-      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-violet-700 dark:text-violet-300">
-        <Trophy size={13} aria-hidden />Récapitulatif
-      </span>
-      <h2 className={`mt-3 font-bold leading-tight tracking-tight text-slate-950 dark:text-slate-100 ${player ? 'text-3xl sm:text-4xl' : 'text-2xl sm:text-[26px]'}`}>{item.title || 'Ce qu’il faut retenir'}</h2>
+      <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-violet-700 dark:text-violet-300"><Trophy size={15} aria-hidden />Récapitulatif</p>
+      <h2 className={`mt-3 font-semibold leading-[1.15] tracking-tight text-slate-950 dark:text-slate-50 ${player ? 'text-[2rem] sm:text-[2.5rem]' : 'text-2xl'}`}>{item.title || 'Ce qu’il faut retenir'}</h2>
 
       {points.length > 0 && (
-        <div className="relative mt-8">
-          <span aria-hidden className="absolute left-[18px] top-2 bottom-2 w-px bg-violet-200 dark:bg-violet-500/25" />
-          <ol className="relative space-y-6">
+        <div className="relative mt-9">
+          <span aria-hidden className="absolute bottom-4 left-[17px] top-4 w-px bg-violet-200 dark:bg-violet-500/30" />
+          <ol className="relative space-y-7">
             {points.map((line, i) => (
-              <li key={i} className="flex items-start gap-4">
-                <span aria-hidden className="relative z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-violet-500 to-indigo-500 text-sm font-bold text-white shadow-sm ring-4 ring-white dark:ring-slate-900">{i + 1}</span>
-                <p className={`flex-1 pt-1.5 leading-7 text-slate-700 dark:text-slate-300 ${player ? 'text-base sm:text-[17px]' : 'text-[15px]'}`}>{line}</p>
+              <li key={i} className="flex items-start gap-5">
+                <span aria-hidden className="relative z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-violet-600 text-sm font-semibold text-white ring-4 ring-white dark:bg-violet-500 dark:ring-slate-950">{i + 1}</span>
+                <p className={`flex-1 pt-1 text-slate-800 dark:text-slate-200 ${player ? 'text-lg leading-8 sm:text-xl sm:leading-8' : 'text-[15px] leading-7'}`}>{line}</p>
               </li>
             ))}
           </ol>
@@ -211,7 +173,7 @@ export function CourseItemView({ item, player = false, onItemCompleted, onAcknow
     case 'SECURITY_TIP':
       return <FactCardView item={item} player={player} tone={SECURITY_TIP_TONE} icon={Shield} eyebrowLabel="Conseil sécurité" fallbackTitle="Conseil sécurité" />;
     case 'CHECKLIST':
-      return <ChecklistView title={item.title} items={item.items} />;
+      return <ChecklistView title={item.title} items={item.items} player={player} />;
     case 'EMAIL_HOTSPOT':
       return <EmailHotspotView item={item} immersive={player} />;
     case 'INBOX_INVESTIGATION':
