@@ -1,3 +1,4 @@
+import { portalEntryPath } from '../employees/portal-link';
 import { BrandingService } from '../organizations/branding.service';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
@@ -411,10 +412,11 @@ export class CourseLearningService {
   /** What the e-mail says about the course and who sends it: organization name, course facts, number of questions of the pinned
    * version, and the organization's course-email customization (sender identity, custom subject/body, theme toggle). */
   private async inviteContext(organizationId: string, training: { id: string; title: string; category: string; description: string | null; durationMinutes: number | null; difficulty: string | null; publishedVersionId: string | null }) {
-    const [org] = await this.db.select({ name: organizations.name, courseEmailSettings: organizations.courseEmailSettings }).from(organizations).where(eq(organizations.id, organizationId));
+    const [org] = await this.db.select({ name: organizations.name, slug: organizations.slug, courseEmailSettings: organizations.courseEmailSettings }).from(organizations).where(eq(organizations.id, organizationId));
     const [version] = training.publishedVersionId ? await this.db.select({ content: trainingVersions.content }).from(trainingVersions).where(eq(trainingVersions.id, training.publishedVersionId)) : [];
     return {
       orgName: org?.name ?? '',
+      orgSlug: org?.slug ?? null,
       emailSettings: sanitizeCourseEmailSettings(org?.courseEmailSettings).settings,
       course: { courseTitle: training.title, category: training.category, description: training.description, durationMinutes: training.durationMinutes, difficulty: training.difficulty as 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED' | null, questionCount: version ? questionsOf(version.content as CourseDocument).length : 0 },
     };
@@ -437,7 +439,7 @@ export class CourseLearningService {
   }
 
   private inviteJob(organizationId: string, context: Awaited<ReturnType<CourseLearningService['inviteContext']>>, assignmentId: string, person: { firstName: string; email: string }, token: string, reminder = false): InviteJob {
-    return { assignmentId, organizationId, to: person.email, data: { orgName: context.orgName, firstName: person.firstName, ...context.course, url: `${appBaseUrl()}/cours/${token}`, portalUrl: `${appBaseUrl()}/mon-espace`, reminder, ...this.customEmailFields(context, person.firstName, reminder) } };
+    return { assignmentId, organizationId, to: person.email, data: { orgName: context.orgName, firstName: person.firstName, ...context.course, url: `${appBaseUrl()}/cours/${token}`, portalUrl: `${appBaseUrl()}${portalEntryPath(context.orgSlug)}`, reminder, ...this.customEmailFields(context, person.firstName, reminder) } };
   }
 
   /** Which identity an assignment e-mail would leave from — drives the dialog's "sent from …" line (or its "no server" warning). */

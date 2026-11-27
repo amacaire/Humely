@@ -1,7 +1,7 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadEngine, toEstimate, type PasswordEstimate } from '../password-health/strength/password-strength.service';
 import { adviceFor, analyzePassword, bitsOf, charsetOf, levelOf, poolSizeOf, theoreticalCombinationsLog10 } from './analysis';
-import { GENERATED_LENGTH, generatePassword } from './generator';
+import { GENERATED_LENGTH, MAX_GENERATED_LENGTH, MIN_GENERATED_LENGTH, generatePassword } from './generator';
 import { adjustEstimate, blindSearchExtraLog10, findKnownExpression, passphraseShape, PASSPHRASE_VOCABULARY } from './models';
 import { ATTACK_SCENARIOS, crackSecondsLog10, formatDuration, formatMagnitude, riskOf, scenarioResults } from './time';
 
@@ -249,6 +249,26 @@ describe('random password', () => {
       expect(p).toMatch(/\d/);
       expect(p).toMatch(/[^A-Za-z0-9]/);
     }
+  });
+  it('uses only the kinds that were chosen, and at least one of each', () => {
+    for (let i = 0; i < 100; i++) {
+      const p = generatePassword(12, undefined, { lower: true, upper: false, digits: true, symbols: false });
+      expect(p).toHaveLength(12);
+      expect(p).toMatch(/^[a-z0-9]+$/);
+      expect(p).toMatch(/[a-z]/);
+      expect(p).toMatch(/\d/);
+    }
+    expect(generatePassword(10, undefined, { lower: false, upper: false, digits: true, symbols: false })).toMatch(/^\d{10}$/);
+  });
+  it('falls back to every kind when none is chosen, and covers the whole length range', () => {
+    expect(generatePassword(16, undefined, { lower: false, upper: false, digits: false, symbols: false })).toMatch(/[a-z]/);
+    for (const length of [MIN_GENERATED_LENGTH, MAX_GENERATED_LENGTH]) expect(generatePassword(length)).toHaveLength(length);
+  });
+  it('never draws from Math.random', () => {
+    const spy = vi.spyOn(Math, 'random');
+    generatePassword(20);
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
   });
   it('differs from one call to the next', () => {
     expect(new Set(Array.from({ length: 50 }, () => generatePassword())).size).toBe(50);

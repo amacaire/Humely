@@ -2,47 +2,25 @@
 // so the exact wording and markup are unit-tested. They are addressed to the people who manage the subscription, leave from Humely's own sender (never the
 // customer's SMTP), carry one action, and promise nothing the product does not do: dates come from the resolver, never from the wording.
 
-const BRAND = '#6d28d9';
-const INK = '#0f172a';
-const MUTED = '#475569';
-const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
-
-const escapeHtml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-
-function assertSafeUrl(url: string): string {
-  if (!/^https?:\/\/[^\s"'<>]+$/.test(url)) throw new Error('Lien invalide.');
-  return url;
-}
+import { STANDARD_FOOTER, assertSafeUrl, messageEmail, messageText, oneLine, type MessageEmail } from '../common/email-kit/email-kit';
 
 export type BillingEmailContent = { subject: string; preheader: string; heading: string; paragraphs: string[]; cta: { label: string; url: string }; orgName: string };
 export type RenderedEmail = { subject: string; html: string; text: string };
 
+/** Built on the shared e-mail design system (common/email-kit); Humely's own logo, since the platform — not the customer — is the sender. */
 export function renderBillingEmail(c: BillingEmailContent): RenderedEmail {
   const url = assertSafeUrl(c.cta.url);
-  const e = escapeHtml;
-  const paragraphs = c.paragraphs.map((p) => `<p style="margin:0 0 14px 0;font-family:${FONT};font-size:15px;line-height:24px;color:${MUTED};">${e(p)}</p>`).join('');
-  const html = `<!DOCTYPE html>
-<html lang="fr">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(c.subject)}</title></head>
-<body style="margin:0;padding:0;background:#f4f3f8;">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0;font-size:1px;line-height:1px;color:#f4f3f8;">${e(c.preheader)}</div>
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#f4f3f8;">
-<tr><td align="center" style="padding:32px 16px;">
-  <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:600px;">
-    <tr><td style="padding:0 4px 16px 4px;font-family:${FONT};font-size:22px;font-weight:700;letter-spacing:-0.5px;color:${BRAND};">humely</td></tr>
-    <tr><td style="background:#ffffff;border-radius:14px;padding:28px 28px 22px 28px;">
-      <h1 style="margin:0 0 14px 0;font-family:${FONT};font-size:20px;line-height:28px;color:${INK};">${e(c.heading)}</h1>
-      ${paragraphs}
-      <p style="margin:20px 0 6px 0;"><a href="${url}" style="display:inline-block;background:${BRAND};color:#ffffff;text-decoration:none;font-family:${FONT};font-size:15px;font-weight:600;padding:12px 22px;border-radius:999px;">${e(c.cta.label)}</a></p>
-    </td></tr>
-    <tr><td style="padding:14px 6px 0 6px;font-family:${FONT};font-size:12px;line-height:18px;color:#64748b;">Ce message concerne l’abonnement de l’organisation ${e(c.orgName)}. Vous le recevez parce que vous pouvez gérer cet abonnement.</td></tr>
-  </table>
-</td></tr>
-</table>
-</body>
-</html>`;
-  const text = [c.heading, '', ...c.paragraphs.flatMap((p) => [p, '']), `${c.cta.label} : ${url}`, '', `Ce message concerne l’abonnement de l’organisation ${c.orgName}. Vous le recevez parce que vous pouvez gérer cet abonnement.`].join('\n');
-  return { subject: c.subject, html, text };
+  const org = oneLine(c.orgName);
+  const why = `Ce message concerne l’abonnement de l’organisation ${org}. Vous le recevez parce que vous pouvez gérer cet abonnement.`;
+  const mail: MessageEmail = {
+    preheader: c.preheader,
+    eyebrow: 'Abonnement Humely',
+    title: c.heading,
+    paragraphs: c.paragraphs,
+    button: { label: c.cta.label, url },
+    footer: [why, STANDARD_FOOTER[1]],
+  };
+  return { subject: oneLine(c.subject), html: messageEmail(mail), text: messageText({ ...mail, eyebrow: '', footer: [why] }) };
 }
 
 const dateFr = (d: Date) => d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Paris' });

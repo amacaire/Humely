@@ -22,8 +22,8 @@ import { LeagueSeasonService } from '../gamification/league-season.service';
 import { sanitizeContacts } from '../organizations/contacts';
 import { RiskHealthService } from '../risk/risk-health.service';
 import { appBaseUrl } from '../training/course-invite.service';
-import { renderPortalLinkEmail } from './portal-link-email';
-import { MAX_LINK_REQUESTS_PER_HOUR, MAX_ORGANISATIONS_PER_REQUEST, linkExpiry, linkState, normalizeEmail, type PortalLinkSource } from './portal-link';
+import { renderPortalLinkEmail, renderPortalLinksEmail } from './portal-link-email';
+import { MAX_LINK_REQUESTS_PER_HOUR, MAX_ORGANISATIONS_PER_REQUEST, distinctNames, linkExpiry, linkState, normalizeEmail, type PortalLinkSource } from './portal-link';
 
 /**
  * "Mon espace" — the employee's aggregating home. It reads the same underlying data through the services that already own it
@@ -93,6 +93,13 @@ export class EmployeePortalService {
     return { path: `/mon-espace/${token}` };
   }
 
+  /** Links already cut do not count: someone whose links were just revoked must be able to get a new one. */
+  private async overBudget(employeeId: string): Promise<boolean> {
+    const hourAgo = new Date(Date.now() - 3_600_000);
+    const [{ recent }] = await this.db.select({ recent: sql<number>`count(*)::int` }).from(employeePortalLinks).where(and(eq(employeePortalLinks.employeeId, employeeId), eq(employeePortalLinks.source, 'EMAIL_REQUEST'), isNull(employeePortalLinks.revokedAt), gte(employeePortalLinks.createdAt, hourAgo)));
+    return recent >= MAX_LINK_REQUESTS_PER_HOUR;
+  }
+
   /**
    * Sends a fresh link to the person's OWN address. Whoever triggers this learns nothing and gains nothing: the link only reaches the
    * mailbox on file. Within the hourly budget, a repeat is silently absorbed. Returns whether a message is on its way.
@@ -104,10 +111,7 @@ export class EmployeePortalService {
       .innerJoin(organizations, eq(organizations.id, employees.organizationId))
       .where(and(eq(employees.id, employeeId), eq(employees.organizationId, organizationId), eq(employees.status, 'ACTIVE'), isNull(employees.deletedAt), eq(organizations.isActive, true)));
     if (!person) return { sent: false };
-    // Links already cut do not count: someone whose links were just revoked must be able to get a new one.
-    const hourAgo = new Date(Date.now() - 3_600_000);
-    const [{ recent }] = await this.db.select({ recent: sql<number>`count(*)::int` }).from(employeePortalLinks).where(and(eq(employeePortalLinks.employeeId, employeeId), eq(employeePortalLinks.source, 'EMAIL_REQUEST'), isNull(employeePortalLinks.revokedAt), gte(employeePortalLinks.createdAt, hourAgo)));
-    if (recent >= MAX_LINK_REQUESTS_PER_HOUR) return { sent: true };
+    if (await this.overBudget(employeeId)) return { sent: true };
 
     const token = await this.issue(organizationId, employeeId, 'EMAIL_REQUEST');
     const devPath = process.env.NODE_ENV !== 'production' ? `/mon-espace/${token}` : undefined;
@@ -127,20 +131,48 @@ export class EmployeePortalService {
     return { sent: false };
   }
 
-  /** "Recevoir mon lien": the answer never depends on the address, and neither does its timing (the work happens after responding). */
-  requestLinkByEmail(rawEmail: string) {
-    void this.deliverRequestedLinks(normalizeEmail(rawEmail)).catch((cause) => this.logger.warn(`portal link request failed: ${cause instanceof Error ? cause.message : 'unknown'}`));
+  /**
+   * "Recevoir mon lien": the answer never depends on the address, and neither does its timing (the work happens after responding). `organizationSlug` is the hint carried by the
+   * e-mail the person came from (`/mon-espace?o=`): with it, only THAT organisation's link is sent; without it, an address known to several organisations gets ONE e-mail
+   * with a button for each (never several e-mails nobody can tell apart).
+   */
+  requestLinkByEmail(rawEmail: string, organizationSlug?: string | null) {
+    void this.deliverRequestedLinks(normalizeEmail(rawEmail), organizationSlug ?? null).catch((cause) => this.logger.warn(`portal link request failed: ${cause instanceof Error ? cause.message : 'unknown'}`));
     return { requested: true };
   }
 
-  private async deliverRequestedLinks(email: string) {
+  private async deliverRequestedLinks(email: string, organizationSlug: string | null) {
     const people = await this.db
-      .select({ id: employees.id, organizationId: employees.organizationId })
+      .select({ id: employees.id, organizationId: employees.organizationId, address: employees.email, firstName: employees.firstName, orgName: organizations.name })
       .from(employees)
       .innerJoin(organizations, eq(organizations.id, employees.organizationId))
-      .where(and(eq(sql`lower(${employees.email})`, email), eq(employees.status, 'ACTIVE'), isNull(employees.deletedAt), eq(organizations.isActive, true)))
+      .where(and(eq(sql`lower(${employees.email})`, email), eq(employees.status, 'ACTIVE'), isNull(employees.deletedAt), eq(organizations.isActive, true), organizationSlug ? eq(organizations.slug, organizationSlug) : undefined))
+      .orderBy(organizations.name, organizations.createdAt)
       .limit(MAX_ORGANISATIONS_PER_REQUEST);
-    for (const person of people) await this.sendLinkTo(person.organizationId, person.id);
+    if (people.length === 1) await this.sendLinkTo(people[0].organizationId, people[0].id);
+    else if (people.length > 1) await this.sendLinksTogether(people);
+  }
+
+  /** One e-mail, one button per organisation. Each link is minted under the same hourly budget; if the mail does not leave, none of them stays alive. */
+  private async sendLinksTogether(people: Array<{ id: string; organizationId: string; address: string; firstName: string; orgName: string }>) {
+    const names = distinctNames(people.map((p) => p.orgName));
+    const issued: Array<{ person: (typeof people)[number]; orgName: string; token: string }> = [];
+    for (const [i, person] of people.entries()) {
+      if (await this.overBudget(person.id)) continue;
+      issued.push({ person, orgName: names[i], token: await this.issue(person.organizationId, person.id, 'EMAIL_REQUEST') });
+    }
+    if (issued.length === 0) return;
+    try {
+      const mail = renderPortalLinksEmail({ firstName: issued[0].person.firstName, spaces: issued.map((l) => ({ orgName: l.orgName, url: `${appBaseUrl()}/mon-espace/${l.token}` })) });
+      const result = await this.email.sendTransactional({ organizationId: null, to: issued[0].person.address, subject: mail.subject, html: mail.html, text: mail.text });
+      if (result.delivered) {
+        for (const l of issued) await this.trace(l.person.organizationId, l.person.id, 'PORTAL_LINK_SENT', { together: issued.length });
+        return;
+      }
+    } catch (cause) {
+      this.logger.warn(`portal links e-mail failed: ${cause instanceof Error ? cause.message : 'unknown'}`);
+    }
+    for (const l of issued) await this.db.delete(employeePortalLinks).where(eq(employeePortalLinks.tokenHash, hashToken(l.token)));
   }
 
   /** "Couper mes autres liens": the page in use keeps working, so nobody locks themselves out. */

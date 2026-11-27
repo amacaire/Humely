@@ -116,7 +116,8 @@ describe('renderInvitationEmail', () => {
   it('escapes what a malicious organisation or inviter name could inject, and keeps header text on one line', () => {
     const mail = renderInvitationEmail({ ...base, organizationName: '<script>alert(1)</script>\nBcc: x@y.z', inviterName: '"><img src=x>' });
     expect(mail.html).not.toContain('<script>');
-    expect(mail.html).not.toContain('<img');
+    expect(mail.html).not.toMatch(/<img src=x/i);
+    expect(mail.html.match(/<img[^>]*src="(?!cid:humely-logo@humely")/gi)).toBeNull();
     expect(mail.subject).not.toMatch(/[\r\n]/);
   });
   it('refuses a non-http(s) link', () => {

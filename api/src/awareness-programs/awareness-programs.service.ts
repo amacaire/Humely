@@ -471,7 +471,18 @@ export class AwarenessProgramsService {
     const inviteSummaryByCycle = program.kind === 'TRAINING' ? await this.inviteSummaryByCycleKey(organizationId, id, runs.map((r) => r.scheduledAt.toISOString())) : new Map();
     const items = runs.map((run) => ({ ...run, inviteSummary: inviteSummaryByCycle.get(run.scheduledAt.toISOString()) ?? null }));
 
-    return { items, page: boundedPage, pageSize: boundedLimit };
+    // How many cycles the programme has had, whatever the page asked for: the history can say "12 cycles" and the figures never count only the page loaded.
+    // `completed` = cycles that went through; `assigning` = those among them that really handed a course to someone.
+    const [counts] = await this.database.client
+      .select({
+        total: sql<number>`count(*)::int`,
+        completed: sql<number>`(count(*) filter (where ${awarenessProgramRuns.status} = 'COMPLETED'))::int`,
+        assigning: sql<number>`(count(*) filter (where ${awarenessProgramRuns.status} = 'COMPLETED' and ${awarenessProgramRuns.targetCount} > 0))::int`,
+      })
+      .from(awarenessProgramRuns)
+      .where(eq(awarenessProgramRuns.programId, id));
+
+    return { items, page: boundedPage, pageSize: boundedLimit, summary: { total: counts?.total ?? 0, completed: counts?.completed ?? 0, assigning: counts?.assigning ?? 0 } };
   }
 
   /** `{ sent, failed, pending }` per cycle — `pending` covers both NOT_SENT (not dispatched yet, rare: the batch is

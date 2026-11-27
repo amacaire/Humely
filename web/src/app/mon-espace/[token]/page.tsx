@@ -8,7 +8,8 @@ import { OrgBrand, type PublicBranding } from '../../../components/brand/OrgBran
 import { PersonAvatar } from '../../../components/league/PersonAvatar';
 import { ManagerVisibilityNote } from '../../../components/league/ManagerVisibilityNote';
 import { NoticeView } from '../../../components/league/NoticeView';
-import { RequestLinkForm } from '../../../components/portal/RequestLinkForm';
+import { LinkRequest } from '../../../components/portal/LinkRequest';
+import { PortalFrame } from '../../../components/portal/PortalFrame';
 import { CourseTile, DoneRow, FeaturedCourse } from '../../../components/portal/CourseCards';
 import { LevelCard } from '../../../components/gamification/LevelCard';
 import { portalApi, type LeagueRow, type PortalDashboard, type PortalLeague, type PortalProfile, type PortalTraining, type SkillBand } from '../../../lib/employee-portal';
@@ -38,10 +39,9 @@ function Notice({ title, children }: { title: string; children: React.ReactNode 
 /** A link can stop working while the page is open, as well as before: both end here, with the way back on the same screen. */
 function LinkGone({ expired }: { expired: boolean }) {
   return (
-    <Notice title={expired ? 'Ce lien a expiré' : 'Ce lien n’est plus valide'}>
-      <p>Indiquez votre adresse professionnelle : un nouveau lien vous est envoyé par e-mail.</p>
-      <RequestLinkForm />
-    </Notice>
+    <PortalFrame>
+      <LinkRequest title={expired ? 'Ce lien a expiré' : 'Ce lien n’est plus valide'} description="Indiquez votre adresse professionnelle : nous vous envoyons par e-mail un nouveau lien pour accéder à votre espace." />
+    </PortalFrame>
   );
 }
 
@@ -415,8 +415,6 @@ export default function EmployeePortalPage() {
                 <h2 id="next-action" className="text-xl font-bold tracking-tight text-slate-950">{total > 0 ? 'Vous êtes à jour' : 'Votre parcours commence bientôt'}</h2>
                 <p className="mt-1.5 text-[15px] leading-6 text-slate-700">{total > 0 ? 'Bravo pour vos formations. Vous recevrez un e-mail quand une nouvelle formation vous sera proposée.' : 'Vous recevrez un e-mail dès qu’une formation vous sera proposée.'}</p>
               </div>
-              {/* eslint-disable-next-line @next/next/no-img-element -- static brand asset, decorative */}
-              <img src="/brand/mascot/mascot-waving.png" alt="" className="h-20 w-auto shrink-0 object-contain max-sm:hidden" />
             </section>
           )}
 

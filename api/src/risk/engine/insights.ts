@@ -173,6 +173,23 @@ export const ACTION_PROFILES: Record<string, { severity: RiskSeverity; impact: I
   NO_REMEDIATION_AFTER_FAILURE: { severity: COMBINATION_CATALOG.NO_REMEDIATION_AFTER_FAILURE.severity, impact: { kind: 'DIMENSION', dimension: 'phishing' } },
 };
 
+/**
+ * What KIND of finding each one is — a reading aid for the screen, never part of the ranking:
+ *  - BEHAVIOR: a behaviour to strengthen (the default);
+ *  - MEASURE: about the quality of the measure itself (nobody did anything wrong: the data is missing or old);
+ *  - EXTERNAL: a fact from outside the model (a breach), not a behaviour and not a fault;
+ *  - POSITIVE: good news to consolidate, not a risk.
+ */
+export type ActionNature = 'BEHAVIOR' | 'MEASURE' | 'EXTERNAL' | 'POSITIVE';
+export const ACTION_NATURE: Readonly<Record<string, ActionNature>> = {
+  NO_RECENT_DATA: 'MEASURE',
+  EXPAND_MEASUREMENT: 'MEASURE',
+  BREACHED_ACCOUNTS: 'EXTERNAL',
+  GOOD_PROGRESS: 'POSITIVE',
+  SUCCESSFUL_RETEST: 'POSITIVE',
+};
+export const natureOf = (code: string): ActionNature => ACTION_NATURE[code] ?? 'BEHAVIOR';
+
 /** How we will know a finding was dealt with — what to look at, and when it resolves by itself. Plain words, no internal index. */
 export const HOW_TO_KNOW: Record<string, string> = {
   HIGH_CREDENTIAL_RISK: 'Au prochain test avec une fausse page de connexion : moins de saisies. Le constat se résout quand ces personnes ne le justifient plus.',

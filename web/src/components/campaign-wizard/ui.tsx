@@ -60,7 +60,7 @@ export function RadioList<T extends string>({ label, value, onChange, options, c
             <span aria-hidden className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${checked ? 'border-violet-600' : 'border-slate-300 dark:border-slate-600'}`}>{checked && <span className="h-2.5 w-2.5 rounded-full bg-violet-600" />}</span>
             <span className="min-w-0">
               <span className="flex items-center gap-2 text-[15px] font-semibold text-slate-900 dark:text-slate-100">{option.icon}{option.title}</span>
-              {option.text && <span className="mt-0.5 block text-sm leading-5 text-slate-500 dark:text-slate-400">{option.text}</span>}
+              {option.text && <span className="mt-0.5 block text-sm leading-5 text-slate-600 dark:text-slate-400">{option.text}</span>}
             </span>
           </label>
         );

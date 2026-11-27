@@ -27,3 +27,16 @@ export function linkState(link: { expiresAt: Date; revokedAt: Date | null }, now
 }
 
 export const normalizeEmail = (value: string) => value.trim().toLowerCase();
+
+/** The non-secret hint the entry page carries (`/mon-espace?o=<slug>`): which organisation's space the person comes from. Public by nature (it is in the e-mail it came from). */
+const ORGANISATION_HINT = /^[a-z0-9][a-z0-9-]{0,119}$/;
+export const isOrganisationHint = (value: unknown): value is string => typeof value === 'string' && ORGANISATION_HINT.test(value);
+
+/** The entry page, with the organisation the e-mail comes from when it is known: it then asks for THAT organisation's link only. */
+export const portalEntryPath = (organizationSlug?: string | null) => (organizationSlug && isOrganisationHint(organizationSlug) ? `/mon-espace?o=${organizationSlug}` : '/mon-espace');
+
+/** Two organisations can share a name (a test copy, a rebrand): the second one is told apart by a number, so that two buttons are never identical. */
+export function distinctNames(names: string[]): string[] {
+  const seen = new Map<string, number>();
+  return names.map((name) => { const n = (seen.get(name) ?? 0) + 1; seen.set(name, n); return n > 1 ? `${name} (${n})` : name; });
+}

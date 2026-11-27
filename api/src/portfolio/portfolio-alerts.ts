@@ -4,6 +4,7 @@
 // can never say more than the portfolio does. The service decides WHICH clients are evaluated (only those whose figures the person may read); this
 // module only decides "does this client match this rule", and what has changed since the last evaluation.
 
+import { HUMELY_LOGO, assertSafeUrl, bulletsHtml, button, emailDocument, esc, eyebrow, fallbackLink, paragraph, plainText, STANDARD_FOOTER, title as titleBlock } from '../common/email-kit/email-kit';
 import type { ReportRow } from './portfolio-report';
 
 export const ALERT_KINDS = ['RISK_ABOVE', 'RISK_RISE', 'CLICK_RATE_ABOVE', 'TRAINING_BELOW', 'PAYMENT_LATE', 'TRIAL_ENDING', 'CAMPAIGN_FAILED', 'DORMANT'] as const;
@@ -91,32 +92,37 @@ export function reconcile(existing: OpenEvent[], matches: Match[], evaluated: { 
 export type DailyAlert = { name: string; message: string; severity: string };
 export type DailyDigestData = { firstName: string; dateLabel: string; fresh: DailyAlert[]; openCount: number; url: string };
 
-const BRAND = '#6d28d9';
-const INK = '#0f172a';
-const MUTED = '#475569';
-const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
-const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-
 /** Whether there is anything worth an e-mail: a summary that says "nothing" every morning teaches people to ignore it. */
 export const worthSending = (fresh: DailyAlert[]): boolean => fresh.length > 0;
 
 export function renderDailyDigest(data: DailyDigestData): { subject: string; html: string; text: string } {
-  if (!/^https?:\/\/[^\s"'<>]+$/.test(data.url)) throw new Error('Lien invalide.');
+  assertSafeUrl(data.url);
   const n = data.fresh.length;
   const subject = `${n} nouvelle${n > 1 ? 's' : ''} alerte${n > 1 ? 's' : ''} sur votre portefeuille — ${data.dateLabel}`;
   const hello = data.firstName.trim() ? `Bonjour ${data.firstName.trim()},` : 'Bonjour,';
-  const items = data.fresh.slice(0, 20).map((a) => `<li style="margin:0 0 6px 0;"><strong style="color:${INK};">${esc(a.name)}</strong> — ${esc(a.message)}</li>`).join('');
-  const more = data.fresh.length > 20 ? `<p style="margin:8px 0 0 0;font-size:13px;color:${MUTED};">… et ${data.fresh.length - 20} autre${data.fresh.length - 20 > 1 ? 's' : ''}.</p>` : '';
-  const html = `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>${esc(subject)}</title></head><body style="margin:0;padding:0;background:#f4f3f8;">
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td align="center" style="padding:32px 16px;"><table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:600px;">
-<tr><td style="padding:0 4px 16px 4px;font-family:${FONT};font-size:22px;font-weight:700;color:${BRAND};">humely</td></tr>
-<tr><td style="background:#ffffff;border:1px solid #e7e4f4;border-radius:16px;padding:32px 36px;font-family:${FONT};">
-<h1 style="margin:0;font-size:20px;line-height:28px;color:${INK};">${n} nouvelle${n > 1 ? 's' : ''} alerte${n > 1 ? 's' : ''}</h1>
-<p style="margin:10px 0 0 0;font-size:15px;line-height:24px;color:${MUTED};">${esc(hello)} voici ce qui a changé sur vos clients depuis hier. ${data.openCount} alerte${data.openCount > 1 ? 's sont' : ' est'} ouverte${data.openCount > 1 ? 's' : ''} au total.</p>
-<ul style="margin:16px 0 0 0;padding-left:18px;font-size:14px;line-height:22px;color:${MUTED};">${items}</ul>${more}
-<p style="margin:24px 0 0 0;"><a href="${esc(data.url)}" target="_blank" style="display:inline-block;padding:13px 28px;background:${BRAND};color:#ffffff;font-size:15px;font-weight:700;text-decoration:none;border-radius:10px;">Voir mes alertes</a></p>
-</td></tr><tr><td align="center" style="padding:20px 12px 0 12px;font-family:${FONT};font-size:12px;line-height:19px;color:#6b6a80;">Vous recevez ce résumé car vous l’avez activé dans Mes organisations → Alertes. Vous pouvez le désactiver au même endroit.</td></tr>
-</table></td></tr></table></body></html>`;
-  const text = [subject, '', `${hello} voici ce qui a changé sur vos clients depuis hier (${data.openCount} alerte${data.openCount > 1 ? 's' : ''} ouverte${data.openCount > 1 ? 's' : ''} au total).`, '', ...data.fresh.slice(0, 20).map((a) => `- ${a.name} — ${a.message}`), ...(data.fresh.length > 20 ? [`… et ${data.fresh.length - 20} autre(s).`] : []), '', `Voir mes alertes : ${data.url}`].join('\n');
+  const shown = data.fresh.slice(0, 20);
+  const left = data.fresh.length - shown.length;
+  const intro = `${hello} voici ce qui a changé sur vos clients depuis hier. ${data.openCount} alerte${data.openCount > 1 ? 's sont' : ' est'} ouverte${data.openCount > 1 ? 's' : ''} au total.`;
+  const html = emailDocument({
+    title: subject,
+    preheader: `${shown[0] ? `${shown[0].name} — ${shown[0].message}` : 'Ce qui a changé depuis hier'}${n > 1 ? ` et ${n - 1} autre${n > 2 ? 's' : ''}` : ''}.`,
+    logo: HUMELY_LOGO,
+    blocks: [
+      eyebrow(`Résumé du ${data.dateLabel}`),
+      titleBlock(`${n} nouvelle${n > 1 ? 's' : ''} alerte${n > 1 ? 's' : ''}`),
+      paragraph(intro, { top: 20 }),
+      bulletsHtml(shown.map((a) => `<strong style="color:#1E1B4B;">${esc(a.name)}</strong> — ${esc(a.message)}`), 16),
+      ...(left > 0 ? [paragraph(`… et ${left} autre${left > 1 ? 's' : ''}.`, { size: 'small', top: 4 })] : []),
+      button('Voir mes alertes', data.url),
+      fallbackLink(data.url),
+    ],
+    footer: ['Vous recevez ce résumé car vous l’avez activé dans Mes organisations → Alertes. Vous pouvez le désactiver au même endroit.', STANDARD_FOOTER[1]],
+  });
+  const text = plainText([
+    subject,
+    `${hello} voici ce qui a changé sur vos clients depuis hier (${data.openCount} alerte${data.openCount > 1 ? 's' : ''} ouverte${data.openCount > 1 ? 's' : ''} au total).`,
+    [...shown.map((a) => `- ${a.name} — ${a.message}`), ...(data.fresh.length > 20 ? [`… et ${data.fresh.length - 20} autre(s).`] : [])],
+    `Voir mes alertes : ${data.url}`,
+  ]);
   return { subject, html, text };
 }

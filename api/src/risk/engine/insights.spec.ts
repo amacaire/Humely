@@ -1,5 +1,5 @@
 import {
-  ACTION_PROFILES, COMBINATION_CATALOG, HRM_V1, RISK_INSIGHTS_V1, actionPriority, aggregateRisk, explainInsights, impactFor, populationReason, attributeMovements, computeEmployeeRisk, detectCombinations, evaluateAt, normalizeSimulationEvents,
+  ACTION_PROFILES, COMBINATION_CATALOG, ACTION_NATURE, natureOf, HRM_V1, RISK_INSIGHTS_V1, actionPriority, aggregateRisk, explainInsights, impactFor, populationReason, attributeMovements, computeEmployeeRisk, detectCombinations, evaluateAt, normalizeSimulationEvents,
   normalizeTrainingAssignments,
   type BehavioralSignal, type EmployeeRiskResult, type RawSimulationEvent, type RawTrainingAssignment,
 } from './index';
@@ -173,5 +173,21 @@ describe('action profiles and wording', () => {
     expect(e.priority.bands.map((b) => b.band)).toEqual(['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']);
     expect(e).not.toHaveProperty('simulator');
     expect(RISK_INSIGHTS_V1).not.toHaveProperty('simulator');
+  });
+});
+
+describe('nature of a finding (reading aid, never part of the ranking)', () => {
+  it('separates the measure, outside facts and good news from behaviours to strengthen', () => {
+    expect(natureOf('NO_RECENT_DATA')).toBe('MEASURE');
+    expect(natureOf('EXPAND_MEASUREMENT')).toBe('MEASURE');
+    expect(natureOf('BREACHED_ACCOUNTS')).toBe('EXTERNAL');
+    expect(natureOf('GOOD_PROGRESS')).toBe('POSITIVE');
+    expect(natureOf('SUCCESSFUL_RETEST')).toBe('POSITIVE');
+    for (const code of ['HIGH_CREDENTIAL_RISK', 'REPEATED_PHISHING_FAILURE', 'LOW_REPORTING_RATE', 'TRAINING_NOT_COMPLETED', ...Object.keys(COMBINATION_CATALOG)]) expect(natureOf(code)).toBe('BEHAVIOR');
+  });
+  it('only names findings the engine really has, and does not change how they weigh', () => {
+    for (const code of Object.keys(ACTION_NATURE)) expect(ACTION_PROFILES[code]).toBeDefined();
+    expect(ACTION_PROFILES.GOOD_PROGRESS.severity).toBe('LOW');
+    expect(ACTION_PROFILES.SUCCESSFUL_RETEST.severity).toBe('LOW');
   });
 });

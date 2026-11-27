@@ -40,9 +40,11 @@ import {
   type RiskFactor,
 } from './engine';
 import { RiskRecommendationService } from './risk-recommendation.service';
-import { BAND_LABELS, BEHAVIOR_ACTIONS, BEHAVIOR_KEYS, bandOf, behaviorToWorkOn, behaviorsFromDimensions, describeObservations, maturityOf, type BehaviorKey } from './engine/behaviors';
+import { buildGroupsHistory } from './group-history';
+import { groupCampaignMarkers, groupInterventionMarkers, withoutHiddenBehaviors } from './group-scope';
+import { BAND_LABELS, BEHAVIORS, BEHAVIOR_ACTIONS, BEHAVIOR_KEYS, bandOf, behaviorToWorkOn, behaviorsFromDimensions, describeObservations, maturityOf, type BehaviorKey } from './engine/behaviors';
 import { ORGANIZATION_ID, countIsRevealing, evaluateSuppression, type SuppressionVerdict } from './privacy-guard';
-import { EVOLUTION_LABELS, SUPPORT_LABELS, buildBehaviorCards, buildCoverageBlock, buildEffectsBlock, buildMaturityBlock, supportNeedOf, type Evolution } from './risk-presentation';
+import { EVOLUTION_LABELS, SUPPORT_LABELS, buildBehaviorCards, buildCoverageBlock, buildEffectsBlock, buildMaturityBlock, reliabilityOf, supportNeedOf, type Evolution } from './risk-presentation';
 
 export const RISK_PERIODS = { '30d': 30, '90d': 90, '180d': 180, '1y': 365 } as const;
 export type RiskPeriodKey = keyof typeof RISK_PERIODS;
@@ -146,6 +148,8 @@ export interface EmployeeListFilters {
   behavior?: string;
   /** A need of support (PRIORITY, ADVISED, FOLLOW, ON_TRACK, NOT_MEASURED). */
   support?: string;
+  /** « LOW »: the people who ARE measured but whose reading is still fragile (the model's own low-confidence cut-off). Never a verdict about the person. */
+  reliability?: 'LOW';
   sort?: 'priority' | 'score' | 'name' | 'lastAssessment';
   /** Restrict to these people (resolved server-side from an Action Center rule; never taken from the client). */
   ids?: string[];
@@ -277,7 +281,7 @@ export class RiskQueryService {
     const nothing = { hero: null, maturity: null, behaviors: null, kpis: null, series: [], markers: [], distribution: null, dimensions: null, topRiskDrivers: [], positiveSignals: [], recommendations: [], priorityActions: [], groups: [], interventions: null };
 
     if (!latest) {
-      return { ...base, ...nothing, state: 'NO_DATA', suppressed: false, suppressedReason: null, coverage: buildCoverageBlock({ total: 0, measured: 0, measuredBy: zeroBehaviors(), minGroupSize: min, confidence: 0, daysSinceLastExposure: null }), executiveSummary: buildExecutiveSummary({ current: aggregateFromRow(this.emptyRow(organizationId)), change30: null }), calculatedAt: null };
+      return { ...base, ...nothing, state: 'NO_DATA', suppressed: false, suppressedReason: null, coverage: buildCoverageBlock({ total: 0, measured: 0, measuredBy: zeroBehaviors(), minGroupSize: min, confidence: 0, daysSinceLastExposure: null }), executiveSummary: buildExecutiveSummary({ current: aggregateFromRow(this.emptyRow(organizationId)), change: null }), calculatedAt: null };
     }
 
     const agg = aggregateFromRow(latest);
@@ -315,10 +319,11 @@ export class RiskQueryService {
     const minConfidence = CURRENT_MODEL.trend.minConfidence;
     const delta = (a: number | null | undefined, b: number | null | undefined) => (a !== null && a !== undefined && b !== null && b !== undefined ? Math.round(a - b) : null);
 
-    const recs = (await this.recommendations.listOpen(organizationId, groupId, 8)).filter((r) => r.ruleCode !== 'EXPAND_MEASUREMENT');
-    const interventions = groupId ? null : await this.interventionSummary(organizationId, days);
     const lastExposureDays = entry?.lastExposureDays ?? null;
     const measuredBy = entry?.measuredBy ?? zeroBehaviors();
+    // A recommendation that quotes a behaviour is that behaviour's figure in a sentence: hidden with it when too few people are measured on it.
+    const recs = withoutHiddenBehaviors((await this.recommendations.listOpen(organizationId, groupId, 8)).filter((r) => r.ruleCode !== 'EXPAND_MEASUREMENT'), measuredBy, min);
+    const interventions = groupId ? null : await this.interventionSummary(organizationId, days);
 
     const maturity = buildMaturityBlock({ riskIndex: agg.score, previousRiskIndex: prev?.score ?? null, confidence: agg.confidence, previousConfidence: prev?.confidence ?? null, dataState: agg.dataState });
     const behaviors = buildBehaviorCards({
@@ -362,7 +367,7 @@ export class RiskQueryService {
         measured: agg.measuredEmployees,
       },
       series,
-      markers: await this.markers(organizationId, from),
+      markers: await this.markers(organizationId, from, groupId ? { groupId, min } : null),
       distribution: { counts: levelCounts, percent: levelPercent },
       dimensions: DIMENSION_KEYS.map((k) => ({ key: k, label: DIMENSION_LABELS[k], value: agg.dimensions[k], configDependent: k === 'credential' && creditsCredentialAtPrior(agg.dimensions) })),
       topRiskDrivers: drivers(agg.topRiskDrivers).map((d) => ({ ...d, label: factorLabel(d.type) })),
@@ -370,7 +375,7 @@ export class RiskQueryService {
       recommendations: recs.map(recView),
       priorityActions: recs.slice(0, 3).map(recView),
       groups: groupId ? [] : await this.groupRows(organizationId, latest.calculatedOn, privacy),
-      executiveSummary: buildExecutiveSummary({ current: agg, change30: previous ? latest.change30d : null }),
+      executiveSummary: buildExecutiveSummary({ current: agg, change: maturity && maturity.change !== null ? { points: maturity.change, days } : null }),
       interventions: interventions && interventions.measured >= min ? interventions : interventions ? { ...interventions, improved: null, averageReduction: null } : null,
     };
   }
@@ -379,9 +384,13 @@ export class RiskQueryService {
     return { id: '', organizationId, groupId: null, calculatedOn: dayString(new Date()), calculationVersion: MODEL, score: null, riskLevel: null, confidence: 0, dataState: 'NO_DATA', trend: 'INSUFFICIENT_DATA', change30d: null, change90d: null, userCount: 0, measuredCount: 0, coveragePercent: 0, suppressed: false, distribution: {}, dimensions: {}, topRiskDrivers: [], positiveDrivers: [], rates: {}, calculatedAt: new Date() };
   }
 
-  private async markers(organizationId: string, fromDay: string) {
+  /**
+   * The events drawn under the curve. For the organisation: every completed campaign and every measured intervention. For a group: only what happened to the group
+   * (a campaign it received, interventions of its members), and only when enough members stand behind it — see group-scope.ts.
+   */
+  private async markers(organizationId: string, fromDay: string, group: { groupId: string; min: number } | null = null) {
     const from = new Date(`${fromDay}T00:00:00Z`);
-    const [done, outcomes] = await Promise.all([
+    const [done, outcomes] = group ? await this.groupMarkerRows(organizationId, from, group) : await Promise.all([
       this.database.client.select({ name: campaigns.name, at: campaigns.completedAt }).from(campaigns).where(and(eq(campaigns.organizationId, organizationId), eq(campaigns.status, 'COMPLETED'), gte(campaigns.completedAt, from))).orderBy(desc(campaigns.completedAt)).limit(20),
       this.database.client.select({ at: riskInterventionOutcomes.measuredAt, reduction: riskInterventionOutcomes.riskReduction }).from(riskInterventionOutcomes).where(and(eq(riskInterventionOutcomes.organizationId, organizationId), eq(riskInterventionOutcomes.significance, 'SIGNIFICANT'), gte(riskInterventionOutcomes.measuredAt, from))).limit(50),
     ]);
@@ -393,10 +402,38 @@ export class RiskQueryService {
       e.total += o.reduction ?? 0;
       byDay.set(d, e);
     }
+    const days = [...byDay.entries()].map(([date, e]) => ({ date, people: e.n, totalReduction: e.total }));
+    const shownDays = group ? groupInterventionMarkers(days, group.min) : days;
     return [
       ...done.filter((c) => c.at).map((c) => ({ date: dayString(c.at!), type: 'CAMPAIGN' as const, label: c.name })),
-      ...[...byDay.entries()].map(([date, e]) => ({ date, type: 'INTERVENTION' as const, label: `${e.n} intervention(s) mesurée(s), ${e.total >= 0 ? '−' : '+'}${Math.abs(Math.round(e.total / e.n))} pts en moyenne` })),
+      ...shownDays.map((e) => ({ date: e.date, type: 'INTERVENTION' as const, label: `${e.people} intervention(s) mesurée(s), ${e.totalReduction >= 0 ? '−' : '+'}${Math.abs(Math.round(e.totalReduction / e.people))} pts en moyenne` })),
     ];
+  }
+
+  /** The campaigns a group received (with how many of its members did) and the measured interventions of its members. */
+  private async groupMarkerRows(organizationId: string, from: Date, group: { groupId: string; min: number }) {
+    const members = and(eq(employeeGroups.groupId, group.groupId), eq(employees.organizationId, organizationId), isNull(employees.deletedAt));
+    const [received, outcomes] = await Promise.all([
+      this.database.client
+        .select({ name: campaigns.name, at: campaigns.completedAt, members: sql<number>`count(distinct ${campaignRecipients.employeeId})::int` })
+        .from(campaigns)
+        .innerJoin(campaignRecipients, eq(campaignRecipients.campaignId, campaigns.id))
+        .innerJoin(employeeGroups, eq(employeeGroups.employeeId, campaignRecipients.employeeId))
+        .innerJoin(employees, eq(employees.id, campaignRecipients.employeeId))
+        .where(and(eq(campaigns.organizationId, organizationId), eq(campaigns.status, 'COMPLETED'), gte(campaigns.completedAt, from), members))
+        .groupBy(campaigns.id, campaigns.name, campaigns.completedAt)
+        .orderBy(desc(campaigns.completedAt))
+        .limit(20),
+      this.database.client
+        .select({ at: riskInterventionOutcomes.measuredAt, reduction: riskInterventionOutcomes.riskReduction })
+        .from(riskInterventionOutcomes)
+        .innerJoin(employeeGroups, eq(employeeGroups.employeeId, riskInterventionOutcomes.employeeId))
+        .innerJoin(employees, eq(employees.id, riskInterventionOutcomes.employeeId))
+        .where(and(eq(riskInterventionOutcomes.organizationId, organizationId), eq(riskInterventionOutcomes.significance, 'SIGNIFICANT'), gte(riskInterventionOutcomes.measuredAt, from), members))
+        .limit(200),
+    ]);
+    const done = groupCampaignMarkers(received, group.min).map((c) => ({ name: c.name, at: c.at as Date | null }));
+    return [done, outcomes] as const;
   }
 
   private async groupRows(organizationId: string, day: string, privacy?: PrivacyContext) {
@@ -457,6 +494,8 @@ export class RiskQueryService {
       riskLevelLabel: snap.riskLevel ? RISK_LEVEL_LABELS[snap.riskLevel] : null,
       maturity: maturityOf(snap.score),
       confidence: snap.confidence,
+      /** How far THIS reading can be trusted, from the model's own cut-offs (the web never re-derives them). */
+      reliability: reliabilityOf(snap.confidence, snap.dataState).level,
       dataState: snap.dataState,
       trend: snap.trend,
       evolution: TREND_TO_EVOLUTION[snap.trend] ?? 'INSUFFICIENT_DATA',
@@ -517,6 +556,7 @@ export class RiskQueryService {
     if (filters.behavior && (BEHAVIOR_KEYS as readonly string[]).includes(filters.behavior)) conditions.push(this.behaviorToReinforce(filters.behavior as BehaviorKey));
     const supportCondition = filters.support ? this.supportCondition(filters.support) : null;
     if (supportCondition) conditions.push(supportCondition);
+    if (filters.reliability === 'LOW') conditions.push(sql`${riskSnapshots.score} is not null and ${riskSnapshots.confidence} < ${CURRENT_MODEL.confidence.lowBelow}`);
     const search = filters.search?.trim();
     if (search) {
       const term = escapeLike(search);
@@ -542,11 +582,24 @@ export class RiskQueryService {
         follow: sql<number>`count(*) filter (where ${riskSnapshots.score} is not null and ${riskSnapshots.priority} >= 22 and ${riskSnapshots.priority} < 40)`,
         onTrack: sql<number>`count(*) filter (where ${riskSnapshots.score} is not null and ${riskSnapshots.priority} < 22)`,
         notMeasured: sql<number>`count(*) filter (where ${riskSnapshots.score} is null)`,
+        // How the measured people read: moving the right way, steady, or not comparable yet — and how many readings are still fragile (low confidence), in total and per need.
+        improving: sql<number>`count(*) filter (where ${riskSnapshots.score} is not null and ${riskSnapshots.trend} = 'IMPROVING')`,
+        steady: sql<number>`count(*) filter (where ${riskSnapshots.score} is not null and ${riskSnapshots.trend} = 'STABLE')`,
+        declining: sql<number>`count(*) filter (where ${riskSnapshots.score} is not null and ${riskSnapshots.trend} = 'DETERIORATING')`,
+        notComparable: sql<number>`count(*) filter (where ${riskSnapshots.score} is not null and ${riskSnapshots.trend} = 'INSUFFICIENT_DATA')`,
+        fragile: sql<number>`count(*) filter (where ${riskSnapshots.score} is not null and ${riskSnapshots.confidence} < ${CURRENT_MODEL.confidence.lowBelow})`,
+        fragilePriority: sql<number>`count(*) filter (where ${riskSnapshots.score} is not null and ${riskSnapshots.confidence} < ${CURRENT_MODEL.confidence.lowBelow} and ${riskSnapshots.priority} >= 60)`,
+        fragileAdvised: sql<number>`count(*) filter (where ${riskSnapshots.score} is not null and ${riskSnapshots.confidence} < ${CURRENT_MODEL.confidence.lowBelow} and ${riskSnapshots.priority} >= 40 and ${riskSnapshots.priority} < 60)`,
+        fragileFollow: sql<number>`count(*) filter (where ${riskSnapshots.score} is not null and ${riskSnapshots.confidence} < ${CURRENT_MODEL.confidence.lowBelow} and ${riskSnapshots.priority} >= 22 and ${riskSnapshots.priority} < 40)`,
+        fragileOnTrack: sql<number>`count(*) filter (where ${riskSnapshots.score} is not null and ${riskSnapshots.confidence} < ${CURRENT_MODEL.confidence.lowBelow} and ${riskSnapshots.priority} < 22)`,
       })
       .from(riskSnapshots)
       .innerJoin(employees, and(eq(employees.id, riskSnapshots.employeeId), eq(employees.organizationId, organizationId)))
       .where(and(...scope));
-    const summary = { total: Number(counts?.total ?? 0), PRIORITY: Number(counts?.priority ?? 0), ADVISED: Number(counts?.advised ?? 0), FOLLOW: Number(counts?.follow ?? 0), ON_TRACK: Number(counts?.onTrack ?? 0), NOT_MEASURED: Number(counts?.notMeasured ?? 0) };
+    const summary = { total: Number(counts?.total ?? 0), PRIORITY: Number(counts?.priority ?? 0), ADVISED: Number(counts?.advised ?? 0), FOLLOW: Number(counts?.follow ?? 0), ON_TRACK: Number(counts?.onTrack ?? 0), NOT_MEASURED: Number(counts?.notMeasured ?? 0),
+      /** Among the people who ARE measured: how they move, and how many readings are still fragile (overall and inside each need of support). */
+      evolution: { IMPROVING: Number(counts?.improving ?? 0), STEADY: Number(counts?.steady ?? 0), DECLINING: Number(counts?.declining ?? 0), INSUFFICIENT_DATA: Number(counts?.notComparable ?? 0) },
+      fragile: { total: Number(counts?.fragile ?? 0), PRIORITY: Number(counts?.fragilePriority ?? 0), ADVISED: Number(counts?.fragileAdvised ?? 0), FOLLOW: Number(counts?.fragileFollow ?? 0), ON_TRACK: Number(counts?.fragileOnTrack ?? 0) } };
     return { items: rows.map((r) => this.employeeListItem(r.snap, `${r.firstName} ${r.lastName}`.trim(), r.email)), total: Number(totals[0]?.value ?? 0), page, limit, calculatedOn: day, summary };
   }
 
@@ -559,7 +612,7 @@ export class RiskQueryService {
       .where(and(eq(employees.id, employeeId), eq(employees.organizationId, organizationId)));
     if (!employee || employee.deletedAt) throw new NotFoundException('Employé introuvable.');
 
-    const key = `risk:employee:${organizationId}:v2:${employeeId}`;
+    const key = `risk:employee:${organizationId}:v4:${employeeId}`;
     const cached = await this.cache.get<Record<string, unknown>>(key);
     if (cached) return cached;
 
@@ -595,6 +648,7 @@ export class RiskQueryService {
         riskLevel: result.riskLevel,
         riskLevelLabel: result.riskLevel ? RISK_LEVEL_LABELS[result.riskLevel] : null,
         confidence: result.confidence,
+        reliability: reliabilityOf(result.confidence, result.dataState).level,
         dataState: result.dataState,
         dataQuality: result.dataQuality,
         trend: result.trend,
@@ -609,7 +663,7 @@ export class RiskQueryService {
       history: [...history].reverse().filter((h) => h.score !== null).map((h) => ({ date: h.calculatedOn, score: h.score, maturity: maturityOf(h.score), confidence: h.confidence })),
       support: { need: supportNeedOf(result.priority, result.score), label: SUPPORT_LABELS[supportNeedOf(result.priority, result.score)] },
       // The four behaviours, as the dashboard shows them (same bands), with what was observed — counts, never a judgement. A behaviour not measured is not a weak one.
-      behaviors: behaviorsFromDimensions(result.dimensions).map((b) => ({ ...b, bandLabel: BAND_LABELS[b.band], finding: this.behaviorFinding(b.key, result.features, b.band), configDependent: b.key === 'credentials' && creditsCredentialAtPrior(result.dimensions) })),
+      behaviors: behaviorsFromDimensions(result.dimensions).map((b) => ({ ...b, definition: BEHAVIORS[b.key].definition, bandLabel: BAND_LABELS[b.band], finding: this.behaviorFinding(b.key, result.features, b.band), configDependent: b.key === 'credentials' && creditsCredentialAtPrior(result.dimensions) })),
       observations: describeObservations(result.features),
       workOn: this.workOn(result),
       suggestedActions: this.suggestedActions(result, employeeId),
@@ -704,6 +758,38 @@ export class RiskQueryService {
   async listGroups(organizationId: string) {
     const latest = await this.latestAggregate(organizationId, null);
     return latest ? this.groupRows(organizationId, latest.calculatedOn) : [];
+  }
+
+  /**
+   * The maturity of every group that may be shown today, over the chosen period (the window ends at the latest calculation, like the overview's). The rules of a curve
+   * are in group-history.ts: a group hidden today is not listed, a day measured on too few people is not a point. Cached like the overview, cleared with it.
+   */
+  async getGroupsHistory(organizationId: string, period: RiskPeriodKey) {
+    const key = `risk:organization:${organizationId}:groups-history-v1:${period}`;
+    const cached = await this.cache.get<Awaited<ReturnType<RiskQueryService['buildGroupsHistory']>>>(key);
+    if (cached) return cached;
+    const payload = await this.buildGroupsHistory(organizationId, period);
+    await this.cache.set(key, payload, CACHE_TTL_SECONDS);
+    return payload;
+  }
+
+  private async buildGroupsHistory(organizationId: string, period: RiskPeriodKey) {
+    const privacy = await this.privacyContext(organizationId);
+    const min = privacy.minGroupSize;
+    const latest = await this.latestAggregate(organizationId, null);
+    const empty = { period, minGroupSize: min, from: null as string | null, to: null as string | null, groups: [] as ReturnType<typeof buildGroupsHistory> };
+    if (!latest || privacy.org.verdict.suppressed) return empty;
+    const visible = Object.entries(privacy.groups).filter(([, g]) => !g.verdict.suppressed).map(([id]) => id);
+    if (visible.length === 0) return { ...empty, to: latest.calculatedOn };
+
+    const from = shiftDay(latest.calculatedOn, -RISK_PERIODS[period]);
+    const rows = await this.database.client
+      .select({ groupId: riskAggregateSnapshots.groupId, date: riskAggregateSnapshots.calculatedOn, score: riskAggregateSnapshots.score, measured: riskAggregateSnapshots.measuredCount, suppressed: riskAggregateSnapshots.suppressed })
+      .from(riskAggregateSnapshots)
+      .where(and(eq(riskAggregateSnapshots.organizationId, organizationId), eq(riskAggregateSnapshots.calculationVersion, MODEL), inArray(riskAggregateSnapshots.groupId, visible), gte(riskAggregateSnapshots.calculatedOn, from), isNotNull(riskAggregateSnapshots.score)))
+      .orderBy(asc(riskAggregateSnapshots.calculatedOn));
+    const groups = buildGroupsHistory(rows.map((r) => ({ groupId: r.groupId!, date: r.date, score: r.score, measured: r.measured, suppressed: r.suppressed })), new Set(visible), min);
+    return { period, minGroupSize: min, from, to: latest.calculatedOn, groups };
   }
 
   async getGroup(organizationId: string, groupId: string, period: RiskPeriodKey, canSeeIndividuals: boolean) {

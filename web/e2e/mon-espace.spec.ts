@@ -53,15 +53,38 @@ test('a link cut during the visit offers a new one at once', async ({ page }) =>
   await open(page, (method) => (method === 'POST' ? failure(410, 'INVALID') : null));
   await page.locator('section[aria-labelledby=next-action]').getByRole('button').click();
   await expect(page.getByRole('heading', { name: 'Ce lien n’est plus valide' })).toBeVisible();
-  await expect(page.getByLabel('Votre adresse e-mail professionnelle')).toBeVisible();
+  await expect(page.getByLabel('Adresse e-mail professionnelle')).toBeVisible();
 });
 
 test('an expired link says so and gives the same way back', async ({ page }) => {
   await open(page, (method) => (method === 'GET' ? failure(410, 'EXPIRED') : null));
   await expect(page.getByRole('heading', { name: 'Ce lien a expiré' })).toBeVisible();
-  await page.getByLabel('Votre adresse e-mail professionnelle').fill('camille@example.com');
+  await page.getByLabel('Adresse e-mail professionnelle').fill('camille@example.com');
   await page.getByRole('button', { name: 'Recevoir mon lien' }).click();
+  await expect(page.getByRole('heading', { name: 'Vérifiez votre boîte mail' })).toBeVisible();
   await expect(page.getByText('Si cette adresse est connue')).toBeVisible();
+});
+
+test('the entry page asks for the address gently, then says what happens next without claiming an e-mail was sent', async ({ page }) => {
+  let requests = 0;
+  await page.route('**/public/portal/request-link', (route) => { requests += 1; return route.fulfill({ status: 200, contentType: 'application/json', body: '{"requested":true}' }); });
+  await page.goto('/mon-espace');
+  await expect(page.getByRole('heading', { name: 'Retrouvez vos formations et vos certificats' })).toBeVisible();
+  await page.getByRole('button', { name: 'Recevoir mon lien' }).click();
+  await expect(page.getByText('Indiquez votre adresse e-mail professionnelle.')).toBeVisible();
+  await page.getByLabel('Adresse e-mail professionnelle').fill('camille@entreprise');
+  await page.getByRole('button', { name: 'Recevoir mon lien' }).click();
+  await expect(page.getByText('Cette adresse semble incomplète')).toBeVisible();
+  expect(requests).toBe(0);
+  await page.getByLabel('Adresse e-mail professionnelle').fill(' camille@example.com ');
+  await page.getByRole('button', { name: 'Recevoir mon lien' }).click();
+  await expect(page.getByRole('heading', { name: 'Vérifiez votre boîte mail' })).toBeVisible();
+  await expect(page.getByText('camille@example.com')).toBeVisible();
+  // A resend is a real second request, possible only after a short wait.
+  await expect(page.getByRole('button', { name: /Renvoyer le lien/ })).toHaveAttribute('aria-disabled', 'true');
+  await page.getByRole('button', { name: /Modifier/ }).click();
+  await expect(page.getByLabel('Adresse e-mail professionnelle')).toHaveValue('camille@example.com');
+  expect(requests).toBe(1);
 });
 
 test('a photo that is too large is refused before anything is sent', async ({ page }) => {

@@ -107,6 +107,15 @@ try {
   const groupCsv = (await api(`/risk/export.csv?period=90d&groupId=${big.id}`, { token: T })).text;
   ok(!/Maturité \(\/100\)/.test(groupCsv), 'and so is its export');
 
+  const hiddenGroupPage = await api(`/risk/groups/${big.id}?period=90d`, { token: T });
+  ok(hiddenGroupPage.body?.group?.name === `Cinq ${stamp}` && hiddenGroupPage.body.markers.length === 0 && hiddenGroupPage.body.priorityActions.length === 0 && hiddenGroupPage.body.behaviors === null, 'the page of a hidden group names the group and carries no event marker, no action, no behaviour');
+
+  const history = await api('/risk/groups/history?period=90d', { token: T });
+  ok(history.status === 200 && Array.isArray(history.body?.groups), 'the maturity of the groups over time answers');
+  ok(!history.body.groups.some((g) => [big.id, three.id, two.id].includes(g.groupId)) && ![big.id, three.id, two.id].some((id) => history.text.includes(id)), 'no hidden group appears in the history of groups, not even by id');
+  ok(history.body.groups.every((g) => g.points.every((p) => Object.keys(p).sort().join() === 'date,maturity')), 'a point carries a date and a maturity, nothing else');
+  ok((await fetch(`${API_URL}/risk/groups/history`)).status === 401, 'the history of groups requires a session');
+
   console.log('\nAccess: risk.view alone never reaches a person');
   const invited = await api('/users/invitations', { method: 'POST', token: T, body: { emails: [`rr-analyst-${stamp}@example.com`], role: 'ANALYST', permissionRevokes: [] } });
   const link = invited.body?.results?.[0]?._devAcceptUrl;
@@ -121,6 +130,8 @@ try {
   ok(analystOverview.status === 200 && !analystOverview.text.includes(people[0].id) && !/Rr\dTest|Rr\d@|@example\.com/.test(analystOverview.text) && analystOverview.body.individualAccess === false, 'the analyst overview holds no name, e-mail or id');
   const analystCenter = await api('/risk/action-center', { token: analyst });
   ok(analystCenter.status === 200 && analystCenter.body.items.every((i) => i.reviewHref === null) && !/@example\.com/.test(analystCenter.text), 'the analyst Action Center has no « voir les personnes » link and no identity');
+  const analystHistory = await api('/risk/groups/history?period=90d', { token: analyst });
+  ok(analystHistory.status === 200 && !/@example\.com|Rr\d/.test(analystHistory.text), 'the analyst history of groups holds no person')
   const analystCsv = await api('/risk/export.csv?period=90d', { token: analyst });
   ok(analystCsv.status === 200 && !/@example\.com|Rr\d/.test(analystCsv.text), 'the analyst direction report has no person');
   ok((await api('/risk/simulator', { token: T })).status === 404 && (await api('/risk/simulate', { method: 'POST', token: T, body: {} })).status === 404, 'the « Et si… ? » simulator routes are gone');

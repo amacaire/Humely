@@ -16,7 +16,8 @@ describe('renderCourseInviteEmail', () => {
   });
 
   it('is beyond reproach for people trained against phishing: no image, no tracking pixel, no script, a "legitimate e-mail" box', () => {
-    expect(mail.html).not.toMatch(/<img/i);
+    // The only image is Humely's logo, EMBEDDED in the message (cid:) — never a remote address a server could log.
+    expect([...mail.html.matchAll(/<img[^>]*src="([^"]*)"/gi)].map((m) => m[1])).toEqual(['cid:humely-logo@humely']);
     expect(mail.html).not.toMatch(/<script/i);
     expect(mail.html).not.toMatch(/<iframe/i);
     expect(mail.html).toContain('Comment savoir que cet e-mail est légitime');
@@ -37,7 +38,7 @@ describe('renderCourseInviteEmail — untrusted values', () => {
     const evil = '<script>alert(1)</script><img src=x onerror=alert(1)>';
     const mail = renderCourseInviteEmail({ ...base, orgName: evil, firstName: evil, courseTitle: evil, category: evil, description: evil });
     expect(mail.html).not.toContain('<script>alert(1)');
-    expect(mail.html).not.toMatch(/<img/i);
+    expect(mail.html).not.toMatch(/<img src=x/i);
     expect(mail.html).toContain('&lt;script&gt;');
   });
 

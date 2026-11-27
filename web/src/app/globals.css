@@ -183,3 +183,10 @@ body {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }
 }
+
+/* Side sheet of the individual follow-up (components/risk/people/PersonSheet.tsx): a short slide-in, and nothing at all for people who asked for less motion. */
+@keyframes pe-slide { from { transform: translateX(28px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes pe-veil { from { opacity: 0; } to { opacity: 1; } }
+.pe-slide { animation: pe-slide 0.22s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.pe-veil { animation: pe-veil 0.18s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .pe-slide, .pe-veil { animation: none; } }

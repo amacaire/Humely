@@ -1,202 +1,123 @@
 "use client";
 
-import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
-import { ChevronRight, Search, X } from 'lucide-react';
-import { Suspense, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { Lock, Search } from 'lucide-react';
+import { usePathname, useSearchParams } from 'next/navigation';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../../../../lib/api';
 import { useAuth } from '../../../../lib/auth-context';
-import { BAND_META, EVOLUTION_META, LEVEL_META, RISK_LEVELS, SUPPORT_META, SUPPORT_ORDER, relativeDays, type BehaviorKey, type EmployeeRow, type GroupRow, type SupportNeed } from '../../../../lib/risk';
+import type { EmployeeRow, GroupRow } from '../../../../lib/risk';
+import { activeFilters, hasFilters, parseQuery, toApiParams, toSearchParams, withoutFilter, type PeopleQuery, type PeopleSummary } from '../../../../lib/risk-people';
 import { EmptyState } from '../../../../components/analytics/EmptyState';
 import { Pagination } from '../../../../components/ui/Pagination';
-import { ConfidenceMeter } from '../../../../components/risk/ConfidenceMeter';
+import { PANEL } from '../../../../components/risk/risk-ui';
+import { PeopleFilters } from '../../../../components/risk/people/PeopleFilters';
+import { PeopleList } from '../../../../components/risk/people/PeopleList';
+import { PeopleOverview } from '../../../../components/risk/people/PeopleOverview';
+import { PersonSheet } from '../../../../components/risk/people/PersonSheet';
 import { PrivacyNote } from '../../../../components/risk/PrivacyNote';
-import { RiskLevelBadge } from '../../../../components/risk/RiskLevelBadge';
 
-type Summary = Record<SupportNeed, number> & { total: number };
-type ListResponse = { items: EmployeeRow[]; total: number; page: number; limit: number; calculatedOn: string | null; summary: Summary };
+type ListResponse = { items: EmployeeRow[]; total: number; page: number; limit: number; calculatedOn: string | null; summary?: PeopleSummary };
 
-const BEHAVIORS: Array<[BehaviorKey, string]> = [
-  ['recognize', 'Reconnaître les leurres'],
-  ['credentials', 'Protéger ses identifiants'],
-  ['report', 'Signaler les menaces'],
-  ['learn', 'Se former et progresser'],
-];
-
-function SupportChip({ need }: { need: SupportNeed }) {
-  return <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ring-inset ${SUPPORT_META[need].chip}`}>{SUPPORT_META[need].label}</span>;
-}
-
-function WorkOn({ person }: { person: EmployeeRow }) {
-  if (!person.workOn) return <span className="text-slate-400 dark:text-slate-500">{person.support.need === 'NOT_MEASURED' ? '—' : 'Rien de prioritaire'}</span>;
-  const band = BAND_META[person.workOn.band];
-  return <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5"><span className="font-medium text-slate-700 dark:text-slate-200">{person.workOn.label}</span><span className={`text-[11px] font-semibold ${band.text}`}>{band.label}</span></span>;
-}
-
+/**
+ * Accompagnement individuel: who needs support, which behaviour to work on, how things move — to help people progress, never to rank them. The page is its address:
+ * every filter, the order, the page and the open person live in the URL, so a view can be shared, reloaded, and is still there after opening a person and coming back.
+ * (Each request for the list is a nominative consultation recorded in the audit log: nothing refetches on focus, and the search waits for a pause in typing.)
+ */
 function EmployeesRisk() {
   const params = useSearchParams();
+  const pathname = usePathname();
   const { hasPermission } = useAuth();
-  const [level, setLevel] = useState(params.get('level') ?? '');
-  const [trend, setTrend] = useState('');
-  const [groupId, setGroupId] = useState(params.get('groupId') ?? '');
-  // Coming from an Action Center item: the list is restricted, server-side, to the people behind that finding.
-  const [rule, setRule] = useState(params.get('rule') ?? '');
-  const [behavior, setBehavior] = useState('');
-  const [support, setSupport] = useState(params.get('support') ?? '');
-  const [sort, setSort] = useState('priority');
-  const [search, setSearch] = useState('');
-  const [searchInput, setSearchInput] = useState('');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const query = new URLSearchParams({ page: String(page), limit: String(pageSize), sort });
-  if (level) query.set('level', level);
-  if (trend) query.set('trend', trend);
-  if (groupId) query.set('groupId', groupId);
-  if (behavior) query.set('behavior', behavior);
-  if (support) query.set('support', support);
-  if (rule) query.set('rule', rule);
-  if (search) query.set('search', search);
-
   const allowed = hasPermission('risk.individual.view');
-  const { data, isLoading, isError } = useQuery<ListResponse>({ queryKey: ['risk', 'employees', query.toString()], queryFn: () => apiFetch(`/risk/employees?${query}`), enabled: allowed, placeholderData: (previous) => previous });
-  const { data: groups = [] } = useQuery<GroupRow[]>({ queryKey: ['risk', 'groups'], queryFn: () => apiFetch('/risk/groups'), enabled: allowed });
+  // The address is the source of the view, but it is written with the browser's own history API: a change of filter must not be a navigation (the router would
+  // fetch the page again from the server for each click). Back / forward are read back from the address.
+  const [query, setQuery] = useState<PeopleQuery>(() => parseQuery(params));
+  const [searchEpoch, setSearchEpoch] = useState(0);
+  // A link to this page from elsewhere (the menu) changes the address under us: follow it — but never our own writes, which already equal the state.
+  const paramsKey = params.toString();
+  const [seenParams, setSeenParams] = useState(paramsKey);
+  if (seenParams !== paramsKey) {
+    setSeenParams(paramsKey);
+    const incoming = parseQuery(params);
+    if (toSearchParams(incoming).toString() !== toSearchParams(query).toString()) { setQuery(incoming); setSearchEpoch((n) => n + 1); }
+  }
+  // The sheet was opened from this list (a new history entry): closing it goes back; opened from a shared link, closing just takes the person out of the address.
+  const openedHere = useRef(false);
+  useEffect(() => {
+    const onPop = () => { setQuery(parseQuery(new URLSearchParams(window.location.search))); setSearchEpoch((n) => n + 1); };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
-  const onSearch = (value: string) => {
-    setSearchInput(value);
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => { setSearch(value); setPage(1); }, 300);
-  };
-  const change = (setter: (v: string) => void) => (e: React.ChangeEvent<HTMLSelectElement>) => { setter(e.target.value); setPage(1); };
-  const select = 'h-10 min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-violet-300 focus:ring-2 focus:ring-violet-400/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300';
-  const filtering = Boolean(level || trend || groupId || behavior || support || search || rule);
-  const reset = () => { setLevel(''); setTrend(''); setGroupId(''); setBehavior(''); setSupport(''); setRule(''); setSearch(''); setSearchInput(''); setPage(1); };
+  const go = useCallback((next: PeopleQuery, mode: 'push' | 'replace' = 'replace') => {
+    const qs = toSearchParams(next).toString();
+    const url = qs ? `${pathname}?${qs}` : pathname;
+    setQuery(next);
+    if (mode === 'push') window.history.pushState(null, '', url); else window.history.replaceState(null, '', url);
+  }, [pathname]);
+  const change = (patch: Partial<PeopleQuery>) => go({ ...query, ...patch });
+
+  const { data, isLoading, isError, isFetching } = useQuery<ListResponse>({
+    queryKey: ['risk', 'employees', toApiParams(query).toString()],
+    queryFn: () => apiFetch(`/risk/employees?${toApiParams(query)}`),
+    enabled: allowed,
+    placeholderData: keepPreviousData,
+    refetchOnWindowFocus: false,
+    staleTime: 30_000,
+  });
+  const { data: groups = [] } = useQuery<GroupRow[]>({ queryKey: ['risk', 'groups'], queryFn: () => apiFetch('/risk/groups'), enabled: allowed, refetchOnWindowFocus: false });
 
   if (!allowed) return <EmptyState icon={Search} title="Accès restreint" description="Vous n’avez pas la permission de consulter les évaluations individuelles." />;
 
+  const filters = activeFilters(query, groups);
+  const items = data?.items ?? [];
+  const index = query.person ? items.findIndex((p) => p.employeeId === query.person) : -1;
+  const hrefFor = (person: EmployeeRow) => { const qs = toSearchParams({ ...query, person: person.employeeId }).toString(); return `${pathname}?${qs}`; };
+  const close = () => { if (openedHere.current) { openedHere.current = false; window.history.back(); } else go({ ...query, person: '' }); };
+  const remove = (key: keyof PeopleQuery | 'all') => { if (key === 'search' || key === 'all') setSearchEpoch((n) => n + 1); go(withoutFilter(query, key)); };
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <header className="min-w-0">
         <h2 className="text-3xl font-bold tracking-tight text-slate-950 dark:text-slate-100">Accompagnement individuel</h2>
-        <p className="mt-1.5 max-w-3xl text-sm leading-6 text-slate-500 dark:text-slate-400">Comprendre les comportements observés, repérer qui a besoin d’un accompagnement et mesurer les progrès de chacun. Une évaluation décrit des comportements en simulation : elle aide à accompagner, elle ne juge pas la personne.</p>
+        <p className="mt-1.5 max-w-2xl text-sm leading-6 text-slate-600 dark:text-slate-400">Comprenez les comportements observés, identifiez les besoins d’accompagnement et suivez les progrès de vos collaborateurs.</p>
+        <p className="mt-2.5 flex max-w-2xl items-start gap-2 text-[13px] leading-5 text-slate-700 dark:text-slate-300"><Lock size={13} aria-hidden className="mt-1 shrink-0 text-slate-500" />Une évaluation décrit des comportements en simulation. Elle aide à accompagner, elle ne juge pas la personne.</p>
       </header>
 
-      {/* The shape of the whole population by need of support: also the quickest filter. */}
-      {data?.summary && (
-        <div role="group" aria-label="Filtrer par besoin d’accompagnement" className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => { setSupport(''); setPage(1); }} aria-pressed={support === ''} className={`inline-flex min-h-9 items-center gap-2 rounded-full border px-3.5 text-xs font-semibold outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${support === '' ? 'border-slate-900 bg-slate-900 text-white dark:border-violet-600 dark:bg-violet-600' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'}`}>Toutes<span className="tabular-nums opacity-80">{data.summary.total}</span></button>
-          {SUPPORT_ORDER.map((need) => (
-            <button key={need} type="button" onClick={() => { setSupport(support === need ? '' : need); setPage(1); }} aria-pressed={support === need} className={`inline-flex min-h-9 items-center gap-2 rounded-full border px-3.5 text-xs font-semibold outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${support === need ? 'border-slate-900 bg-slate-900 text-white dark:border-violet-600 dark:bg-violet-600' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'}`}>{SUPPORT_META[need].label}<span className="tabular-nums opacity-80">{data.summary[need]}</span></button>
-          ))}
-        </div>
-      )}
+      {data?.summary ? <PeopleOverview summary={data.summary} query={query} onFilter={change} /> : isLoading ? <div role="status" aria-label="Chargement" className="h-60 animate-pulse rounded-2xl bg-slate-100 motion-reduce:animate-none dark:bg-slate-800" /> : null}
 
-      <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_2px_10px_rgba(15,23,42,0.025)] dark:border-slate-800 dark:bg-slate-900">
-        {rule && (
-          <p className="inline-flex flex-wrap items-center gap-2 rounded-full bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-800 ring-1 ring-inset ring-violet-200 dark:bg-violet-500/15 dark:text-violet-200 dark:ring-violet-500/30">
-            Personnes concernées par une action prioritaire
-            <button type="button" onClick={() => { setRule(''); setPage(1); }} className="inline-flex items-center gap-1 rounded-full px-1.5 text-violet-700 hover:bg-violet-100 dark:text-violet-300 dark:hover:bg-violet-500/20" aria-label="Retirer ce filtre"><X size={12} aria-hidden />Retirer</button>
-          </p>
-        )}
-        <div className="relative">
-          <Search size={15} aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
-          <input type="search" value={searchInput} onChange={(e) => onSearch(e.target.value)} placeholder="Nom ou adresse e-mail…" aria-label="Rechercher une personne" className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm text-slate-800 outline-none focus:border-violet-300 focus:ring-2 focus:ring-violet-400/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200" />
-        </div>
-        {/* Two per row on a phone, one line from lg up. */}
-        <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
-          <select value={level} onChange={change(setLevel)} className={select} aria-label="Niveau de l’indice de risque">
-            <option value="">Tous les niveaux de risque</option>
-            {RISK_LEVELS.map((l) => <option key={l} value={l}>Risque {LEVEL_META[l].label.toLowerCase()}</option>)}
-            <option value="UNMEASURED">Non mesurés</option>
-          </select>
-          <select value={trend} onChange={change(setTrend)} className={select} aria-label="Évolution">
-            <option value="">Toutes les évolutions</option>
-            <option value="IMPROVING">En progression</option>
-            <option value="STABLE">Stable</option>
-            <option value="DETERIORATING">En recul</option>
-          </select>
-          <select value={groupId} onChange={change(setGroupId)} className={select} aria-label="Groupe">
-            <option value="">Tous les groupes</option>
-            {groups.map((g) => <option key={g.groupId} value={g.groupId}>{g.name}</option>)}
-          </select>
-          <select value={behavior} onChange={change(setBehavior)} className={select} aria-label="Comportement à travailler">
-            <option value="">Tous les comportements</option>
-            {BEHAVIORS.map(([k, label]) => <option key={k} value={k}>À renforcer : {label}</option>)}
-          </select>
-          <select value={sort} onChange={change(setSort)} className={`${select} col-span-2 lg:col-span-1`} aria-label="Trier par">
-            <option value="priority">Par besoin d’accompagnement</option>
-            <option value="score">Par indice de risque</option>
-            <option value="name">Par nom</option>
-            <option value="lastAssessment">Par dernière évaluation</option>
-          </select>
-        </div>
-      </div>
+      <PeopleFilters query={query} groups={groups} filters={filters} total={data ? data.total : null} population={data?.summary?.total ?? null} onChange={change} onRemove={remove} searchEpoch={searchEpoch} />
 
-      {isLoading && <div role="status" aria-label="Chargement des personnes" className="h-64 animate-pulse rounded-2xl bg-slate-100 motion-reduce:animate-none dark:bg-slate-800" />}
       {isError && <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">Impossible de charger la liste. Rechargez la page ; si le problème persiste, contactez le support.</div>}
-      {data && (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-          <p aria-live="polite">{data.total} personne{data.total > 1 ? 's' : ''}{filtering ? ' correspondant à ces filtres' : ''}</p>
-          {filtering && <button type="button" onClick={reset} className="font-semibold text-violet-700 hover:underline dark:text-violet-300">Réinitialiser les filtres</button>}
-        </div>
-      )}
+      {isLoading && !data && <div role="status" aria-label="Chargement des personnes" className="h-72 animate-pulse rounded-2xl bg-slate-100 motion-reduce:animate-none dark:bg-slate-800" />}
+
       {data && data.items.length === 0 && (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center dark:border-slate-700 dark:bg-slate-900">
-          <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">{filtering ? 'Aucune personne ne correspond à ces filtres.' : 'Aucune personne mesurée pour le moment.'}</p>
-          {filtering ? <button type="button" onClick={reset} className="mt-3 inline-flex min-h-10 items-center rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">Réinitialiser les filtres</button> : <p className="mx-auto mt-1 max-w-md text-sm text-slate-500 dark:text-slate-400">Les évaluations apparaissent après les premières simulations ou formations.</p>}
+        <div className={`${PANEL} border-dashed px-6 py-12 text-center`}>
+          <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">{hasFilters(query) ? 'Aucune personne ne correspond à ces critères.' : 'Aucune personne pour le moment.'}</p>
+          {hasFilters(query)
+            ? <button type="button" onClick={() => remove('all')} className="mt-3 inline-flex min-h-10 items-center rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">Réinitialiser les filtres</button>
+            : <p className="mx-auto mt-1 max-w-md text-sm text-slate-600 dark:text-slate-400">Les personnes apparaissent ici dès qu’elles sont ajoutées à l’organisation ; leur évaluation, après les premières simulations ou formations.</p>}
         </div>
       )}
 
       {data && data.items.length > 0 && (
-        <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_2px_10px_rgba(15,23,42,0.025)] dark:border-slate-800 dark:bg-slate-900">
-          {/* Desktop: a table. Phone: the same people as a list, name first. */}
-          <table className="hidden w-full table-fixed text-left text-sm lg:table">
-            <caption className="sr-only">Personnes et besoin d’accompagnement</caption>
-            <thead className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
-              <tr>
-                <th scope="col" className="w-[19%] px-4 py-3">Personne</th>
-                <th scope="col" className="w-[15%] px-4 py-3">Accompagnement</th>
-                <th scope="col" className="w-[13%] px-4 py-3">Indice de risque<span className="block text-[10px] font-normal text-slate-400">plus bas = mieux</span></th>
-                <th scope="col" className="w-[11%] px-4 py-3">Évolution</th>
-                <th scope="col" className="w-[19%] px-4 py-3">Comportement à travailler</th>
-                <th scope="col" className="px-4 py-3">Pourquoi</th>
-                <th scope="col" className="w-[9%] px-4 py-3">Évaluée</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {data.items.map((e) => (
-                <tr key={e.employeeId} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                  <td className="max-w-0 px-4 py-3"><Link href={`/risk/employees/${e.employeeId}`} className="block truncate font-semibold text-slate-900 outline-none hover:text-violet-700 focus-visible:underline dark:text-slate-100 dark:hover:text-violet-300">{e.name}</Link>{e.email && <span className="block truncate text-xs text-slate-500 dark:text-slate-400">{e.email}</span>}</td>
-                  <td className="px-4 py-3"><SupportChip need={e.support.need} /></td>
-                  <td className="px-4 py-3"><span className="inline-flex items-center gap-2"><span className="w-6 font-semibold tabular-nums text-slate-900 dark:text-slate-100">{e.score ?? '—'}</span><RiskLevelBadge level={e.riskLevel} dataState={e.dataState} size="sm" /></span><span className="mt-1 flex items-center gap-1.5"><ConfidenceMeter confidence={e.confidence} showLabel={false} /><span className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">fiabilité {e.confidence} %</span></span></td>
-                  <td className="px-4 py-3 text-xs font-medium text-slate-600 dark:text-slate-300"><span className={EVOLUTION_META[e.evolution].tone === 'good' ? 'text-emerald-700 dark:text-emerald-300' : EVOLUTION_META[e.evolution].tone === 'bad' ? 'text-orange-700 dark:text-orange-300' : ''}><span aria-hidden>{EVOLUTION_META[e.evolution].symbol}</span> {EVOLUTION_META[e.evolution].label}</span></td>
-                  <td className="px-4 py-3 text-xs"><WorkOn person={e} /></td>
-                  <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-400">{e.topFactor?.label ?? <span className="text-slate-400 dark:text-slate-500">—</span>}</td>
-                  <td className="px-4 py-3 text-xs text-slate-500 dark:text-slate-400">{relativeDays(e.lastAssessmentAt)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <ul className="divide-y divide-slate-100 lg:hidden dark:divide-slate-800">
-            {data.items.map((e) => (
-              <li key={e.employeeId}>
-                <Link href={`/risk/employees/${e.employeeId}`} className="flex items-center gap-3 px-4 py-3 outline-none focus-visible:bg-slate-50 dark:focus-visible:bg-slate-800">
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold text-slate-900 dark:text-slate-100">{e.name}</span>
-                    <span className="mt-1.5 flex flex-wrap items-center gap-2"><SupportChip need={e.support.need} /><span className="text-xs tabular-nums text-slate-600 dark:text-slate-300">Indice {e.score ?? '—'}</span></span>
-                    {e.workOn && <span className="mt-1 block truncate text-xs text-slate-500 dark:text-slate-400">À travailler : {e.workOn.label}</span>}
-                  </span>
-                  <ChevronRight size={16} aria-hidden className="shrink-0 text-slate-300 dark:text-slate-600" />
-                </Link>
-              </li>
-            ))}
-          </ul>
-          <Pagination page={page} pageSize={pageSize} total={data.total} onPageChange={setPage} onPageSizeChange={(size) => { setPageSize(size); setPage(1); }} />
+        <div className={`space-y-3 transition-opacity duration-150 motion-reduce:transition-none ${isFetching ? 'opacity-70' : ''}`} aria-busy={isFetching}>
+          <PeopleList items={data.items} sort={query.sort} hrefFor={hrefFor} selectedId={query.person} onOpen={(person) => { openedHere.current = true; go({ ...query, person: person.employeeId }, 'push'); }} />
+          {(data.total > query.limit || query.page > 1) && <div className={PANEL}><Pagination page={query.page} pageSize={query.limit} total={data.total} onPageChange={(page) => change({ page })} onPageSizeChange={(limit) => change({ limit, page: 1 })} /></div>}
         </div>
       )}
       <PrivacyNote individual />
+
+      {query.person && (
+        <PersonSheet
+          key="sheet"
+          row={index >= 0 ? items[index] : null}
+          personId={query.person}
+          position={index >= 0 ? { index, total: data?.total ?? items.length, previous: items[index - 1] ?? null, next: items[index + 1] ?? null } : null}
+          onClose={close}
+          onNavigate={(id) => go({ ...query, person: id })}
+        />
+      )}
     </div>
   );
 }

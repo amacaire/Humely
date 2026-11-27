@@ -40,7 +40,7 @@ describe('renderCampaignReportEmail', () => {
   });
 
   it('no image, no tracking pixel, no script — an admin-facing notification, still held to the same bar', () => {
-    expect(mail.html).not.toMatch(/<img/i);
+    expect(mail.html.match(/<img[^>]*src="(?!cid:humely-logo@humely")/gi)).toBeNull(); // only Humely's embedded logo
     expect(mail.html).not.toMatch(/<script/i);
     expect(mail.html).not.toMatch(/<iframe/i);
   });
@@ -54,7 +54,7 @@ describe('renderCampaignReportEmail', () => {
     const evil = '<script>alert(1)</script><img src=x onerror=alert(1)>';
     const injected = renderCampaignReportEmail({ ...base, orgName: evil, campaignName: evil });
     expect(injected.html).not.toContain('<script>alert(1)');
-    expect(injected.html).not.toMatch(/<img/i);
+    expect(injected.html).not.toMatch(/<img src=x/i);
   });
 
   it('refuses an unsafe URL rather than embedding it', () => {

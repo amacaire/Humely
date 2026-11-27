@@ -1,3 +1,4 @@
+import { withInlineLogoForPreview } from '../common/email-kit/humely-logo';
 import { BrandingService } from '../organizations/branding.service';
 import { Injectable, Logger } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
@@ -36,7 +37,9 @@ export class CourseInviteService {
 
   /** What a person would receive — rendered with an example first name and link, for the assignment dialog's preview. */
   preview(data: Omit<CourseInviteData, 'firstName' | 'url'>) {
-    return renderCourseInviteEmail({ ...data, firstName: 'Camille', url: `${appBaseUrl()}/cours/exemple-de-lien-personnel` });
+    // Shown in an iframe of the app, which cannot resolve `cid:`: Humely's mark is inlined for the preview only (the sent message embeds it as an attachment).
+    const mail = renderCourseInviteEmail({ ...data, firstName: 'Camille', url: `${appBaseUrl()}/cours/exemple-de-lien-personnel` });
+    return { ...mail, html: withInlineLogoForPreview(mail.html) };
   }
 
   /** Marks the jobs PENDING (awaited, so the caller's response is truthful), then delivers them in the background. */

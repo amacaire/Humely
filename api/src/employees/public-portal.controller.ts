@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Delete, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Put, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
-import { IsBoolean, IsEmail, MaxLength } from 'class-validator';
+import { IsBoolean, IsEmail, IsOptional, Matches, MaxLength } from 'class-validator';
 import type { Response } from 'express';
 import { LeagueComplianceService } from '../gamification/league-compliance.service';
 import { CertificatePdfService } from '../training/certificate-pdf.service';
@@ -24,6 +24,11 @@ class RequestLinkDto {
   @IsEmail()
   @MaxLength(255)
   email!: string;
+
+  /** The organisation the person comes from (the `o` hint of the entry page): public, optional, and only ever narrows the request. */
+  @IsOptional()
+  @Matches(/^[a-z0-9][a-z0-9-]{0,119}$/, { message: 'Organisation invalide.' })
+  organization?: string;
 }
 
 class SetLeagueParticipationDto {
@@ -48,7 +53,7 @@ export class PublicPortalController {
   @HttpCode(200)
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   requestLink(@Body() body: RequestLinkDto) {
-    return this.portal.requestLinkByEmail(body.email);
+    return this.portal.requestLinkByEmail(body.email, body.organization);
   }
 
   @Get(':token')

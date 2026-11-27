@@ -162,6 +162,8 @@ export type EmployeeRow = {
   riskLevelLabel: string | null;
   maturity: number | null;
   confidence: number;
+  /** How far THIS reading can be trusted, from the model's own cut-offs (set by the server — never re-derived in the browser). NONE = never measured. */
+  reliability: 'HIGH' | 'MEDIUM' | 'LOW' | 'NONE';
   dataState: DataState;
   trend: RiskTrend;
   evolution: Evolution;
@@ -175,6 +177,32 @@ export type EmployeeRow = {
   topFactor: { type: string; label: string } | null;
   lastAssessmentAt: string | null;
   nextAction: { title: string; label: string; href: string; ruleCode: string } | null;
+};
+
+/** One behaviour of ONE person, with what was observed (counts over 90 days — never a judgement). A behaviour not measured is not a weak one. */
+export type ProfileBehavior = { key: BehaviorKey; label: string; definition: string; mastery: number | null; band: MasteryBand; bandLabel: string; finding: string; configDependent?: boolean };
+
+/** The individual evaluation (`GET /risk/employees/:id`): each read of it is a nominative consultation, recorded in the audit log. */
+export type EmployeeProfile = {
+  state: DataState;
+  employee: { id: string; name: string; email: string; groups: Array<{ id: string; name: string }> };
+  model: { name: string };
+  current: { score: number | null; maturity: number | null; evolution: Evolution; riskLevel: RiskLevel | null; confidence: number; reliability?: 'HIGH' | 'MEDIUM' | 'LOW' | 'NONE'; dataState: DataState; dataQuality: string; trend: string; trendChange: number | null; trendWindowDays: number | null; previousScore: number | null; momentum: Momentum; lastAssessmentAt: string | null; exposureCount: number } | null;
+  history: Array<{ date: string; score: number | null; maturity: number | null; confidence?: number }>;
+  support: { need: SupportNeed; label: string } | null;
+  behaviors: ProfileBehavior[] | null;
+  observations: string[];
+  workOn: { key: BehaviorKey; label: string; band: MasteryBand } | null;
+  suggestedActions: Array<{ code: string; label: string; href: string | null }>;
+  riskDrivers: Driver[];
+  /** Every factor the model weighed for this person, both directions (the server sends them all; the screen used to show only the top three of each). */
+  allFactors?: Array<Driver & { periodDays?: number }>;
+  positiveSignals: Array<Driver & { count?: number }>;
+  recommendations: Recommendation[];
+  combinations: Combination[];
+  movements: ScoreMovement[];
+  timeline: Array<{ at: string; kind: string; label: string; detail?: string }>;
+  interventions: Array<{ id: string; status: string; startedAt: string; completedAt: string | null; outcome: { significance: string; beforeScore: number | null; afterScore: number | null; riskReduction: number | null; measurementWindowDays: number } | null }>;
 };
 
 export type GroupRow = {
@@ -198,6 +226,15 @@ export type GroupRow = {
   workOn: { key: BehaviorKey; label: string; band: MasteryBand } | null;
 };
 
+/** The maturity of each group that may be shown today, over a period (`/risk/groups/history`). Only a date and a maturity per point: no count, no name. */
+export type GroupsHistory = {
+  period: RiskPeriodKey;
+  minGroupSize: number;
+  from: string | null;
+  to: string | null;
+  groups: Array<{ groupId: string; points: Array<{ date: string; maturity: number }> }>;
+};
+
 export type Overview = {
   /** Set by the server for an organisation whose offer has the global score and its trend only (no `risk.detail`): every detail field is then absent. */
   lite?: boolean;
@@ -207,6 +244,8 @@ export type Overview = {
   state: DataState | 'SUPPRESSED';
   period: RiskPeriodKey;
   scope: 'ORGANIZATION' | 'GROUP';
+  /** Set when the figures are the ones of one group (`/risk/groups/:id`): who it is about. */
+  group?: { id: string; name: string };
   /** True when nothing collective may be shown: too few measured people, or a group deducible from other figures. */
   suppressed?: boolean;
   suppressedReason?: 'TOO_FEW' | 'COMPLEMENT' | null;
@@ -265,8 +304,14 @@ export const PRIORITY_META: Record<PriorityBand, { label: string; icon: LucideIc
   LOW: { label: 'Faible', icon: Info, chip: 'bg-slate-100 text-slate-600 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700', dot: 'bg-slate-400' },
 };
 
+/** What kind of finding it is: a behaviour to strengthen, the measure itself, a fact from outside, or good news (set by the server). */
+export type ActionNature = 'BEHAVIOR' | 'MEASURE' | 'EXTERNAL' | 'POSITIVE';
+
+export const BEHAVIOR_LABEL: Record<BehaviorKey, string> = { recognize: 'Reconnaître les leurres', credentials: 'Protéger ses identifiants', report: 'Signaler les menaces', learn: 'Se former et progresser' };
+
 export type ActionItem = {
   key: string;
+  nature: ActionNature;
   source: 'RULE' | 'COMBINATION' | 'ORGANIZATION' | 'EXPOSURE';
   code: string;
   title: string;
@@ -286,6 +331,9 @@ export type ActionItem = {
   reviewHref: string | null;
 };
 
+export type SnoozedAction = { code: string; title: string; behavior: BehaviorKey | null; snoozedAt: string; snoozedUntil: string };
+export type ResolvedAction = { title: string; closedAt: string; ruleCode: string; behavior: BehaviorKey | null };
+
 export type ActionCenterData = {
   calculatedOn: string | null;
   /** The organisation's confidentiality threshold (Paramètres → Human Risk) — quoted by the page, never a fixed 5. */
@@ -294,7 +342,9 @@ export type ActionCenterData = {
   measured: number | null;
   bands: Record<PriorityBand, number>;
   items: ActionItem[];
-  resolved: Array<{ title: string; closedAt: string; ruleCode: string }>;
+  /** Set aside for 30 days by an administrator: neither active nor resolved. */
+  snoozed: SnoozedAction[];
+  resolved: ResolvedAction[];
   suppressed: boolean;
   /** The coverage of the measure: its own block, never part of the ranking of actions. */
   dataQuality: CoverageBlock;

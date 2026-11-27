@@ -18,7 +18,7 @@ Humely **mesure le risque humain collectivement ET individuellement**, pour **co
 - **Analyste (ANALYST)** : suit la maturité, les comportements et les groupes. Ne voit **pas** les évaluations individuelles (permission `risk.individual.view` distincte) et ne peut pas les obtenir par l'API.
 - **Direction** : lit la maturité, l'évolution et le « Rapport direction » (PDF/CSV agrégé, sans donnée individuelle).
 
-Groupe de menu **Risque** : **Vue d'ensemble** (`/risk`), **Actions prioritaires** (`/risk/actions`), **Accompagnement individuel** (`/risk/employees` et `/risk/employees/[id]`, permission individuelle), **Groupes** (`/risk/groups`) et **Fuites de données** (`/risk/exposure`).
+Groupe de menu **Risque** : **Vue d'ensemble** (`/risk`), **Actions prioritaires** (`/risk/actions`), **Accompagnement individuel** (`/risk/employees` et `/risk/employees/[id]`, permission individuelle), **Groupes** (`/risk/groups` : synthèse en une phrase, comparaison classée sur l'échelle 0–100 avec repère de l'organisation, comportements à renforcer regroupés, groupes sans données à part avec la seule raison ; composants dans `web/src/components/risk/groups/`, logique pure dans `web/src/lib/risk-groups.ts`) et **Fuites de données** (`/risk/exposure`).
 
 La vue d'ensemble répond en cinq secondes, dans cet ordre :
 

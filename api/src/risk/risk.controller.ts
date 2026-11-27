@@ -141,6 +141,8 @@ export class RiskController {
   async dismiss(@Req() req: Req, @Param('id', LooseUuidPipe) id: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const result = await this.recommendations.dismiss(organizationId, id, req.user!.sub);
+    // The action centre and the dashboard are cached for five minutes: without this, the finding that was just set aside would stay on screen.
+    await this.insights.invalidate(organizationId);
     await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'RISK_RECOMMENDATION_DISMISSED', resourceType: 'risk_recommendation', resourceId: id });
     return result;
   }
@@ -159,6 +161,7 @@ export class RiskController {
     @Query('dimension') dimension?: string,
     @Query('behavior') behavior?: string,
     @Query('support') support?: string,
+    @Query('reliability') reliability?: string,
     @Query('sort') sort?: string,
     @Query('rule') rule?: string,
   ) {
@@ -173,6 +176,7 @@ export class RiskController {
       dimension,
       behavior,
       support,
+      reliability: reliability === 'LOW' ? 'LOW' : undefined,
       sort: (SORTS as readonly string[]).includes(sort ?? '') ? (sort as EmployeeListFilters['sort']) : undefined,
     };
     // An Action Center item resolved to its people on the server; an unknown code simply matches nobody.
@@ -186,7 +190,7 @@ export class RiskController {
       actorEmail: req.user!.email,
       action: 'RISK_INDIVIDUAL_LIST_VIEWED',
       resourceType: 'risk_individual_list',
-      metadata: { resultCount: result.items.length, total: result.total, page: result.page, filters: { level, trend, support, behavior, groupId, rule, search: Boolean(search) }, scoped: filters.scopedIds !== null },
+      metadata: { resultCount: result.items.length, total: result.total, page: result.page, filters: { level, trend, support, reliability: filters.reliability, behavior, groupId, rule, search: Boolean(search) }, scoped: filters.scopedIds !== null },
     });
     return result;
   }
@@ -211,6 +215,14 @@ export class RiskController {
   @RequirePermissions('risk.view')
   groups(@Req() req: Req) {
     return this.query.listGroups(this.tenantService.requireTenantId(req.user));
+  }
+
+  /** The maturity of each group over time (groups that may be shown today only; no count, no name). Declared before `groups/:groupId` so « history » is never read as an id. */
+  @Get('groups/history')
+  @RequireFeature('risk.detail')
+  @RequirePermissions('risk.view')
+  groupsHistory(@Req() req: Req, @Query('period') period?: string) {
+    return this.query.getGroupsHistory(this.tenantService.requireTenantId(req.user), parsePeriod(period));
   }
 
   @Get('groups/:groupId')

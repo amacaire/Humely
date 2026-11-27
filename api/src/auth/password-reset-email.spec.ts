@@ -8,7 +8,8 @@ describe('password reset e-mails', () => {
     expect(mail.text).toContain('https://app.humely.io/reset-password?token=abc_DEF-123');
     expect(mail.text).toContain('pendant 30 minutes');
     expect(mail.text).toContain('ignorez cet e-mail');
-    expect(mail.html).not.toMatch(/<img|<script/);
+    expect(mail.html.match(/<img[^>]*src="(?!cid:humely-logo@humely")/gi)).toBeNull();
+    expect(mail.html).not.toMatch(/<script/);
   });
   it('refuses a link that is not a plain http(s) URL', () => {
     expect(() => renderPasswordResetEmail({ url: 'javascript:alert(1)', minutes: 30 })).toThrow();

@@ -110,13 +110,14 @@ describe('Organisation logo (branding)', () => {
     expect(isPrintableLogo(null)).toBe(false);
   });
 
-  it('the course e-mail embeds the logo inline (cid:), never as a remote image, and keeps the wordmark without it', () => {
+  it('the course e-mail embeds the logo inline (cid:), never as a remote image, and shows the Humely mark, embedded the same way, without it', () => {
     const base = { orgName: 'Acme', firstName: 'Camille', courseTitle: 'Phishing', url: 'https://app.example.com/cours/t' };
     const withLogo = renderCourseInviteEmail({ ...base, logoCid: EMAIL_LOGO_CID }).html;
     expect(withLogo).toContain(`src="cid:${EMAIL_LOGO_CID}"`);
     expect(withLogo).toContain('alt="Acme"');
     expect(withLogo).not.toMatch(/<img[^>]+src="https?:/);
-    expect(renderCourseInviteEmail(base).html).not.toContain('<img');
+    // Without an organisation logo the message carries Humely's own mark, embedded the same way — still nothing remote.
+    expect([...renderCourseInviteEmail(base).html.matchAll(/<img[^>]*src="([^"]*)"/gi)].map((m) => m[1])).toEqual(['cid:humely-logo@humely']);
   });
 
   it('the League recap embeds the logo the same way', () => {
@@ -220,7 +221,7 @@ describe('Security alert e-mail', () => {
     expect(m.subject).toBe('[Sécurité] Acme <script> · Double authentification n’est plus obligatoire');
     expect(m.html).toContain('Acme &lt;script&gt;');
     expect(m.html).toContain('owner@acme.fr');
-    expect(m.html).not.toMatch(/<img/);
+    expect(m.html.match(/<img[^>]*src="(?!cid:humely-logo@humely")/gi)).toBeNull();
     expect(m.text).toContain('https://app.example.com/settings/organization/security');
     expect(() => renderSecurityAlertEmail({ orgName: 'A', title: 't', lines: [], actorEmail: 'a@b.c', at: new Date(), url: 'javascript:alert(1)' })).toThrow();
   });

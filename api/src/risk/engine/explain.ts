@@ -45,24 +45,33 @@ export const factorLabel = (type: string) => FACTOR_LABELS[type] ?? type;
 
 const pointsWord = (n: number) => `${Math.abs(n)} point${Math.abs(n) > 1 ? 's' : ''}`;
 
+/** The evolution quoted by the summary: SAME figure as the headline (maturity points over the period the reader chose, null when the two readings cannot be compared). */
+export interface SummaryChange {
+  /** Maturity points gained (+) or lost (−) — higher is better. */
+  points: number;
+  days: number;
+}
+
 export interface SummaryInput {
   current: AggregateRiskResult;
-  change30: number | null;
+  change: SummaryChange | null;
   topRiskDrivers?: RiskDriverAggregate[];
   positiveDrivers?: RiskDriverAggregate[];
 }
 
 /** Template-based, built exclusively from the numbers we hold — nothing is invented. Reads the maturity (100 − risk index) and the four behaviours. */
-export function buildExecutiveSummary({ current, change30 }: SummaryInput): string {
+export function buildExecutiveSummary({ current, change }: SummaryInput): string {
   const maturity = maturityOf(current.score);
   if (current.dataState === 'NO_DATA' || maturity === null) {
     return 'Pas encore assez de données pour estimer la maturité cyber humaine. Lancez une première simulation pour commencer la mesure.';
   }
   const parts: string[] = [];
   let head = `La maturité cyber humaine est « ${BAND_LABELS[bandOf(maturity)]} » (${maturity}/100)`;
-  // change30 is a change of the risk index: a fall of the index is a rise of the maturity.
-  if (change30 !== null && Math.abs(change30) >= 1) head += `, en ${change30 < 0 ? 'progression' : 'recul'} de ${pointsWord(change30)} sur 30 jours`;
-  else if (change30 !== null) head += ', stable sur 30 jours';
+  // Same metric and same window as the headline: never a second, differently-computed figure beside it.
+  if (change !== null) {
+    const window = change.days >= 365 ? '1 an' : `${change.days} jours`;
+    head += Math.abs(change.points) >= 1 ? `, en ${change.points > 0 ? 'progression' : 'recul'} de ${pointsWord(change.points)} sur ${window}` : `, stable sur ${window}`;
+  }
   parts.push(`${head}.`);
 
   const measured = behaviorsFromDimensions(current.dimensions).filter((b) => b.mastery !== null);

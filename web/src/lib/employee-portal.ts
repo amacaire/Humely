@@ -101,7 +101,7 @@ export const portalApi = {
     }
     return response.blob();
   },
-  requestLink: (email: string) => publicApiFetch<{ requested: boolean }>('/public/portal/request-link', { method: 'POST', body: JSON.stringify({ email }) }),
+  requestLink: (email: string, organization?: string | null) => publicApiFetch<{ requested: boolean }>('/public/portal/request-link', { method: 'POST', body: JSON.stringify({ email, ...(organization ? { organization } : {}) }) }),
 };
 
 /**

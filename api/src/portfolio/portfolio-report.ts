@@ -5,6 +5,7 @@
 // people to show a figure without pointing at someone) or absent has NO figure — empty cells, never a zero that would read as "perfect".
 
 import { csvCell } from '../common/csv';
+import { HUMELY_LOGO, STANDARD_FOOTER, assertSafeUrl, bulletsHtml, button, emailDocument, esc, eyebrow, fallbackLink, heading, metrics, paragraph, title as titleBlock } from '../common/email-kit/email-kit';
 import { RISK_LEVEL_LABELS } from '../risk/engine/explain';
 import { COMMERCIAL_LABELS, normalizeCommercialStatus, type OrgStatus, type SubscriptionState } from './portfolio-rules';
 
@@ -198,43 +199,39 @@ export type DigestData = {
   url: string;
 };
 
-const BRAND = '#6d28d9';
-const INK = '#0f172a';
-const MUTED = '#475569';
-const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
-const escapeHtml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-const safeUrl = (url: string) => { if (!/^https?:\/\/[^\s"'<>]+$/.test(url)) throw new Error('Lien invalide.'); return url; };
 const pct = (v: number | null) => (v === null ? '—' : `${v} %`);
 
 export function renderPortfolioDigest(data: DigestData): { subject: string; html: string; text: string } {
-  const e = escapeHtml;
-  const url = safeUrl(data.url);
+  const url = assertSafeUrl(data.url);
   const s = data.summary;
   const subject = `Votre portefeuille Humely — ${data.periodLabel}`;
   const hello = data.firstName.trim() ? `Bonjour ${data.firstName.trim()},` : 'Bonjour,';
-  const figure = (label: string, value: string) => `<td align="center" style="padding:12px 8px;"><div style="font-size:20px;line-height:26px;font-weight:700;color:${INK};">${e(value)}</div><div style="font-size:11px;line-height:16px;color:${MUTED};">${e(label)}</div></td>`;
   const attention = data.attention.slice(0, 8);
-  const rows = attention.map((a) => `<li style="margin:0 0 6px 0;"><strong style="color:${INK};">${e(a.name)}</strong> — ${e(a.reasons.join(', '))}</li>`).join('');
-  const highest = s.highestRisk.map((h) => `<li style="margin:0 0 6px 0;"><strong style="color:${INK};">${e(h.name)}</strong> — ${h.score}/100${h.level ? ` (${e(levelLabel(h.level).toLowerCase())})` : ''}</li>`).join('');
-
-  const html = `<!DOCTYPE html>
-<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(subject)}</title></head>
-<body style="margin:0;padding:0;background:#f4f3f8;">
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#f4f3f8;"><tr><td align="center" style="padding:32px 16px;">
-<table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:600px;">
-<tr><td style="padding:0 4px 16px 4px;font-family:${FONT};font-size:22px;font-weight:700;color:${BRAND};">humely</td></tr>
-<tr><td style="background:#ffffff;border:1px solid #e7e4f4;border-radius:16px;padding:32px 36px;font-family:${FONT};">
-<h1 style="margin:0;font-size:22px;line-height:30px;color:${INK};">Votre portefeuille — ${e(data.periodLabel)}</h1>
-<p style="margin:12px 0 0 0;font-size:15px;line-height:24px;color:${MUTED};">${e(hello)} voici où en sont vos ${s.clients} client${s.clients > 1 ? 's' : ''}${s.measured < s.clients ? ` (${s.measured} mesuré${s.measured > 1 ? 's' : ''})` : ''}.</p>
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;background:#f5f3ff;border-radius:10px;"><tr>${figure('Score moyen', s.averageScore === null ? '—' : `${s.averageScore}/100`)}${figure('Taux de clic', pct(s.totals.clickRate))}${figure('Signalement', pct(s.totals.reportRate))}${figure('Formations', pct(s.totals.trainingRate))}</tr></table>
-<p style="margin:16px 0 0 0;font-size:14px;line-height:22px;color:${MUTED};">${s.improving} client${s.improving > 1 ? 's' : ''} en amélioration, ${s.deteriorating} en dégradation.</p>
-${rows ? `<h2 style="margin:24px 0 8px 0;font-size:16px;color:${INK};">À traiter</h2><ul style="margin:0;padding-left:18px;font-size:14px;line-height:22px;color:${MUTED};">${rows}</ul>` : ''}
-${highest ? `<h2 style="margin:24px 0 8px 0;font-size:16px;color:${INK};">Risque le plus élevé</h2><ul style="margin:0;padding-left:18px;font-size:14px;line-height:22px;color:${MUTED};">${highest}</ul>` : ''}
-${data.excluded > 0 ? `<p style="margin:16px 0 0 0;font-size:12px;line-height:18px;color:${MUTED};">${data.excluded} client${data.excluded > 1 ? 's' : ''} non repris : vos droits n’y permettent pas de voir les rapports.</p>` : ''}
-<p style="margin:28px 0 0 0;"><a href="${e(url)}" target="_blank" style="display:inline-block;padding:13px 28px;background:${BRAND};color:#ffffff;font-size:15px;font-weight:700;text-decoration:none;border-radius:10px;">Ouvrir le portefeuille</a></p>
-</td></tr>
-<tr><td align="center" style="padding:20px 12px 0 12px;font-family:${FONT};font-size:12px;line-height:19px;color:#6b6a80;">Vous recevez ce résumé car vous l’avez activé dans Mes organisations → Rapport. Vous pouvez le désactiver au même endroit.</td></tr>
-</table></td></tr></table></body></html>`;
+  const attentionItems = attention.map((a) => `<strong style="color:#1E1B4B;">${esc(a.name)}</strong> — ${esc(a.reasons.join(', '))}`);
+  const highest = s.highestRisk.map((h) => `<strong style="color:#1E1B4B;">${esc(h.name)}</strong> — ${h.score}/100${h.level ? ` (${esc(levelLabel(h.level).toLowerCase())})` : ''}`);
+  const html = emailDocument({
+    title: subject,
+    preheader: `${s.clients} client${s.clients > 1 ? 's' : ''}${s.averageScore === null ? '' : `, score moyen ${s.averageScore}/100`} — ${data.periodLabel}.`,
+    logo: HUMELY_LOGO,
+    blocks: [
+      eyebrow('Résumé mensuel'),
+      titleBlock(`Votre portefeuille — ${data.periodLabel}`),
+      paragraph(`${hello} voici où en sont vos ${s.clients} client${s.clients > 1 ? 's' : ''}${s.measured < s.clients ? ` (${s.measured} mesuré${s.measured > 1 ? 's' : ''})` : ''}.`, { top: 20 }),
+      metrics([
+        { label: 'Score moyen', value: s.averageScore === null ? '—' : `${s.averageScore}/100` },
+        { label: 'Taux de clic', value: pct(s.totals.clickRate) },
+        { label: 'Signalement', value: pct(s.totals.reportRate) },
+        { label: 'Formations', value: pct(s.totals.trainingRate) },
+      ]),
+      paragraph(`${s.improving} client${s.improving > 1 ? 's' : ''} en amélioration, ${s.deteriorating} en dégradation.`, { size: 'small', top: 16 }),
+      ...(attentionItems.length ? [heading('À traiter'), bulletsHtml(attentionItems, 10)] : []),
+      ...(highest.length ? [heading('Risque le plus élevé'), bulletsHtml(highest, 10)] : []),
+      ...(data.excluded > 0 ? [paragraph(`${data.excluded} client${data.excluded > 1 ? 's' : ''} non repris : vos droits n’y permettent pas de voir les rapports.`, { size: 'small', top: 8 })] : []),
+      button('Ouvrir le portefeuille', url),
+      fallbackLink(url),
+    ],
+    footer: ['Vous recevez ce résumé car vous l’avez activé dans Mes organisations → Rapport. Vous pouvez le désactiver au même endroit.', STANDARD_FOOTER[1]],
+  });
 
   const text = [
     `Votre portefeuille — ${data.periodLabel}`,

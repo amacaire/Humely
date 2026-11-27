@@ -609,16 +609,24 @@ describe('recommendations', () => {
 });
 
 describe('executive summary', () => {
+  it('quotes the same window as the headline, never a fixed 30 days', () => {
+    const members = [1, 2, 3, 4, 5, 6].map((i) => employee(i, [5, 35, 70].map((ago) => exposure({ ago, clicked: i % 2 === 0 }))));
+    const agg = aggregateRisk(members, 'ORGANIZATION');
+    expect(buildExecutiveSummary({ current: agg, change: { points: -3, days: 180 } })).toContain('recul de 3 points sur 180 jours');
+    expect(buildExecutiveSummary({ current: agg, change: { points: 0, days: 365 } })).toContain('stable sur 1 an');
+    expect(buildExecutiveSummary({ current: agg, change: null })).not.toMatch(/jours\.|stable sur|progression|recul/);
+  });
+
   it('states there is not enough data instead of inventing numbers', () => {
-    expect(buildExecutiveSummary({ current: aggregateRisk([], 'ORGANIZATION'), change30: null })).toMatch(/Pas encore assez de données/);
+    expect(buildExecutiveSummary({ current: aggregateRisk([], 'ORGANIZATION'), change: null })).toMatch(/Pas encore assez de données/);
   });
 
   it('is built from the real score, change and drivers', () => {
     const members = [1, 2, 3, 4, 5, 6].map((i) => employee(i, [5, 35, 70, 110, 150, 190].map((ago) => exposure({ ago, clicked: i % 2 === 0 }))));
     const agg = aggregateRisk(members, 'ORGANIZATION');
-    const text = buildExecutiveSummary({ current: agg, change30: -8 });
+    const text = buildExecutiveSummary({ current: agg, change: { points: 8, days: 90 } });
     expect(text).toContain(`${100 - agg.score!}/100`);
-    expect(text).toContain('progression de 8 points');
+    expect(text).toContain('progression de 8 points sur 90 jours');
     expect(text).toMatch(/maturité cyber humaine est « (Solide|À pratiquer|À renforcer) »/);
   });
 });

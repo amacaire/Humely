@@ -189,7 +189,7 @@ describe('Monthly recap e-mail', () => {
 
   it('carries no image unless the sender chose to measure opens, and then says so', () => {
     const plain = renderLeagueRecapEmail(data());
-    expect(plain.html).not.toContain('<img');
+    expect(plain.html.match(/<img[^>]*src="(?!cid:humely-logo@humely")/gi)).toBeNull(); // only Humely's embedded logo
     expect(plain.html).toContain('Se désabonner');
     expect(plain.text).toContain('https://app.example.com/recap/t');
     const tracked = renderLeagueRecapEmail(data({ pixelUrl: 'https://api.example.com/api/v1/public/league-recap/t/open.gif' }));

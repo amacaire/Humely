@@ -10,6 +10,8 @@ import { DatabaseService } from '../db/database.service';
 import { studioAssets } from '../db/schema';
 import { inlineOwnImages, refCid, type InlineAttachment, type LoadedImage, type OwnImageRef } from '../common/template-compiler/inline-images';
 import { senderAddress } from '../common/mail-address';
+import { HUMELY_LOGO_CID } from '../common/email-kit/email-kit';
+import { humelyLogoAttachment } from '../common/email-kit/humely-logo';
 
 // The social logos shipped with the API (api/public/social-assets). Only these names are ever read from disk.
 const SOCIAL_LOGOS = new Set(['facebook', 'instagram', 'linkedin', 'twitter', 'youtube', 'website']);
@@ -118,7 +120,9 @@ export class EmailService {
    */
   async sendTransactional(mail: TransactionalEmail): Promise<{ delivered: boolean; mode: 'org-smtp' | 'smtp' | 'development' }> {
     const inlined = await this.inlineImages(mail.html, mail.organizationId);
-    const common = { to: mail.to, subject: mail.subject, html: inlined.html, text: mail.text, attachments: [...(mail.attachments ?? []), ...inlined.attachments], textEncoding: 'quoted-printable' as const, headers: { 'Auto-Submitted': 'auto-generated', 'X-Auto-Response-Suppress': 'All' } };
+    // Humely's own logo travels inside the message (never a remote image) whenever the markup refers to it and the caller did not attach it itself.
+    const ownLogo = inlined.html.includes(`cid:${HUMELY_LOGO_CID}`) && !(mail.attachments ?? []).some((a) => a.cid === HUMELY_LOGO_CID) ? humelyLogoAttachment() : null;
+    const common = { to: mail.to, subject: mail.subject, html: inlined.html, text: mail.text, attachments: [...(mail.attachments ?? []), ...(ownLogo ? [ownLogo] : []), ...inlined.attachments], textEncoding: 'quoted-printable' as const, headers: { 'Auto-Submitted': 'auto-generated', 'X-Auto-Response-Suppress': 'All' } };
     const orgConfig = mail.organizationId ? await this.smtpConfigService.resolveForSending(mail.organizationId) : null;
     // A client wearing its cabinet's brand sends under the cabinet's display name; the ADDRESS stays the client's own SMTP identity (never a spoofed one). An
     // explicit override (course e-mail customisation) wins. Simulations never come through here: they keep their scenario's sender.
