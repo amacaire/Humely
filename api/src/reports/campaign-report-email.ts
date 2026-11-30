@@ -41,7 +41,7 @@ export function renderCampaignReportEmail(data: CampaignReportReadyData): { subj
       button('Voir le rapport en ligne', url),
       fallbackLink(url),
     ],
-    footer: [`Vous recevez cet e-mail car l’envoi automatique du rapport de campagne est activé pour ${esc(org)} sur Humely.`, 'Configurable depuis Rapports → Archives des rapports.', STANDARD_FOOTER[1]],
+    footer: [`Vous recevez cet e-mail car l’envoi automatique du rapport de campagne est activé pour ${esc(org)} sur Humely.`, 'Configurable depuis Rapports → Rapports périodiques.', STANDARD_FOOTER[1]],
   });
   const text = plainText([
     `${campaign} — ${org}`,

@@ -172,12 +172,22 @@ export type Overview =
       enabled: true;
       settings: GamificationSettings;
       period: Period;
+      /** The window the figures cover (`from` null: since the launch). */
+      window?: { from: string | null; to: string };
+      /** The previous period cut to the SAME elapsed time (« this month so far » against « last month at the same day »); null since the launch. */
+      comparison?: {
+        from: string; to: string; elapsedDays: number;
+        participation: { value: number | null; participants: number; population: number };
+        reportRate: { value: number | null; reports: number; exposed: number };
+        trainingCompletion: { value: number | null; completed: number; assigned: number };
+        xp: { total: number; growthPercent: number | null };
+      } | null;
       restrictedToGroups?: string[] | null;
       /** The organisation's confidentiality threshold applied to these aggregates. */
       minGroupSize?: number;
       kpis: {
         participation: { value: number | null; participants: number; population: number };
-        reportRate: { value: number | null };
+        reportRate: { value: number | null; reports?: number; exposed?: number };
         trainingCompletion: { value: number | null; completed: number; assigned: number };
         xp: { total: number; previousTotal: number | null; growthPercent: number | null };
       };

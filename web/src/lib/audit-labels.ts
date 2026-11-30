@@ -211,6 +211,45 @@ const LABELS: Record<string, string> = {
   RISK_RECOMMENDATION_DISMISSED: tx('Recommandation écartée'),
   AI_ASSISTANT_SETTINGS_CHANGED: tx('Assistant IA activé ou désactivé'),
   AI_ASSISTANT_TOOL_CALLED: tx('Action de l’assistant IA'),
+  ADMIN_LOGIN_SUCCEEDED: tx('Connexion d’un administrateur Humely'),
+  PLATFORM_ADMIN_SESSION_REQUIRED: tx('Session administrateur Humely requise'),
+  MULTI_TENANT_ACCESS_GRANTED: tx('Accès à plusieurs organisations accordé'),
+  MULTI_TENANT_ACCESS_REVOKED: tx('Accès à plusieurs organisations retiré'),
+  PARTNER_BILLING_ASSIGNED: tx('Facturation partenaire attribuée'),
+  PARTNER_BILLING_RELEASED: tx('Facturation partenaire libérée'),
+  PARTNER_STATEMENT_CLOSED: tx('Relevé partenaire clôturé'),
+  BILLING_CHANGE_SCHEDULED: tx('Changement d’offre programmé'),
+  BILLING_CHANGE_SCHEDULE_CANCELLED: tx('Changement d’offre programmé annulé'),
+  BILLING_REFUND_RECORDED: tx('Remboursement enregistré'),
+  BILLING_RESYNCED: tx('Abonnement resynchronisé avec le prestataire de paiement'),
+  BILLING_SYNC_WARNING: tx('Alerte de synchronisation de l’abonnement'),
+  ENTITLEMENT_GRANTED: tx('Droit accordé à l’organisation'),
+  ENTITLEMENT_REVOKED: tx('Droit retiré à l’organisation'),
+  TRIAL_EXTENDED: tx('Essai gratuit prolongé'),
+  EMAIL_TEST_SENT: tx('E-mail de test envoyé'),
+  EXPOSURE_INDIVIDUAL_LIST_VIEWED: tx('Liste individuelle des fuites consultée'),
+  PROGRAM_RESTORED: tx('Programme restauré'),
+  PROGRAM_RUN_NOW: tx('Cycle de programme lancé immédiatement'),
+  REPORT_BUTTON_KEY_ROTATED: tx('Clé du bouton « Signaler » renouvelée'),
+  REPORT_RESENT: tx('Rapport renvoyé par e-mail'),
+  RISK_INDIVIDUAL_INTERVENTIONS_VIEWED: tx('Interventions individuelles consultées'),
+  RISK_INDIVIDUAL_LIST_VIEWED: tx('Liste individuelle du risque consultée'),
+  RISK_REPORT_EXPORTED: tx('Rapport de risque exporté'),
+  SENTINEL_AGENT_ENROLLED: tx('Agent Sentinel enrôlé'),
+  SENTINEL_AGENT_ENROLLMENT_ISSUED: tx('Jeton d’enrôlement Sentinel créé'),
+  SENTINEL_AGENT_REVOKED: tx('Agent Sentinel révoqué'),
+  SENTINEL_AUTOSYNC_CHANGED: tx('Synchronisation automatique Sentinel modifiée'),
+  SENTINEL_CONNECTION_CREATED: tx('Connexion Sentinel établie'),
+  SENTINEL_CONNECTION_REVOKED: tx('Connexion Sentinel révoquée'),
+  SENTINEL_CONNECTION_STARTED: tx('Connexion Sentinel commencée'),
+  SENTINEL_CORRELATION_DECIDED: tx('Rapprochement Sentinel décidé'),
+  SENTINEL_DATA_PURGED: tx('Données Sentinel effacées'),
+  SENTINEL_FINDINGS_EXPORTED: tx('Constats Sentinel exportés'),
+  SENTINEL_RECOMMENDATION_STATUS_CHANGED: tx('Statut d’une recommandation Sentinel modifié'),
+  SENTINEL_SETTINGS_CHANGED: tx('Réglages Sentinel modifiés'),
+  STUDIO_COMPONENT_CREATED: tx('Composant du studio créé'),
+  STUDIO_COMPONENT_DELETED: tx('Composant du studio supprimé'),
+  TRAINING_DELETED: tx('Formation supprimée'),
 };
 
 /** Label of an action code in the interface language; unknown codes fall back to a readable form of the code itself. */
@@ -241,4 +280,25 @@ export function auditChangeLines(action: string, metadata: Record<string, unknow
   const changes = metadata.changes;
   if (!changes || typeof changes !== 'object') return [];
   return Object.entries(changes as Record<string, { from?: unknown; to?: unknown }>).map(([field, c]) => tr('{field} : {from} → {to}', { field: FIELD_LABELS[field] ? tr(FIELD_LABELS[field]) : field, from: shown(c?.from), to: shown(c?.to) }));
+}
+
+/**
+ * The entries that change who may do what, what leaves the organisation, or how much of it is protected: the log marks them so that they are found at a
+ * glance. A curated list — it says nothing about the entries it does not name.
+ */
+export const SENSITIVE_ACTIONS: ReadonlySet<string> = new Set([
+  'MFA_POLICY_CHANGED', 'MFA_DISABLED', 'USER_UPDATED', 'USER_EMAIL_CHANGED', 'MEMBER_REMOVED', 'CUSTOM_ROLE_CREATED', 'CUSTOM_ROLE_UPDATED', 'CUSTOM_ROLE_DELETED',
+  'ORGANIZATION_EXPORTED', 'ORGANIZATION_DELETION_REQUESTED', 'ORGANIZATION_DELETED', 'EMPLOYEE_DATA_EXPORTED', 'EMPLOYEE_DATA_ERASED', 'EMPLOYEES_EXPORTED_CSV', 'AUDIT_LOG_EXPORTED',
+  'PRIVACY_SETTINGS_CHANGED', 'RESULTS_RETENTION_APPLIED', 'EXPOSURE_MONITORING_ENABLED', 'EXPOSURE_MONITORING_DISABLED', 'SMTP_CONFIG_UPDATED', 'SMTP_CONFIG_DELETED',
+  'REPORT_BUTTON_KEY_ROTATED', 'SENSITIVE_PERMISSION_DENIED', 'HIERARCHY_VIOLATION_DENIED', 'AI_ASSISTANT_SETTINGS_CHANGED',
+]);
+export const isSensitiveAction = (action: string) => SENSITIVE_ACTIONS.has(action);
+
+const fold = (value: string) => value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+/** The action codes whose label contains a text (accents and case ignored): the server cannot read labels, so the interface names the codes for it. */
+export function actionsMatching(text: string, codes: string[]): string[] {
+  const needle = fold(text.trim());
+  if (needle.length < 2) return [];
+  return codes.filter((code) => fold(auditActionLabel(code)).includes(needle) || fold(code).includes(needle));
 }

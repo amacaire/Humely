@@ -277,6 +277,10 @@ export type Overview = {
   priorityActions: Recommendation[];
   groups: GroupRow[];
   executiveSummary: string;
+  /** What weighs on / protects the organisation's risk, already ranked by the server (absent from the reduced overview). */
+  topRiskDrivers?: Driver[];
+  positiveSignals?: Array<Driver & { count?: number }>;
+  distribution?: { counts: Record<string, number>; percent: Record<string, number> };
 };
 
 export const formatShortDate = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '—');

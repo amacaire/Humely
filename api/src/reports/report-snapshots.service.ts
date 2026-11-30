@@ -144,7 +144,7 @@ export class ReportSnapshotsService {
     return (await this.get(organizationId, id)).overview as ReportOverview;
   }
 
-  // --- automatic e-mailing settings (Rapports → Archives des rapports → Envoi automatique) --------------------------------
+  // --- automatic e-mailing settings (Rapports → Rapports périodiques → Envoi automatique) --------------------------------
 
   async getSettings(organizationId: string): Promise<ReportSettings> {
     const [org] = await this.db.select({ s: organizations.reportSettings }).from(organizations).where(eq(organizations.id, organizationId));

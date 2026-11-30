@@ -43,6 +43,19 @@ export const PREFERENCE_COLUMN: Partial<Record<NotificationType, PreferenceColum
   PROGRAM_APPROVAL_NEEDED: 'programApprovalNeeded',
 };
 
+/** Search of the inbox: the longest query kept (a title is 255 characters; nobody searches a whole paragraph). */
+export const SEARCH_MAX_LENGTH = 100;
+
+/**
+ * A search text as a SQL LIKE pattern that means "contains this text, literally": `%`, `_` and the escape character are escaped, so that
+ * a person typing "100%" or "a_b" finds exactly that. Null when there is nothing to search for (empty, or blanks only).
+ */
+export function containsPattern(query: string | null | undefined): string | null {
+  const text = (query ?? '').replace(/\s+/g, ' ').trim().slice(0, SEARCH_MAX_LENGTH);
+  if (!text) return null;
+  return `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}
+
 /** What the inbox lists: everything open (default), only what is unread, or what was handled. */
 export const LIST_FILTERS = ['open', 'unread', 'archived'] as const;
 export type ListFilter = (typeof LIST_FILTERS)[number];
@@ -86,7 +99,11 @@ export function realReportTitle(subject: string | null | undefined): string {
   return clean ? `Signalement de phishing : « ${truncate(clean, 110)} »` : 'Signalement de phishing : e-mail suspect';
 }
 
-/** What the "report ready" notification says: the figures the report is about, so that the notification is worth opening. */
+/**
+ * What the "report ready" notification says: the figures the report is about, so that the notification is worth opening.
+ * The wording is a contract: the notification centre (web `parseReportReady`) reads these figures back out of the sentence — and the
+ * title `Rapport prêt : « name »` — to lay them out; a change here must change it too (anything it does not recognise is shown as written).
+ */
 export function reportReadyBody(figures: { clickRatePercent: number; reportRatePercent: number; recipients: number } | null): string {
   if (!figures) return 'Les résultats définitifs de cette campagne sont disponibles.';
   const people = figures.recipients > 0 ? ` (${figures.recipients} destinataire${figures.recipients > 1 ? 's' : ''})` : '';

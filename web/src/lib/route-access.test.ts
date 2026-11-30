@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { visibleGroups, NAV_GROUPS } from '../components/nav/nav-groups';
-import { CONFIGURATION_GROUPS } from '../components/settings/settings-nav';
+import { CONFIGURATION_ACCESS, CONFIGURATION_PAGES } from '../components/settings/settings-nav';
 import { canAccessPath, requirementFor, satisfies } from './route-access';
 
 const APP_DIR = join(__dirname, '..', 'app', '(app)');
@@ -116,8 +116,8 @@ describe('route access rules', () => {
   it('the configuration menu and the routes agree as well', () => {
     for (const granted of [[], ['users.view'], ['smtp.view'], ['organization.settings.manage'], ['administration.audit.view']]) {
       const c = can(...granted);
-      for (const item of CONFIGURATION_GROUPS.flatMap((g) => g.items)) {
-        expect(canAccessPath(item.href, c), `${item.href} with [${granted.join(', ')}]`).toBe(!item.permission || c(item.permission));
+      for (const item of CONFIGURATION_PAGES) {
+        expect(canAccessPath(item.href, c), `${item.href} with [${granted.join(', ')}]`).toBe(item.permission ? c(item.permission) : CONFIGURATION_ACCESS.some(c));
       }
     }
   });

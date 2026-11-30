@@ -177,6 +177,14 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}) {
   return fetchWithBearer<T>(path, options, getAccessToken(), true);
 }
 
+/**
+ * Like apiFetch, for a call whose 401 is the person's own wrong answer (a mistyped password asked again before a sensitive action), not an expired session: the error is thrown
+ * to the caller and the session is left alone. apiFetch would clear it, and the next page would send the person back to the sign-in.
+ */
+export async function apiFetchKeepSession<T>(path: string, options: RequestInit = {}) {
+  return fetchWithBearer<T>(path, options, getAccessToken(), false);
+}
+
 /** Like apiFetch, but sends a File (plus optional extra string fields) as multipart/form-data instead
  * of JSON — the browser sets its own Content-Type (with the multipart boundary) whenever the fetch
  * body is FormData, so the header must be left out entirely rather than forced to application/json

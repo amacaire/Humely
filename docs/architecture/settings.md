@@ -1,5 +1,84 @@
 # Architecture des paramètres — Compte personnel ≠ Organisation ≠ Plateforme
 
+> **Refonte de l'espace Configuration (2026-11-29).** La navigation décrite plus bas (section « Navigation : deux entrées
+> distinctes ») est remplacée par celle de la section suivante ; le reste (règle de scope, API `/me`, base de données) reste valable.
+
+## Espace « Configuration » — organisation en 9 entrées (2026-11-29)
+
+**Source de vérité : `web/src/components/settings/settings-nav.ts`.** Le menu, les onglets, la recherche, la vue d'ensemble et les règles
+d'accès par route (`web/src/lib/route-access.ts`, dérivées de `CONFIGURATION_PAGES`) lisent tous ce même modèle `sections → pages`.
+Chaque page conserve **sa route d'origine** (aucune redirection nécessaire) : un onglet est une route existante.
+
+| Entrée | Onglets (route) |
+|---|---|
+| Vue d'ensemble | `/settings/organization/overview` — diagnostic réel, derniers changements, « où trouver quoi » |
+| Organisation | `/settings/organization/general` |
+| Membres & accès | Membres `/settings/organization/users` · Rôles `/custom-roles` · Authentification `/security` · Journal d'audit `/audit-log` |
+| Abonnement | `/settings/organization/subscription` |
+| Simulations | Serveur d'envoi `/settings/smtp` · Domaine d'envoi `/domains` · Bouton « Signaler » `/settings/report-button` · Après une simulation `/settings/learning` |
+| Formation | Règles de formation `/settings/training` · E-mails de formation `/settings/training/emails` |
+| Intégrations | `/settings/organization/integrations` (annuaires Microsoft/Google, Sentinel) |
+| Données & confidentialité | Données & droits `/data` · Risque humain `/human-risk` · Fuites de données `/settings/exposure` · Password Health `/settings/password-health` |
+| Modules | Cyber League `/settings/gamification` · Assistant IA `/settings/ai-assistant` |
+
+« Mon compte » (`/settings/account/*`) reste une zone séparée, ouverte depuis le menu utilisateur.
+
+**Partie « Membres & accès » (refaite le 2026-11-30)** — quatre pages d'un même espace (onglets de la section), mêmes conventions : une ligne de synthèse réelle + l'action principale, un panneau de
+liste aux lignes aérées, états en mots (pastille discrète), filtres actifs en puces retirables, confirmations proportionnées. Kit commun : `components/access/kit/` (champs de recherche/sélection, puces,
+marques, icônes de modules) et `components/ui/button-styles.ts`.
+- **Membres** (`users/page.tsx`, `components/access/members/`) : membres et invitations dans une seule liste (rôle et périmètre en une colonne, ajustements en clair), filtres statut / rôle / droit (le filtre rôle
+  est aussi une adresse : `?role=custom:<id>`, utilisée par la page Rôles). Fiche de droits (`users/[userId]`) : « Ce qui va changer » ligne à ligne (`lib/access-diff.ts`), barre d'enregistrement commune, confirmation
+  des droits élevés inchangée ; un changement de rôle dit qu'il réinitialise les ajustements individuels.
+- **Rôles** (`custom-roles/page.tsx`, `components/access/roles/`) : rôles prédéfinis (panneau grisé, lecture seule) / rôles de l'organisation, **grille de comparaison** module par module construite depuis le catalogue
+  réel (`compareRoles`), détail d'un rôle prédéfini avec « créer un rôle à partir de celui-ci », éditeur avec résumé en direct, avertissements sur les droits sensibles (`newlySensitive`) et confirmation chiffrée quand
+  le rôle a des membres.
+- **Authentification** (`security/page.tsx`) : la règle MFA en deux choix (obligatoire / facultative), conséquences structurées, dernière modification lue dans le journal ; les deux sens restent confirmés.
+- **Journal d'audit** (`audit-log/page.tsx`, `components/access/audit/`, `lib/audit-view.ts`) : lignes Date / Acteur (personne ou plateforme) / Action (+ « Sensible ») / Cible lisible, panneau de détail d'un événement
+  (date locale et UTC, code, identifiant copiable, données enregistrées, JSON brut), période par préréglages ou dates, puces de filtres. **Backend (additif)** : la recherche couvre aussi le type et l'identifiant de la
+  cible et le nom/e-mail d'un membre ciblé ; `GET /audit-log/export.csv` accepte les mêmes filtres que la liste (sans paramètre : tout le journal, comme avant) et l'événement `AUDIT_LOG_EXPORTED` note `filtered`.
+
+**Page « Vue d'ensemble » (refaite le 2026-11-30)** — `components/settings/ConfigurationOverview.tsx` compose `components/settings/overview/` dans l'ordre de lecture :
+*état de la configuration* (`ConfigurationStatus` : une phrase, une barre à un segment par réglage vérifié, trois chiffres À traiter / Recommandé / En place qui mènent à leur bloc —
+**aucun score, aucun pourcentage**), *À traiter* et *Recommandé* (`ActionList` : situation, pourquoi, rubrique, **un bouton qui mène au champ exact**, `page#ancre`), *En place*
+(`InPlaceList` : la valeur réelle, toujours visible), *Dernières activités* (`ActivityTimeline` : chronologie par jour, icône par famille d'action, auteur ≠ personne concernée, lien vers le vrai
+journal) et *Accéder à un réglage* (`SettingsMap` : familles avec leur état réel et leurs pages ; recherche de paramètres affichée sur téléphone).
+Les règles restent dans `lib/settings-diagnostic.ts` (états inchangés) ; ce qui s'y ajoute : `action` (libellé du bouton) et `anchor` (champ visé, vérifié par test), des explications « pourquoi »,
+et une lecture honnête des annuaires (relié sans collaborateur importé = à traiter ; même règle que la page Intégrations via `directoryState`). `lib/activity-timeline.ts` : famille d'une action d'audit
+et regroupement par jour (testés). Chaque réglage modifié depuis sa page met à jour le cache partagé : la ligne change d'état sans rechargement.
+
+**Page « Intégrations » (refaite le 2026-11-29)** — `components/integrations/hub/`, composée par `IntegrationsHub` (la page n'est qu'une enveloppe) :
+une synthèse chiffrée (affichée seulement si quelque chose est connecté), puis trois sections par finalité — *Annuaires des collaborateurs*,
+*Sécurité des identités* (Sentinel, lecture seule) et *Messagerie* (bouton « Signaler »). Sans annuaire connecté : une invitation (pourquoi, ce qui
+reste sous contrôle, un seul bouton « Ajouter un annuaire ») ; avec des connexions : un bloc par fournisseur et une ligne de gestion par annuaire
+(état en une phrase, collaborateurs importés, dernière synchronisation, « Choisir/Importer des collaborateurs », « Synchroniser maintenant », « Réglages »
+→ synchronisation automatique et déconnexion confirmée). Les états viennent de `lib/integrations-status.ts` (fonctions pures + tests) et reposent
+uniquement sur les champs réels de l'API : annuaire = en cours / reconnexion requise (Google) / dernière synchronisation échouée / import à finaliser /
+jamais synchronisé / synchronisé ; environnement Sentinel = santé de `connectionHealth` + jeux de données incomplets (`coverage`) + permissions manquantes.
+Aucune route, aucun scope OAuth ni aucun appel API n'a changé (`use-directory-provider.ts` reprend ceux de l'ancienne carte). La messagerie n'affiche que
+des chiffres réels (`GET /report-button/reports`, si `reports.view`) et une illustration explicitement non contractuelle.
+Ancres de recherche : `integ-directories`, `integ-security`, `integ-mail` (le garde-fou de `settings-search.test.ts` lit les composants du dossier `hub/`).
+
+**Composants** (`web/src/components/settings/`) : `SettingsSidebar` (menu, filtré par permissions, pastilles « à traiter »),
+`SettingsSectionTabs`, `SettingsSearch` + `settings-search-index.ts` (recherche de paramètres, résultat = `page#ancre`),
+`use-settings-deep-link` (défilement + surbrillance `.settings-flash`, événement `settings:reveal` pour les onglets internes masqués),
+`ConfigurationOverview` + `use-configuration-diagnostic` (faits réels uniquement, via `web/src/lib/settings-diagnostic.ts` : un fait
+inconnu ne produit aucune ligne), `SettingsForm` (sections, interrupteurs avec « conséquence », faits), `SaveBar` (enregistrement
+groupé, garde de sortie), `CopyField`, `LearnerPreview`.
+
+**Règles d'enregistrement** : toute page à plusieurs champs met ses changements en attente (`SaveBar` : « Modifications non enregistrées »,
+Annuler / Enregistrer, avertissement à la sortie). Les actions sensibles passent par `ConfirmDialog` (ton warning) avec leurs conséquences
+réelles : réduction de la durée de conservation, MFA obligatoire (activation **et** désactivation), enregistrement d'un serveur d'envoi
+existant (repasse à « jamais testé »), Cyber League (noms visibles des managers), Password Health (identification des personnes),
+remplacement/renouvellement du domaine d'envoi.
+
+**API (additif)** : `GET /audit` accepte `actor`, `actions`, `q`, `qActions`, `from`, `to`, `automatic` (`false` exclut les acteurs
+`system@%`) et renvoie `facets` (`actions[{action,count}]`, `actors[{actor,count,automatic}]`) — `api/src/audit/audit-filters.ts` (+ spec).
+Piège : `/settings/smtp` et `/onboarding/email-domain` répondent **200 avec un corps vide** quand rien n'est configuré :
+`apiFetchNullable` (`web/src/lib/api-nullable.ts`) traite ce cas comme `null`.
+
+**Tests** : `settings-nav.test.ts`, `settings-search.test.ts` (chaque ancre existe dans la source de la page), `settings-diagnostic.test.ts`,
+`league-settings.test.ts`, `audit-labels.test.ts`, `route-access.test.ts`, `help-links.test.ts`, couverture i18n (`coverage.test.ts`).
+
 ## Règle fondamentale
 
 > Un paramètre qui décrit l'utilisateur appartient au **User**. Un paramètre qui contrôle le
@@ -244,7 +323,7 @@ web/src/app/(app)/settings/
     └── billing/page.tsx         ← honnête, « bientôt disponible »
 ```
 
-### Navigation : deux entrées distinctes, jamais mélangées
+### Navigation : deux entrées distinctes, jamais mélangées (historique — remplacé par la section « Espace Configuration » ci-dessus)
 
 - **Configuration** (paramètres de l'organisation) : entrée du menu latéral (`nav-config.ts`,
   `FOOTER_ITEMS`), **visible seulement** pour un membre qui détient au moins une des permissions
@@ -279,6 +358,18 @@ web/src/app/(app)/settings/
 SettingsDangerZone.tsx, ComingSoonSection.tsx}` — chaque page organisationnelle affiche un badge
 « Organisation · {nom} », chaque page personnelle un badge « Mon compte » : la distinction reste
 visible en permanence (§36/§72 du principe).
+
+## Section Simulations (refonte 2026-11-30)
+
+Le layout (`settings/layout.tsx`) affiche `components/simulations/SimulationTabs` quand la section est `simulations` : une ligne d'état réelle par page (`lib/simulations-status.ts`, null si le fait est inconnu). Les pages réutilisent le kit `components/simulations/` ; ancres conservées pour la vue d'ensemble et la recherche : `smtp-host`, `smtp-test`, `domain-form` (aussi sur « Changer de domaine » quand un domaine existe), `report-outlook`, `report-gmail`, `report-key`, `lx-*`.
+
+## Section Formation (refonte 2026-11-30)
+
+Deux pages, mêmes briques (`components/training-settings/`). Ancres conservées : `training-validation`, `training-pass-mark`, `training-slide-delay`, `training-reminders`, `training-remind-now`, `training-mandatory`, `emails-theme`, `emails-sender`, `emails-invitation`, `emails-reminder`, `emails-test`. La page E-mails accepte `?tab=reminder` ou `#emails-reminder` et l'événement `settings:reveal` (recherche) pour ouvrir l'onglet Rappel. Aucune règle métier n'est recopiée côté écran : limites et variables sont celles de `api/src/training/engine/settings.ts`.
+
+## Section Données & confidentialité (refonte 2026-11-30)
+
+Quatre pages : Données & droits, Risque humain, Fuites de données (`/settings/exposure`), Password Health (`/settings/password-health`, derrière `EntitlementGate`). Briques : `components/privacy/` + `components/settings/{SectionHead,rule-controls}`. Ancres conservées : `data-rules`, `data-export`, `data-danger`, `data-rights` (ex-`data-rules` pour les droits), `hr-observation`, `hr-threshold`, `hr-retention`, `exposure-state`, `ph-enabled`, `ph-identified`, `ph-transparency`.
 
 ## Matrice des paramètres
 

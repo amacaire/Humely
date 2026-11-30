@@ -43,6 +43,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: tx('Pages de simulation'), href: '/page-templates', permission: 'templates.view' },
       { label: tx('Modèles d’e-mails'), href: '/email-templates', permission: 'templates.view' },
       { label: tx('Signalements'), href: '/phishing-reports', permission: 'reports.view' },
+      { label: tx('Résultats de simulation'), href: '/simulation/reports', permission: 'reports.view' },
     ],
   },
   {
@@ -105,8 +106,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: tx('Rapports'),
     icon: BarChart3,
     leaves: [
-      { label: tx('Résultats de simulation'), href: '/reports', permission: 'reports.view' },
-      { label: tx('Archives des rapports'), href: '/reports/archive', permission: 'reports.view', feature: 'reports.archive' },
+      { label: tx('Posture globale'), href: '/reports', permission: 'reports.view' },
     ],
   },
   {

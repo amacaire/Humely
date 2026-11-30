@@ -5,9 +5,8 @@ import { PlatformAdminGuard } from '../auth/platform-admin.guard';
 import type { AuthenticatedUser } from '../tenant/tenant.service';
 import { OrganizationDeletionService } from './organization-deletion.service';
 
-/** Platform-admin review queue for self-service organization-deletion requests, and the one place the
- * actual irreversible execution happens — see organization-deletion.service.ts's own doc comment for why
- * this stays a deliberate human action rather than an unattended cron on a timer. */
+/** Platform-admin view of the pending organization-deletion requests, and a way to run a real request EARLY. The deletion itself no longer waits for anybody: once the 30 days
+ * have elapsed the platform carries it out by itself, every night (organization-deletion-scheduler.service.ts) — this queue is for visibility and for the rare early execution. */
 @Controller('api/v1/admin/organizations/deletion-requests')
 @UseGuards(JwtAuthGuard, PlatformAdminGuard)
 export class AdminOrganizationDeletionController {

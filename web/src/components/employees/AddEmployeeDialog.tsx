@@ -1,26 +1,26 @@
 "use client";
 
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, Check, Loader2, Mail, UserPlus } from 'lucide-react';
+import { AlertCircle, Check, CheckCircle2, Loader2, Mail, UserPlus } from 'lucide-react';
 import { apiFetch, HttpError } from '../../lib/api';
 import { useT } from '../../lib/i18n';
 import { useToast } from '../../lib/toast-context';
+import { emailState, extractEmail, knownDepartments, matchDepartment, missingFields, missingSentence, type RequiredField } from '../../lib/employee-add';
 import { Field, FieldIcon, inputClass } from '../ui/FormField';
 import { Modal } from '../ui/Modal';
 import { ArrivalCoursesNotice } from './ArrivalCoursesNotice';
+import { DepartmentCombobox } from './DepartmentCombobox';
+import { GroupPicker } from './GroupPicker';
 
-type GroupChoice = { id: string; name: string; memberCount?: number };
+type GroupChoice = { id: string; name: string; memberCount?: number; departmentRule?: string | null };
 type Department = { department: string; count: number };
-// The same address check as the profile's form: what `type="email"` would refuse, said in words before the click instead of after.
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-const sectionTitle = 'text-xs font-semibold text-slate-500 dark:text-slate-400';
 
 /**
- * Adds one person. Two quiet sections — who they are (name, address), where they belong (department, groups) — and a footer that says what happens next.
- * The mandatory courses of the organisation are assigned to them at once (ArrivalCoursesNotice). The address is checked as you leave the field; an address
- * that already exists is said under the field, where it can be fixed. "Ajouter une autre personne ensuite" keeps the dialog open for a series of additions.
+ * Adds one person. The identity comes first and alone (first name, last name, the address that identifies them); what is optional — where they belong,
+ * which groups — comes after, quieter. Everything said under a field is about THAT field: an address is judged when you leave it (and says it exists
+ * already, from the API), a department says what it does (joins an automatic group, is known, is new), the button says what is missing. The mandatory
+ * courses are assigned at once (ArrivalCoursesNotice). « Ajouter une autre personne ensuite » keeps the dialog open for a series, and says who was added.
  */
 export function AddEmployeeDialog({ open, onClose, groups }: { open: boolean; onClose: () => void; groups: GroupChoice[] }) {
   const t = useT();
@@ -31,42 +31,93 @@ export function AddEmployeeDialog({ open, onClose, groups }: { open: boolean; on
   const [lastName, setLastName] = useState('');
   const [department, setDepartment] = useState('');
   const [groupIds, setGroupIds] = useState<string[]>([]);
-  const [emailTouched, setEmailTouched] = useState(false);
+  const [touched, setTouched] = useState<Partial<Record<RequiredField, boolean>>>({});
   const [serverError, setServerError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [added, setAdded] = useState('');
   const [another, setAnother] = useState(false);
   const firstNameRef = useRef<HTMLInputElement>(null);
+  const lastNameRef = useRef<HTMLInputElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
   // Set the instant a submission starts, before React has re-rendered: two clicks in the same breath send one request, not two.
   const submitting = useRef(false);
+  const noticeRef = useRef<HTMLParagraphElement>(null);
 
-  // The departments already in use are offered as suggestions: "Finance" is picked, not retyped as "finance" or "Fin.".
-  const { data: departments = [] } = useQuery<Department[]>({ queryKey: ['employees', 'departments'], queryFn: () => apiFetch('/employees/departments'), enabled: open, staleTime: 60_000 });
+  const manualGroups = useMemo(() => groups.filter((group) => !group.departmentRule), [groups]);
+  // The departments that really exist: people are in them, or an automatic group follows them.
+  const { data: inUse = [], isLoading: departmentsLoading } = useQuery<Department[]>({ queryKey: ['employees', 'departments'], queryFn: () => apiFetch('/employees/departments'), enabled: open, staleTime: 60_000 });
+  const known = useMemo(() => knownDepartments(inUse, groups), [inUse, groups]);
 
-  const emailValid = EMAIL.test(email.trim());
-  const emailError = serverError || (emailTouched && email.trim() && !emailValid ? t('Cette adresse e-mail n’est pas valide.') : '');
-  const ready = Boolean(firstName.trim() && lastName.trim() && emailValid);
+  const missing = missingFields({ firstName, lastName, email });
+  const ready = missing.length === 0;
+  const state = emailState(email);
+  const show = (field: RequiredField) => Boolean(touched[field]);
+  const fieldError: Record<RequiredField, string> = {
+    firstName: show('firstName') && missing.includes('firstName') ? t('Indiquez son prénom.') : '',
+    lastName: show('lastName') && missing.includes('lastName') ? t('Indiquez son nom.') : '',
+    email: serverError || (show('email') && state === 'empty' ? t('Indiquez son adresse e-mail professionnelle.') : show('email') && state === 'invalid' ? t('Cette adresse e-mail n’est pas valide : il manque peut-être le @ ou le domaine.') : ''),
+  };
+  const touchedAny = Object.values(touched).some(Boolean);
 
-  const reset = () => { setEmail(''); setFirstName(''); setLastName(''); setDepartment(''); setGroupIds([]); setEmailTouched(false); setServerError(''); };
+  // A person added in the series is announced for a few seconds, then the line goes: the form below is already the next person's.
+  useEffect(() => {
+    if (!added) return;
+    const timer = setTimeout(() => setAdded(''), 7000);
+    return () => clearTimeout(timer);
+  }, [added]);
+
+  // A message about the whole form appears under the fields: bring it into view if the person had scrolled up.
+  useEffect(() => { if (notice) noticeRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [notice]);
+
+  const reset = () => { setEmail(''); setFirstName(''); setLastName(''); setDepartment(''); setGroupIds([]); setTouched({}); setServerError(''); setNotice(''); };
 
   const create = useMutation({
     onSettled: () => { submitting.current = false; },
-    mutationFn: () => apiFetch<{ restored?: boolean }>('/employees', { method: 'POST', body: JSON.stringify({ email, firstName, lastName, groupIds, ...(department.trim() ? { department: department.trim() } : {}) }) }),
+    mutationFn: () => {
+      const typed = matchDepartment(department, known);
+      const stored = typed.kind === 'empty' ? '' : typed.canonical;
+      return apiFetch<{ restored?: boolean }>('/employees', { method: 'POST', body: JSON.stringify({ email: extractEmail(email), firstName: firstName.trim(), lastName: lastName.trim(), groupIds, ...(stored ? { department: stored } : {}) }) });
+    },
     onSuccess: (created) => {
+      const name = `${firstName.trim()} ${lastName.trim()}`;
       void queryClient.invalidateQueries({ queryKey: ['employees'] });
       void queryClient.invalidateQueries({ queryKey: ['groups'] });
       reset();
-      toast.success(created?.restored ? t('Employé restauré, avec son historique.') : t('Employé ajouté.'));
-      if (another) requestAnimationFrame(() => firstNameRef.current?.focus());
-      else onClose();
+      if (another) {
+        setAdded(created?.restored ? t('{name} est de retour, avec son historique.', { name }) : t('{name} a rejoint votre organisation.', { name }));
+        requestAnimationFrame(() => firstNameRef.current?.focus());
+      } else {
+        toast.success(created?.restored ? t('{name} est de retour, avec son historique.', { name }) : t('{name} a rejoint votre organisation.', { name }));
+        onClose();
+      }
     },
     onError: (cause) => {
-      const message = cause instanceof Error ? cause.message : t('Création impossible');
-      // "Already exists" and "invalid address" belong to the address field; anything else (quota, rights, server) is a notice.
-      if (cause instanceof HttpError && (cause.status === 409 || cause.status === 400) && /e-mail|adresse|existe déjà/i.test(message) && !/abonnement|plafond/i.test(message)) setServerError(message);
-      else toast.error(message);
+      const message = cause instanceof Error && cause.message ? cause.message : t('Création impossible');
+      // "Already exists" and "invalid address" belong to the address field; anything else (quota, rights, a group that is gone, the server) is said above the buttons.
+      if (cause instanceof HttpError && (cause.status === 409 || cause.status === 400) && /e-mail|adresse|existe déjà/i.test(message) && !/abonnement|plafond/i.test(message)) { setServerError(message); emailRef.current?.focus(); }
+      else {
+        setNotice(message);
+        if (cause instanceof HttpError && /groupe/i.test(message)) void queryClient.invalidateQueries({ queryKey: ['groups'] });
+      }
     },
   });
+
   const toggle = (id: string) => setGroupIds((current) => (current.includes(id) ? current.filter((g) => g !== id) : [...current, id]));
   const close = () => { if (!create.isPending) onClose(); };
+
+  function submit() {
+    if (create.isPending || submitting.current) return;
+    if (!ready) {
+      // Enter on an incomplete form: say what is missing and go to the first of it, rather than do nothing.
+      setTouched({ firstName: true, lastName: true, email: true });
+      (missing[0] === 'firstName' ? firstNameRef : missing[0] === 'lastName' ? lastNameRef : emailRef).current?.focus();
+      return;
+    }
+    submitting.current = true; setNotice(''); setAdded('');
+    create.mutate();
+  }
+
+  const markTouched = (field: RequiredField) => setTouched((current) => ({ ...current, [field]: true }));
 
   return (
     <Modal
@@ -79,70 +130,56 @@ export function AddEmployeeDialog({ open, onClose, groups }: { open: boolean; on
       description={t('Il recevra les prochaines campagnes et formations qui le ciblent.')}
       footer={
         <>
-          <label className="flex cursor-pointer select-none items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+          <label className="flex min-h-10 cursor-pointer select-none items-center gap-2 text-[13px] text-slate-600 dark:text-slate-300">
             <input type="checkbox" checked={another} onChange={(e) => setAnother(e.target.checked)} className="h-4 w-4 rounded border-slate-300 text-violet-600 focus:ring-violet-400 dark:border-slate-600" />
             {t('Ajouter une autre personne ensuite')}
           </label>
           <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
-            <button type="button" onClick={close} className="min-h-10 flex-1 rounded-xl px-4 text-sm font-semibold text-slate-600 outline-none sm:flex-none transition-colors hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-violet-400 dark:text-slate-300 dark:hover:bg-slate-800">{t('Annuler')}</button>
-            <button type="submit" form="add-employee-form" disabled={!ready || create.isPending} className="inline-flex min-h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-slate-950 px-5 sm:flex-none text-sm font-semibold text-white shadow-sm outline-none transition-colors hover:bg-slate-800 focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-violet-600 dark:hover:bg-violet-500 dark:focus-visible:ring-offset-slate-900">
+            <button type="button" onClick={close} disabled={create.isPending} className="inline-flex min-h-11 flex-none items-center justify-center rounded-xl px-4 text-sm font-semibold text-slate-600 outline-none transition-colors hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-violet-400 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800">{t('Annuler')}</button>
+            <button type="submit" form="add-employee-form" aria-disabled={!ready || create.isPending} aria-describedby={!ready && touchedAny && missing.some((field) => !fieldError[field]) ? 'add-missing' : undefined} onClick={(event) => { if (!ready) { event.preventDefault(); submit(); } }} className={`inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl px-5 text-sm font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2 sm:flex-none dark:focus-visible:ring-offset-slate-900 ${ready ? 'bg-slate-950 text-white shadow-sm hover:bg-slate-800 dark:bg-violet-600 dark:hover:bg-violet-500' : 'bg-slate-200 text-slate-500 dark:bg-slate-800 dark:text-slate-500'} ${create.isPending ? 'cursor-wait' : ''}`}>
               {create.isPending ? <Loader2 size={15} aria-hidden className="animate-spin motion-reduce:animate-none" /> : <Check size={15} aria-hidden />}
-              {create.isPending ? t('Ajout…') : t('Ajouter')}
+              {create.isPending ? t('Ajout en cours…') : t('Ajouter l’employé')}
             </button>
           </div>
         </>
       }
     >
-      <form id="add-employee-form" noValidate onSubmit={(e) => { e.preventDefault(); if (!ready || create.isPending || submitting.current) return; submitting.current = true; create.mutate(); }} className="space-y-5">
-        <section aria-labelledby="add-identity" className="space-y-4">
-          <h4 id="add-identity" className={sectionTitle}>{t('Identité')}</h4>
-          <div className="grid grid-cols-1 gap-4 min-[360px]:grid-cols-2">
-            <Field id="add-first-name" label={t('Prénom')}>
-              <input id="add-first-name" ref={firstNameRef} data-autofocus value={firstName} maxLength={120} onChange={(e) => setFirstName(e.target.value)} autoComplete="off" placeholder={t('Marie')} className={inputClass()} />
+      <form id="add-employee-form" noValidate onSubmit={(e) => { e.preventDefault(); submit(); }} className="space-y-6">
+        {added && <p role="status" className="pt-fade flex items-center gap-2 rounded-xl bg-emerald-50 px-3.5 py-2.5 text-sm font-medium text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-200"><CheckCircle2 size={16} aria-hidden className="shrink-0" />{added}</p>}
+
+        <section aria-label={t('Identité')} className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field id="add-first-name" label={t('Prénom')} error={fieldError.firstName}>
+              <input id="add-first-name" ref={firstNameRef} data-autofocus value={firstName} maxLength={120} required aria-required onChange={(e) => setFirstName(e.target.value)} onBlur={() => firstName && markTouched('firstName')} autoComplete="off" placeholder={t('Marie')} aria-invalid={Boolean(fieldError.firstName)} aria-describedby={fieldError.firstName ? 'add-first-name-error' : undefined} className={inputClass({ invalid: Boolean(fieldError.firstName) })} />
             </Field>
-            <Field id="add-last-name" label={t('Nom')}>
-              <input id="add-last-name" value={lastName} maxLength={120} onChange={(e) => setLastName(e.target.value)} autoComplete="off" placeholder={t('Dupont')} className={inputClass()} />
+            <Field id="add-last-name" label={t('Nom')} error={fieldError.lastName}>
+              <input id="add-last-name" ref={lastNameRef} value={lastName} maxLength={120} required aria-required onChange={(e) => setLastName(e.target.value)} onBlur={() => lastName && markTouched('lastName')} autoComplete="off" placeholder={t('Dupont')} aria-invalid={Boolean(fieldError.lastName)} aria-describedby={fieldError.lastName ? 'add-last-name-error' : undefined} className={inputClass({ invalid: Boolean(fieldError.lastName) })} />
             </Field>
           </div>
-          <Field id="add-email" label={t('E-mail professionnel')} error={emailError}>
+          <Field id="add-email" label={t('E-mail professionnel')} error={fieldError.email}>
             <div className="relative">
               <FieldIcon><Mail size={15} /></FieldIcon>
-              <input id="add-email" type="email" inputMode="email" value={email} maxLength={255} onChange={(e) => { setEmail(e.target.value); setServerError(''); }} onBlur={() => setEmailTouched(true)} autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder={t('prenom.nom@entreprise.fr')} aria-invalid={Boolean(emailError)} aria-describedby={emailError ? 'add-email-error' : undefined} className={inputClass({ invalid: Boolean(emailError), icon: true })} />
+              <input id="add-email" ref={emailRef} type="email" inputMode="email" value={email} maxLength={255} required aria-required onChange={(e) => { setEmail(e.target.value); setServerError(''); }} onBlur={() => { if (email.trim()) { markTouched('email'); const cleaned = extractEmail(email); if (cleaned !== email) setEmail(cleaned); } }} autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder={t('prenom.nom@entreprise.fr')} aria-invalid={Boolean(fieldError.email)} aria-describedby={fieldError.email ? 'add-email-error' : undefined} className={`${inputClass({ invalid: Boolean(fieldError.email), icon: true }).replace('h-10', 'h-11')} pr-10 ${state === 'valid' && !fieldError.email ? 'border-emerald-400 dark:border-emerald-500/60' : ''}`} />
+              <span aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2">
+                {fieldError.email ? <AlertCircle size={16} className="text-rose-600 dark:text-rose-400" /> : state === 'valid' ? <CheckCircle2 size={16} className="text-emerald-600 dark:text-emerald-400" /> : null}
+              </span>
             </div>
           </Field>
         </section>
 
-        <section aria-labelledby="add-belonging" className="space-y-4 border-t border-slate-100 pt-5 dark:border-slate-800">
-          <h4 id="add-belonging" className={sectionTitle}>{t('Rattachement')}</h4>
-          <Field id="add-department" label={t('Département')} optional hint={t('La personne rejoint le groupe automatique de ce département, s’il existe.')}>
-            <div className="relative">
-              <FieldIcon><Building2 size={15} /></FieldIcon>
-              <input id="add-department" list="add-department-options" value={department} maxLength={255} onChange={(e) => setDepartment(e.target.value)} autoComplete="off" placeholder={t('Ex. Finance')} aria-describedby="add-department-hint" className={inputClass({ icon: true })} />
-              <datalist id="add-department-options">{departments.map((d) => <option key={d.department} value={d.department} />)}</datalist>
-            </div>
+        <section aria-labelledby="add-belonging" className="space-y-5 border-t border-slate-100 pt-5 dark:border-slate-800">
+          <h4 id="add-belonging" className="text-sm font-semibold text-slate-950 dark:text-slate-100">{t('Rattachement')}</h4>
+          <Field id="add-department" label={t('Département')} optional>
+            <DepartmentCombobox id="add-department" value={department} onChange={setDepartment} known={known} loading={departmentsLoading} />
           </Field>
-          {groups.length > 0 && (
-            <fieldset>
-              <legend className="mb-1.5 flex w-full items-baseline justify-between gap-3">
-                <span className="text-[13px] font-medium text-slate-700 dark:text-slate-200">{t('Groupes')}</span>
-                <span className="text-xs text-slate-400 dark:text-slate-500">{groupIds.length > 0 ? t('{count, plural, one {# sélectionné} other {# sélectionnés}}', { count: groupIds.length }) : t('Facultatif')}</span>
-              </legend>
-              <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
-                {groups.map((g) => {
-                  const on = groupIds.includes(g.id);
-                  return (
-                    <button key={g.id} type="button" aria-pressed={on} onClick={() => toggle(g.id)} className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-violet-400 ${on ? 'border-violet-300 bg-violet-50 text-violet-700 dark:border-violet-500/50 dark:bg-violet-500/15 dark:text-violet-200' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'}`}>
-                      {on && <Check size={12} aria-hidden strokeWidth={3} />}{g.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </fieldset>
-          )}
+          {manualGroups.length > 0 && <GroupPicker groups={manualGroups} selected={groupIds} onToggle={toggle} onClear={() => setGroupIds([])} />}
         </section>
+
         <ArrivalCoursesNotice people={1} />
+
+        {notice && <p ref={noticeRef} role="alert" className="flex items-start gap-2 rounded-xl bg-rose-50 px-3.5 py-3 text-sm leading-5 text-rose-900 dark:bg-rose-500/10 dark:text-rose-200"><AlertCircle size={16} aria-hidden className="mt-0.5 shrink-0" />{notice}</p>}
+        {!ready && touchedAny && missing.some((field) => !fieldError[field]) && <p id="add-missing" role="status" className="text-[13px] text-slate-600 dark:text-slate-400">{missingSentence(missing, t)}</p>}
       </form>
     </Modal>
   );
 }
-

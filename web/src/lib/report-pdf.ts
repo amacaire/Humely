@@ -29,3 +29,18 @@ export async function downloadReportPdf(query: string): Promise<void> {
   a.remove();
   URL.revokeObjectURL(url);
 }
+
+/** Downloads one archived report as a PDF (GET /reports/snapshots/:id/export.pdf, reports.export): exactly the figures frozen when it was generated. */
+export async function downloadSnapshotPdf(id: string): Promise<void> {
+  const base = process.env.NEXT_PUBLIC_API_URL ?? `${window.location.protocol}//${window.location.hostname}:3001/api/v1`;
+  const res = await fetch(`${base}/reports/snapshots/${id}/export.pdf`, { headers: bearerHeaders(getAccessToken()) });
+  if (!res.ok) throw new Error('Le rapport PDF n’a pas pu être généré.');
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = pdfDownloadName(res, 'rapport-archive.pdf');
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}

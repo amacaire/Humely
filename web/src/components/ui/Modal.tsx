@@ -23,7 +23,7 @@ export function Modal({
   description?: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
-  width?: 'sm' | 'md' | 'lg' | 'xl';
+  width?: 'sm' | 'md' | 'lg' | 'xl' | 'wide';
   /** 'top': above a full-screen dialog (z-100, e.g. the campaign wizard) — a confirmation asked from inside it. */
   layer?: 'base' | 'top';
   /** 'form': a form dialog — an icon tile beside the title, a soft entrance, a footer that holds a note on the left and the actions on the right, and, below `sm`, a sheet rising from the bottom edge. Every other dialog keeps the default look. */
@@ -71,7 +71,7 @@ export function Modal({
   if (!open) return null;
 
   const form = variant === 'form';
-  const widthClass = width === 'sm' ? 'max-w-sm' : width === 'xl' ? 'max-w-2xl' : width === 'lg' ? 'max-w-xl' : 'max-w-md';
+  const widthClass = width === 'sm' ? 'max-w-sm' : width === 'wide' ? 'max-w-4xl' : width === 'xl' ? 'max-w-2xl' : width === 'lg' ? 'max-w-xl' : 'max-w-md';
 
   return (
     <div className={`fixed inset-0 ${layer === 'top' ? 'z-[110]' : 'z-[90]'} flex justify-center ${form ? 'items-end p-0 sm:items-center sm:p-4' : 'items-center p-4'}`}>

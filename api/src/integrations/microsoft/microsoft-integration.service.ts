@@ -15,7 +15,7 @@ import { employees, microsoftConnections, microsoftSyncJobs, oauthStates } from 
 import { MicrosoftGraphClient } from './microsoft-graph.client';
 import { MicrosoftIntegrationError } from './microsoft-errors';
 import { adminConsentUrl, hashOAuthState, isAllowedGraphNextLink, isTenantId, newOAuthState } from './microsoft-oauth';
-import { microsoftConfig, type MicrosoftConfig } from './microsoft.config';
+import { microsoftConfig, microsoftOperatorSetup, type MicrosoftConfig } from './microsoft.config';
 import { type DirectoryPerson, toDirectoryPerson } from './microsoft-user.mapper';
 import { isAutoSyncInterval, nextAutoSyncAt, planDepartures, statusAfterSync } from './microsoft-sync-rules';
 
@@ -26,7 +26,7 @@ const PICKER_PAGE = 50;
 export const MAX_IMPORT_SELECTION = 500;
 const PROVIDER = 'MICROSOFT_ENTRA';
 /** Screens the consent can return to. Anything else falls back to the integrations page. */
-export const RETURN_TARGETS = ['/settings/organization/integrations', '/dashboard?quickstart=1', '/employees?quickstart=1'] as const;
+export const RETURN_TARGETS = ['/settings/organization/integrations', '/dashboard?quickstart=1', '/employees?quickstart=1', '/employees?directory=1'] as const;
 const DEFAULT_RETURN = RETURN_TARGETS[0];
 const UNIQUE_VIOLATION = '23505';
 /** Anonymised people (GDPR erasure) carry this address and are never brought back. */
@@ -106,7 +106,7 @@ export class MicrosoftIntegrationService {
     return connection;
   }
 
-  async status(organizationId: string) {
+  async status(organizationId: string, options: { operator?: boolean } = {}) {
     const connections = await this.activeConnections(organizationId);
     const rows = await Promise.all(connections.map(async (connection) => {
       const [{ total }] = await this.db
@@ -128,7 +128,7 @@ export class MicrosoftIntegrationService {
         importedCount: Number(total),
       };
     }));
-    return { configured: microsoftConfig() !== null, connections: rows };
+    return { configured: microsoftConfig() !== null, connections: rows, ...(options.operator ? { setup: microsoftOperatorSetup() } : {}) };
   }
 
   /** Step 1: a single-use, expiring state bound to this organisation, this admin and the tenant typed. */

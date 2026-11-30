@@ -39,6 +39,14 @@ Consentement Google (super administrateur Workspace)  ── redirect ──► 
 Interface : carte « Google Workspace » de *Organisation → Intégrations* (`DirectoryIntegrationCard`, partagée avec Microsoft), fenêtre de connexion
 `DirectorySyncDialog` (onglet Google Workspace), sélecteur `DirectorySelectionPanel`, bouton d'import de la page Employés, démarrage rapide.
 
+**Fenêtre « Connecter votre annuaire » (refonte 2026-11-28)** : `DirectorySyncDialog` orchestre `DirectoryProviderChoice` (deux cartes avec les logos
+officiels, disponibilité visible), `ConnectJourney` (3 étapes), `DirectoryIdentifierField` (règles pures dans `web/src/lib/directory-connect.ts`),
+`DirectoryTrustPanel` (données lues / jamais lues / sécurité / retrait, contenu dans `directory-trust.ts`) et, selon l'état, `ProviderUnavailable`
+(client) ou `ServerSetupChecklist` (**équipe Humely seulement**, `isPlatformAdmin` de la session). Le consentement lancé depuis la page Employés
+revient sur `/employees?directory=1` (cible de retour ajoutée aux deux services) : le résultat s'affiche dans la même fenêtre
+(`DirectoryConnectResult`). `GET …/integrations/<fournisseur>` renvoie `setup` (URI de redirection réellement envoyée + NOMS des variables absentes,
+jamais de valeur) uniquement à un administrateur de la plateforme.
+
 ## 2. Configuration (une seule fois, par l'équipe qui exploite Humely)
 
 Dans la **console Google Cloud** du projet de Humely :

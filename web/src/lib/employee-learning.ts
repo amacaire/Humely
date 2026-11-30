@@ -76,6 +76,50 @@ export const SEGMENTS: Array<{ id: SegmentId; label: string; hint: string; needs
 ];
 export const isSegmentId = (value: string | null | undefined): value is SegmentId => SEGMENTS.some((s) => s.id === value);
 
+/**
+ * The summary above the list: what needs someone to act (a late course, a course nobody started, an e-mail that never arrived, a record to finish) is
+ * kept apart from what only describes the organisation (who just arrived, who is in no group). Same ids, same filters as SEGMENTS: this only orders them.
+ */
+export const PILOT_ZONES: Array<{ id: 'attention' | 'organisation'; label: string; segments: SegmentId[] }> = [
+  { id: 'attention', label: tx('À traiter'), segments: ['overdue', 'never_started', 'invite_failed', 'incomplete'] },
+  { id: 'organisation', label: tx('Organisation'), segments: ['arrived', 'no_group'] },
+];
+/** Segments about training that someone can be reminded of from the list (the server's preview says who is actually reached). */
+export const REMINDABLE_SEGMENTS: SegmentId[] = ['overdue', 'never_started', 'invite_failed'];
+
+/** The zones with the segments the member may see (a training counter without the right to read training is absent, never a zero), and the people to treat in all. */
+export function pilotSummary(counts: Record<SegmentId, number | null> | undefined, withTraining: boolean) {
+  const zones = PILOT_ZONES.map((zone) => ({
+    ...zone,
+    items: zone.segments
+      .map((id) => ({ ...SEGMENTS.find((s) => s.id === id)!, count: counts ? counts[id] : undefined }))
+      .filter((item) => (counts ? item.count !== null : !item.needsTraining || withTraining)),
+  })).filter((zone) => zone.items.length > 0);
+  const attention = zones.find((z) => z.id === 'attention')?.items ?? [];
+  const known = attention.every((i) => typeof i.count === 'number');
+  return { zones, nothingToDo: known && attention.length > 0 && attention.every((i) => i.count === 0) };
+}
+
+/** Share of the assigned courses that are completed (0–100), or null when nothing is assigned: a progress is never invented. */
+export function progressPercent(s: Pick<LearningSummary, 'assigned' | 'completed'>): number | null {
+  if (s.assigned <= 0) return null;
+  return Math.max(0, Math.min(100, Math.round((s.completed / s.assigned) * 100)));
+}
+
+/** "Aujourd’hui", "Hier", "Il y a 3 jours", "Il y a 2 mois" — the Dernière activité column; calendar days, like relativeDay. */
+export function activityWords(iso: string | null | undefined, now: Date = new Date(), t: Translator = inFrench): string | null {
+  if (!iso) return null;
+  const then = new Date(iso);
+  if (Number.isNaN(then.getTime())) return null;
+  const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((startOf(now) - startOf(then)) / DAY);
+  if (days <= 0) return t('Aujourd’hui');
+  if (days === 1) return t('Hier');
+  if (days < 60) return t('Il y a {days} jours', { days });
+  const months = Math.floor(days / 30);
+  return months < 24 ? t('Il y a {months} mois', { months }) : t('Il y a {years} ans', { years: Math.floor(months / 12) });
+}
+
 export type RemindReason = 'INACTIVE' | 'NOTHING_TO_DO' | 'OPTED_OUT' | 'RECENT' | 'COURSE_UNAVAILABLE';
 export type RemindResult = { dryRun: boolean; canSend: boolean; people: number; assignments: number; skippedCount: number; skipped: Array<{ employeeId: string; name: string; reason: RemindReason }> };
 
@@ -162,4 +206,10 @@ export function sortTrainings(items: EmployeeTraining[]): EmployeeTraining[] {
     if (rank(a) === 1) return (a.dueAt ?? '9999').localeCompare(b.dueAt ?? '9999') || b.assignedAt.localeCompare(a.assignedAt);
     return (b.completedAt ?? '').localeCompare(a.completedAt ?? '');
   });
+}
+
+/** The courses of a person in two lists: what is still to do (late first, then by deadline) and what is done (newest first). Nothing is dropped, nothing merged. */
+export function splitTrainings(items: EmployeeTraining[]): { todo: EmployeeTraining[]; done: EmployeeTraining[] } {
+  const sorted = sortTrainings(items);
+  return { todo: sorted.filter((i) => i.status !== 'COMPLETED'), done: sorted.filter((i) => i.status === 'COMPLETED') };
 }

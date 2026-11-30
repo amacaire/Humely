@@ -57,13 +57,13 @@ export default function PreferencesPage() {
               </button>
             ))}
           </div>
-          <p className="mt-1.5 text-xs text-slate-400 dark:text-slate-500">{t('« Système » suit le réglage d’apparence de votre appareil et se met à jour automatiquement s’il change.')}</p>
+          <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">{t('« Système » suit le réglage d’apparence de votre appareil et se met à jour automatiquement s’il change.')}</p>
         </label>
 
         <div>
           <span id="pref-language-label" className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-400">{t('Langue de l’application')}</span>
           <LanguageSwitcher id="pref-language" />
-          <p className="mt-1.5 text-xs text-slate-400 dark:text-slate-500">{t('S’applique tout de suite, sans passer par « Enregistrer ». Les écrans pas encore traduits restent en français.')}</p>
+          <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">{t('S’applique tout de suite, sans passer par « Enregistrer ». Les écrans pas encore traduits restent en français.')}</p>
         </div>
 
         <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-xs leading-5 text-slate-600 dark:bg-slate-800 dark:text-slate-400">{t('Les dates s’affichent à l’heure de votre appareil. Les heures des rapports, de la Cyber League, des campagnes programmées et des automatisations suivent le fuseau de l’organisation (Paramètres → Général).')}</p>

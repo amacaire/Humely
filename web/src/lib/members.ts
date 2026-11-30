@@ -15,14 +15,21 @@ export type MemberRow = { id: string; email: string; name: string; role: MemberR
 export type StatusFilter = 'ALL' | 'MEMBERS' | 'PENDING' | 'EXPIRED';
 export type ListEntry = { kind: 'member'; key: string; member: MemberRow } | { kind: 'invitation'; key: string; invitation: InvitationRow };
 
-/** One list: the members, then the invitations still open or expired — narrowed by a search term and a status. */
-export function buildList(members: MemberRow[], invitations: InvitationRow[], term: string, status: StatusFilter): ListEntry[] {
+/** « OWNER », « ADMIN », « ANALYST » or « custom:<id> »: the same value as the role choice of the access editor ('' = any role). */
+export const roleChoiceOf = (role: MemberRole, customRoleId: string | null): string => (customRoleId ? `custom:${customRoleId}` : role);
+
+/** One list: the members, then the invitations still open or expired — narrowed by a search term, a status and a role. */
+export function buildList(members: MemberRow[], invitations: InvitationRow[], term: string, status: StatusFilter, role = ''): ListEntry[] {
   const needle = term.trim().toLowerCase();
   const out: ListEntry[] = [];
   if (status === 'ALL' || status === 'MEMBERS') {
-    for (const member of members) if (!needle || member.name.toLowerCase().includes(needle) || member.email.toLowerCase().includes(needle)) out.push({ kind: 'member', key: member.id, member });
+    for (const member of members) {
+      if (role && roleChoiceOf(member.role, member.customRoleId) !== role) continue;
+      if (!needle || member.name.toLowerCase().includes(needle) || member.email.toLowerCase().includes(needle)) out.push({ kind: 'member', key: member.id, member });
+    }
   }
   for (const invitation of invitations) {
+    if (role && roleChoiceOf(invitation.role, invitation.customRoleId) !== role) continue;
     const wanted = status === 'ALL' || (status === 'PENDING' && invitation.state === 'PENDING') || (status === 'EXPIRED' && invitation.state === 'EXPIRED');
     if (wanted && (!needle || invitation.email.toLowerCase().includes(needle))) out.push({ kind: 'invitation', key: `inv-${invitation.id}`, invitation });
   }

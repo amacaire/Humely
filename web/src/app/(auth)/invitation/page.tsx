@@ -82,12 +82,12 @@ export default function InvitationPage() {
   const unusable = token === null || invalid !== null;
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#f7f8fc] dark:bg-slate-950 px-5 py-12 text-slate-900 dark:text-slate-100">
+    <main className="flex min-h-dvh items-center justify-center px-5 py-12 text-slate-900 dark:text-slate-100">
       <div className="w-full max-w-[440px]">
         <Link href="/" aria-label={t('Humely, accueil')} className="mb-8 flex justify-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-violet-400">
           <HumelyLogo height={42} priority />
         </Link>
-        <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-7 shadow-[0_2px_24px_rgba(15,23,42,0.05)] sm:p-8">
+        <div className="rounded-2xl border border-white/70 bg-white/90 p-7 shadow-[0_18px_50px_-24px_rgba(30,27,75,0.25)] dark:border-slate-800 dark:bg-slate-900/90 sm:p-8">
           {done ? (
             <div role="status" className="text-center">
               <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300"><MailCheck size={20} aria-hidden /></span>

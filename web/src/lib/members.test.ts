@@ -53,3 +53,20 @@ describe('parseEmails', () => {
     expect(parseEmails('  \n ')).toEqual({ valid: [], invalid: [] });
   });
 });
+
+describe('buildList by role', () => {
+  const members = [
+    { id: 'a', email: 'a@x.fr', name: 'Ana', role: 'OWNER' as const, customRoleId: null },
+    { id: 'b', email: 'b@x.fr', name: 'Bob', role: 'ANALYST' as const, customRoleId: null },
+    { id: 'c', email: 'c@x.fr', name: 'Cléo', role: 'ANALYST' as const, customRoleId: 'r1' },
+  ];
+  const invitations = [{ id: 'i1', email: 'new@x.fr', role: 'ANALYST' as const, customRoleId: 'r1', state: 'PENDING' as const, invitedByName: 'Ana', expiresAt: '2030-01-01', lastSentAt: '2030-01-01', sendCount: 1, canResend: true }];
+  it('keeps a system role apart from a custom role stored as an analyst', () => {
+    expect(buildList(members, [], '', 'ALL', 'ANALYST').map((e) => e.key)).toEqual(['b']);
+    expect(buildList(members, invitations, '', 'ALL', 'custom:r1').map((e) => e.key)).toEqual(['c', 'inv-i1']);
+  });
+  it('combines with the search and the status', () => {
+    expect(buildList(members, invitations, 'new', 'ALL', 'custom:r1').map((e) => e.key)).toEqual(['inv-i1']);
+    expect(buildList(members, invitations, '', 'MEMBERS', 'custom:r1').map((e) => e.key)).toEqual(['c']);
+  });
+});

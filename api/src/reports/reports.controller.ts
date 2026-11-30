@@ -11,9 +11,11 @@ import { CreateReportSnapshotDto } from './dto';
 import { ReportPeriod, ReportsService } from './reports.service';
 import { ReportPdfService } from './report-pdf.service';
 import { ReportSnapshotsService } from './report-snapshots.service';
+import { ReportDeliveryService } from './report-delivery.service';
+import { AuditService } from '../audit/audit.service';
 import { FeatureGuard, RequireFeature } from '../commercial/feature.guard';
 
-const VALID_PERIODS = new Set<ReportPeriod>(['7d', '30d', '90d']);
+const VALID_PERIODS = new Set<ReportPeriod>(['7d', '30d', '90d', '180d', '1y']);
 
 @Controller('api/v1/reports')
 @UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard)
@@ -22,6 +24,8 @@ export class ReportsController {
     private readonly reportsService: ReportsService,
     private readonly pdfService: ReportPdfService,
     private readonly snapshotsService: ReportSnapshotsService,
+    private readonly deliveryService: ReportDeliveryService,
+    private readonly audit: AuditService,
     private readonly tenantService: TenantService,
     private readonly database: DatabaseService,
   ) {}
@@ -88,7 +92,16 @@ export class ReportsController {
   async listSnapshots(@Req() req: Request & { user?: AuthenticatedUser }) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     await this.assertArchiveAllowed(req, organizationId);
-    return this.snapshotsService.list(organizationId);
+    return this.deliveryService.listWithDelivery(organizationId);
+  }
+
+  /** The schedule as it really is: switched on or not, to how many people, when the next report comes, and how the last one went. Readable without the archive feature (it says so). */
+  @Get('schedule')
+  @RequirePermissions('reports.view')
+  async getSchedule(@Req() req: Request & { user?: AuthenticatedUser }) {
+    const organizationId = this.tenantService.requireTenantId(req.user);
+    await this.assertArchiveAllowed(req, organizationId);
+    return this.deliveryService.getSchedule(organizationId);
   }
 
   @Post('snapshots')
@@ -121,6 +134,28 @@ export class ReportsController {
     res.set('Content-Type', 'application/pdf');
     res.set('Content-Disposition', `attachment; filename="${this.pdfService.fileName(row.overview as Parameters<ReportPdfService['generate']>[0], { snapshot: { id: row.id, name: row.name, createdAt: row.createdAt } })}"`);
     res.send(pdf);
+  }
+
+  /** Who received this report, and the attempts behind it — names the addresses, so it is for those who may manage the sending. */
+  @Get('snapshots/:id/deliveries')
+  @RequireFeature('reports.archive')
+  @RequirePermissions('organization.settings.manage')
+  async getDeliveries(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', ParseUUIDPipe) id: string) {
+    const organizationId = this.tenantService.requireTenantId(req.user);
+    await this.assertArchiveAllowed(req, organizationId);
+    return this.deliveryService.detail(organizationId, id);
+  }
+
+  /** « Renvoyer »: tries again only the recipients who have not received the report (never mails someone twice). */
+  @Post('snapshots/:id/resend')
+  @RequireFeature('reports.archive')
+  @RequirePermissions('reports.export')
+  async resendSnapshot(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', ParseUUIDPipe) id: string) {
+    const organizationId = this.tenantService.requireTenantId(req.user);
+    await this.assertArchiveAllowed(req, organizationId);
+    const result = await this.deliveryService.resend(organizationId, id);
+    await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'REPORT_RESENT', resourceType: 'report_snapshot', resourceId: id, metadata: { sent: result.sent, failed: result.failed } });
+    return result;
   }
 
   @Delete('snapshots/:id')

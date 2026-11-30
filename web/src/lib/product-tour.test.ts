@@ -67,7 +67,8 @@ describe('buildTourSteps', () => {
     const steps = buildTourSteps({ can: all });
     const library = steps.find((s) => s.id === 'library')!;
     expect(library.targets).toEqual(['leaf:/campaigns/library']);
-    for (const s of steps.filter((x) => x.focusGroup)) expect(s.targets.includes(`nav-${s.focusGroup}`), s.id).toBe(false);
+    // « Rapports » is a single entry now (its periodic reports are a section of the page): its header IS the link, so it may stand in.
+    for (const s of steps.filter((x) => x.focusGroup && x.focusGroup !== 'insights')) expect(s.targets.includes(`nav-${s.focusGroup}`), s.id).toBe(false);
   });
 
   it('falls back to the group link when the group has collapsed to a single entry', () => {

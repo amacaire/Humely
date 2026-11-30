@@ -2190,6 +2190,33 @@ export const reportSnapshots = pgTable(
   ],
 );
 
+export const reportDeliveryStatusEnum = pgEnum('report_delivery_status', ['PENDING', 'SENT', 'FAILED']);
+export const reportDeliveryTriggerEnum = pgEnum('report_delivery_trigger', ['SCHEDULED', 'RETRY', 'MANUAL']);
+
+// One row per ATTEMPT to e-mail an archived report to one recipient: what lets the page say, truthfully, who got it, who did not and why. `report_snapshots.emailed_at`
+// stays the "at least one person actually received it" date (archives made before this table keep it as their only record).
+// The partial unique index is the claim: a recipient has at most one live (pending or delivered) row per report, so two API instances or two overlapping runs can never
+// both send it. A FAILED row is history, never a claim — a retry inserts a new row.
+export const reportDeliveries = pgTable(
+  'report_deliveries',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
+    snapshotId: uuid('snapshot_id').notNull().references(() => reportSnapshots.id, { onDelete: 'cascade' }),
+    recipient: varchar('recipient', { length: 255 }).notNull(),
+    status: reportDeliveryStatusEnum('status').notNull().default('PENDING'),
+    trigger: reportDeliveryTriggerEnum('trigger').notNull(),
+    // A short human reason (never a stack trace or a credential).
+    error: varchar('error', { length: 300 }),
+    attemptedAt: timestamp('attempted_at').notNull().defaultNow(),
+    completedAt: timestamp('completed_at'),
+  },
+  (table) => [
+    index('report_deliveries_snapshot_idx').on(table.snapshotId, table.attemptedAt),
+    uniqueIndex('report_deliveries_live_idx').on(table.snapshotId, sql`lower(${table.recipient})`).where(sql`${table.status} in ('PENDING', 'SENT')`),
+  ],
+);
+
 export const schema = {
   organizations,
   users,
@@ -2251,6 +2278,7 @@ export const schema = {
   passwordHealthEvents,
   campaignPasswordStrength,
   reportSnapshots,
+  reportDeliveries,
 };
 
 /**

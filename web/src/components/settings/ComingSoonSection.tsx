@@ -12,7 +12,7 @@ export function ComingSoonSection({ title, description, note }: { title: string;
     <div className="space-y-6">
       <SettingsPageHeader title={title} description={description} />
       <section className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-6 py-14 text-center">
-        <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500"><Construction size={20} aria-hidden /></span>
+        <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400"><Construction size={20} aria-hidden /></span>
         <p className="max-w-md text-sm text-slate-500 dark:text-slate-400">{note}</p>
       </section>
     </div>

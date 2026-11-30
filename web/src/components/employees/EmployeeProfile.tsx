@@ -1,26 +1,26 @@
 "use client";
 
 import Link from 'next/link';
-import { useSearchParams, useRouter, usePathname } from 'next/navigation';
+import { useSearchParams, usePathname } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, Download, FolderTree, GraduationCap, Mail, MoreHorizontal, Power, PowerOff, ShieldAlert, Trash2 } from 'lucide-react';
-import { useState } from 'react';
-import { apiFetch, getApiOrigin } from '../../lib/api';
+import { Download, Pencil, Power, PowerOff } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { apiFetch } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
 import { useEntitlements } from '../../lib/entitlements';
 import { employeeAbilities } from '../../lib/employee-permissions';
-import { dueWords, learningLabel, progressWords, relativeDay, type TrainingsResponse } from '../../lib/employee-learning';
+import type { TrainingsResponse } from '../../lib/employee-learning';
 import { displayName } from '../../lib/employee-list';
-import { availableTabs, resolveTab, sourceWords, TAB_LABELS, type ProfileTab } from '../../lib/employee-profile';
+import { availableTabs, resolveTab, TAB_LABELS, type ProfileTab } from '../../lib/employee-profile';
+import { summarize, type SimulationRow } from '../../lib/employee-simulations';
 import { gamificationApi } from '../../lib/gamification-api';
-import { useLocale, useT } from '../../lib/i18n';
+import { useT } from '../../lib/i18n';
 import { useToast } from '../../lib/toast-context';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
-import { DropdownMenu } from '../ui/DropdownMenu';
 import { Modal } from '../ui/Modal';
 import { AssignCourseModal } from '../training/AssignCourseModal';
 import { BulkRemindDialog } from './BulkRemindDialog';
-import { ToneChip } from './LearningCell';
+import { ProfileHeader } from './profile/ProfileHeader';
 import { ProfileHistoryTab } from './profile/ProfileHistoryTab';
 import { ProfileSettingsTab } from './profile/ProfileSettingsTab';
 import { ProfileSimulationsTab } from './profile/ProfileSimulationsTab';
@@ -28,27 +28,21 @@ import { ProfileTrainingsTab } from './profile/ProfileTrainingsTab';
 import type { EmployeeDetail, GroupOption } from './profile/types';
 
 export type { EmployeeDetail } from './profile/types';
-type Campaign = { campaignId: string; campaignName: string; status: string; sentAt: string | null };
-type SimulationHistory = { campaigns: Campaign[]; access?: { campaigns: boolean; trainings: boolean } };
-
-const fmt = (value: string, locale: string) => new Date(value).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' });
-const initials = (e: Pick<EmployeeDetail, 'firstName' | 'lastName' | 'email'>) => (displayName(e).split(/\s+/).map((w) => w[0] ?? '').join('').slice(0, 2) || '?').toUpperCase();
+type SimulationHistory = { campaigns: SimulationRow[]; access?: { campaigns: boolean; trainings: boolean } };
 
 /**
- * One person: who they are, where they stand on training, and what to do about it — in that order. Identity and the primary action ("Assigner une
- * formation") on top; one line of situation (only for a reader of training); then four tabs — Formations (the follow-up), Simulations, Historique
- * (what changed on the record), Paramètres. Risk scores stay behind their own permission, reached by a link, never shown here.
+ * One person. The header (identity, one primary action, the situation in training and simulations) stays above four tabs: Formations (the follow-up),
+ * Simulations (what the tracking recorded), Historique (what changed on the record) and Paramètres (what can be changed). Risk scores stay behind their own
+ * permission, reached by a link from the Simulations tab. Each figure and each tab exists only for a member who may read what is behind it.
  */
 export function EmployeeProfile({ employeeId, groups, onDeleted }: { employeeId: string; groups: GroupOption[]; onDeleted: () => void }) {
   const t = useT();
-  const locale = useLocale();
   const { hasPermission } = useAuth();
   const { hasModule } = useEntitlements();
   // Each action follows the permission its API route requires (custom roles included), never the base role.
   const can = employeeAbilities(hasPermission);
   const toast = useToast();
   const queryClient = useQueryClient();
-  const router = useRouter();
   const pathname = usePathname();
   const search = useSearchParams();
 
@@ -66,18 +60,40 @@ export function EmployeeProfile({ employeeId, groups, onDeleted }: { employeeId:
   const showProgress = canSeeGami && gami?.enabled === true;
 
   const showSettings = can.edit || can.export || can.remove;
-  const tabs = availableTabs({ trainings: readsTraining && !trainingsError, simulations: readsSimulations && history?.access?.campaigns !== false, settings: showSettings });
-  const tab: ProfileTab = resolveTab(search.get('tab'), tabs);
-  const goTab = (id: ProfileTab) => router.replace(`${pathname}?tab=${id}`, { scroll: false });
+  const simulationsVisible = readsSimulations && history?.access?.campaigns !== false;
+  const tabs = availableTabs({ trainings: readsTraining && !trainingsError, simulations: simulationsVisible, settings: showSettings });
+  // The tab is chosen at once (no wait for a server round trip) and written to the address afterwards, so a link or a reload lands on it.
+  const [picked, setPicked] = useState<ProfileTab | null>(null);
+  const tab: ProfileTab = picked && tabs.includes(picked) ? picked : resolveTab(search.get('tab'), tabs);
+  const [settingsKept, setSettingsKept] = useState(false);
+  const [settingsDirty, setSettingsDirty] = useState(false);
+  const goTab = (id: ProfileTab) => {
+    if (tab === 'settings') setSettingsKept(true);
+    setPicked(id);
+    window.history.replaceState(window.history.state, '', `${pathname}?tab=${id}`);
+  };
+
+  // Unsaved changes are never lost silently: leaving the page asks first, and the form stays mounted (hidden) while another tab is open.
+  useEffect(() => {
+    if (!settingsDirty) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [settingsDirty]);
 
   const invalidate = () => { void queryClient.invalidateQueries({ queryKey: ['employee', employeeId] }); void queryClient.invalidateQueries({ queryKey: ['employees'] }); void queryClient.invalidateQueries({ queryKey: ['employee-events', employeeId] }); void queryClient.invalidateQueries({ queryKey: ['employee-trainings', employeeId] }); };
   const [confirm, setConfirm] = useState<null | 'delete' | 'erase'>(null);
   const [assigning, setAssigning] = useState(false);
   const [reminding, setReminding] = useState(false);
 
-  const toggleStatus = useMutation({
-    mutationFn: () => apiFetch(`/employees/${employeeId}`, { method: 'PATCH', body: JSON.stringify({ status: employee?.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' }) }),
-    onSuccess: () => { invalidate(); toast.success(employee?.status === 'ACTIVE' ? t('Personne mise en pause.') : t('Personne réactivée.')); },
+  // Pausing is reversible, and said so: the message carries its own « Annuler ».
+  const setStatus = useMutation({
+    mutationFn: ({ status }: { status: 'ACTIVE' | 'INACTIVE'; undo?: boolean }) => apiFetch(`/employees/${employeeId}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+    onSuccess: (_data, { status, undo }) => {
+      invalidate();
+      if (undo) { toast.success(t('Modification annulée.')); return; }
+      toast.success(status === 'INACTIVE' ? t('Personne mise en pause.') : t('Personne réactivée.'), { label: t('Annuler'), onClick: () => setStatus.mutate({ status: status === 'INACTIVE' ? 'ACTIVE' : 'INACTIVE', undo: true }) });
+    },
     onError: (c) => toast.error(c instanceof Error ? c.message : t('Mise à jour impossible')),
   });
   const remove = useMutation({
@@ -100,98 +116,83 @@ export function EmployeeProfile({ employeeId, groups, onDeleted }: { employeeId:
     } catch (c) { toast.error(c instanceof Error ? c.message : t('Export impossible')); }
   }
 
+  const simulationSummary = simulationsVisible && history ? summarize(history.campaigns) : null;
+
   if (isError) return <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-8 text-center text-sm text-rose-800">{t('Cette personne est introuvable ou a quitté les listes.')} <Link href="/employees" className="font-semibold underline">{t('Retour à la liste')}</Link></div>;
-  if (isLoading || !employee) return <div role="status" className="space-y-4" aria-label={t('Chargement')}><div className="h-36 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800 motion-reduce:animate-none" /><div className="h-20 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800 motion-reduce:animate-none" /><div className="h-64 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800 motion-reduce:animate-none" /></div>;
+  if (isLoading || !employee) return <div role="status" className="space-y-4" aria-label={t('Chargement')}><div className="h-48 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800 motion-reduce:animate-none" /><div className="h-11 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800 motion-reduce:animate-none" /><div className="h-64 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800 motion-reduce:animate-none" /></div>;
 
   const paused = employee.status === 'INACTIVE';
   const name = displayName(employee);
-  const origin = sourceWords(employee.source, employee.lastSyncedAt, new Date(), t);
-  const summary = trainings?.summary;
-  const state = summary ? learningLabel(summary, t) : null;
+  const summary = trainings?.summary ?? null;
   const openCount = trainings ? trainings.items.filter((item) => item.status !== 'COMPLETED').length : 0;
   const menu = [
-    ...(can.edit ? [paused ? { label: t('Réactiver'), icon: <Power size={13} />, onClick: () => toggleStatus.mutate() } : { label: t('Mettre en pause'), icon: <PowerOff size={13} />, onClick: () => toggleStatus.mutate() }] : []),
+    ...(can.edit ? [{ label: t('Modifier la fiche'), icon: <Pencil size={13} />, onClick: () => goTab('settings') }] : []),
+    ...(can.edit ? [paused ? { label: t('Réactiver'), icon: <Power size={13} />, onClick: () => setStatus.mutate({ status: 'ACTIVE' }) } : { label: t('Mettre en pause'), icon: <PowerOff size={13} />, hint: t('Réversible à tout moment'), onClick: () => setStatus.mutate({ status: 'INACTIVE' }) }] : []),
     ...(can.export ? [{ label: t('Exporter les données'), icon: <Download size={13} />, onClick: () => void downloadExport() }] : []),
-    ...(can.remove ? [
-      ...((can.edit || can.export) ? ['separator' as const] : []),
-      { label: t('Effacer les données (RGPD)'), icon: <ShieldAlert size={13} />, onClick: () => setConfirm('erase') },
-      { label: t('Marquer comme partie…'), icon: <Trash2 size={13} />, onClick: () => setConfirm('delete'), danger: true },
-    ] : []),
   ];
 
+  const onKeyDown = (e: React.KeyboardEvent, id: ProfileTab) => {
+    const i = tabs.indexOf(id);
+    const target = e.key === 'ArrowRight' ? tabs[(i + 1) % tabs.length] : e.key === 'ArrowLeft' ? tabs[(i - 1 + tabs.length) % tabs.length] : e.key === 'Home' ? tabs[0] : e.key === 'End' ? tabs[tabs.length - 1] : null;
+    if (!target) return;
+    e.preventDefault();
+    goTab(target);
+    requestAnimationFrame(() => document.getElementById(`tab-${target}`)?.focus());
+  };
+  const badge = 'ml-0.5 hidden min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums sm:inline-flex';
+
   return (
-    <div className="space-y-5">
-      {/* Identity + the one primary action */}
-      <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_10px_rgba(15,23,42,0.025)] dark:border-slate-800 dark:bg-slate-900 md:p-6">
-        <div className="flex flex-wrap items-start gap-4">
-          {employee.avatarUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={`${getApiOrigin()}${employee.avatarUrl}`} alt="" className="h-16 w-16 shrink-0 rounded-2xl object-cover" />
-          ) : (
-            <span aria-hidden className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-violet-50 text-xl font-bold text-violet-700 dark:bg-violet-500/15 dark:text-violet-200">{initials(employee)}</span>
-          )}
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h2 className="truncate text-2xl font-bold tracking-tight text-slate-950 dark:text-slate-100">{name}</h2>
-              <ToneChip tone={paused ? 'muted' : 'success'}>{paused ? t('En pause') : t('Actif')}</ToneChip>
-            </div>
-            <p className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-500 dark:text-slate-400">
-              <span className="flex items-center gap-1.5"><Mail size={14} aria-hidden />{employee.email}</span>
-              {employee.jobTitle && <span>{employee.jobTitle}</span>}
-              {employee.department && <span className="flex items-center gap-1.5"><Building2 size={14} aria-hidden />{employee.department}</span>}
-              {employee.company && <span>{employee.company}</span>}
-              {employee.orgUnitPath && employee.orgUnitPath !== '/' && <span className="flex items-center gap-1.5" title={t('Unité organisationnelle')}><FolderTree size={14} aria-hidden />{employee.orgUnitPath}</span>}
-            </p>
-            <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">{t('Ajouté le {date}', { date: fmt(employee.createdAt, locale) })}{origin ? ` · ${origin}` : ''}</p>
-            <div className="mt-3 flex flex-wrap items-center gap-1.5">
-              {employee.groups.length === 0 ? <span className="text-xs text-slate-400 dark:text-slate-500">{t('Aucun groupe')}</span> : employee.groups.map((g) => <Link key={g.id} href={`/employees?group=${g.id}`} className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:border-violet-300 hover:text-violet-700 dark:border-slate-800 dark:bg-slate-800 dark:text-slate-300">{g.name}</Link>)}
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            {assignsTraining && !paused && <button type="button" onClick={() => setAssigning(true)} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-700"><GraduationCap size={15} aria-hidden />{t('Assigner une formation')}</button>}
-            {menu.length > 0 && <DropdownMenu ariaLabel={t('Plus d’actions')} trigger={<MoreHorizontal size={18} aria-hidden />} items={menu} />}
-          </div>
-        </div>
-      </section>
+    <div className="space-y-6">
+      <ProfileHeader
+        employee={employee}
+        summary={summary}
+        simulations={simulationSummary ? { received: simulationSummary.received, clicked: simulationSummary.counts.clicked } : null}
+        canAssign={assignsTraining}
+        onAssign={() => setAssigning(true)}
+        menu={menu}
+        canResume={can.edit}
+        onResume={() => setStatus.mutate({ status: 'ACTIVE' })}
+        resuming={setStatus.isPending}
+      />
 
-      {/* Situation: one line, for a reader of training */}
-      {summary && state && (
-        <section aria-label={t('Situation de formation')} className="grid grid-cols-2 divide-x divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200/80 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900 lg:grid-cols-4 lg:divide-y-0">
-          <SituationCell label={t('Situation')}><ToneChip tone={state.tone}>{state.label}</ToneChip><span className="mt-1 block text-[11px] text-slate-500 dark:text-slate-400">{progressWords(summary, t)}</span></SituationCell>
-          <SituationCell label={t('En retard')}><span className={`text-lg font-bold tabular-nums ${summary.overdue > 0 ? 'text-rose-700 dark:text-rose-300' : 'text-slate-900 dark:text-slate-100'}`}>{summary.overdue}</span></SituationCell>
-          <SituationCell label={t('Prochaine échéance')}>{summary.nextDueAt ? <><span className="text-sm font-semibold text-slate-900 dark:text-slate-100">{fmt(summary.nextDueAt, locale)}</span><span className="block text-[11px] text-slate-500 dark:text-slate-400">{dueWords(summary.nextDueAt, new Date(), t)}</span></> : <span className="text-sm text-slate-400 dark:text-slate-500">{t('Aucune')}</span>}</SituationCell>
-          <SituationCell label={t('Dernière activité')}>{summary.lastActivityAt ? <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">{relativeDay(summary.lastActivityAt, new Date(), t)}</span> : <span className="text-sm text-slate-400 dark:text-slate-500">{t('Aucune')}</span>}</SituationCell>
-        </section>
-      )}
-
-      {/* Tabs */}
-      <div role="tablist" aria-label={t('Sections de la fiche')} className="flex gap-1 overflow-x-auto border-b border-slate-200 dark:border-slate-800">
+      <div role="tablist" aria-label={t('Sections de la fiche')} className="flex gap-1 overflow-x-auto border-b border-slate-200 [scrollbar-width:none] dark:border-slate-800">
         {tabs.map((id) => (
-          <button key={id} role="tab" id={`tab-${id}`} aria-selected={tab === id} aria-controls={`panel-${id}`} tabIndex={tab === id ? 0 : -1} type="button" onClick={() => goTab(id)}
-            onKeyDown={(e) => { const i = tabs.indexOf(id); if (e.key === 'ArrowRight') goTab(tabs[(i + 1) % tabs.length]); if (e.key === 'ArrowLeft') goTab(tabs[(i - 1 + tabs.length) % tabs.length]); }}
-            className={`-mb-px inline-flex min-h-11 shrink-0 items-center gap-2 border-b-2 px-4 text-sm font-semibold outline-offset-[-2px] focus-visible:outline-2 focus-visible:outline-violet-500 ${tab === id ? 'border-violet-600 text-violet-700 dark:border-violet-400 dark:text-violet-300' : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'}`}>
+          <button key={id} role="tab" id={`tab-${id}`} aria-selected={tab === id} aria-controls={`panel-${id}`} tabIndex={tab === id ? 0 : -1} type="button" onClick={() => goTab(id)} onKeyDown={(e) => onKeyDown(e, id)}
+            className={`-mb-px inline-flex min-h-11 shrink-0 items-center gap-1 border-b-2 px-1.5 text-[13px] font-semibold sm:gap-1.5 sm:px-4 sm:text-sm outline-offset-[-2px] transition-colors focus-visible:outline-2 focus-visible:outline-violet-500 ${tab === id ? 'border-violet-600 text-violet-700 dark:border-violet-400 dark:text-violet-300' : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'}`}>
             {t(TAB_LABELS[id])}
-            {id === 'trainings' && trainings && trainings.items.length > 0 && <span className="rounded-full bg-slate-100 px-1.5 text-[10px] font-bold text-slate-500 dark:bg-slate-800 dark:text-slate-400">{trainings.items.length}</span>}
-            {id === 'simulations' && history && history.campaigns.length > 0 && <span className="rounded-full bg-slate-100 px-1.5 text-[10px] font-bold text-slate-500 dark:bg-slate-800 dark:text-slate-400">{history.campaigns.length}</span>}
+            {id === 'trainings' && openCount > 0 && <span className={`${badge} ${trainings?.summary.state === 'OVERDUE' ? 'bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-200' : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'}`}>{openCount}<span className="sr-only"> {t('à terminer')}</span></span>}
+            {id === 'settings' && settingsDirty && <><span aria-hidden className="h-2 w-2 rounded-full bg-amber-500" /><span className="sr-only">{t('modifications non enregistrées')}</span></>}
           </button>
         ))}
       </div>
 
-      <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} tabIndex={0} className="outline-none">
-        {tab === 'trainings' && (trainings
-          ? <ProfileTrainingsTab employeeId={employeeId} data={trainings} canAssign={assignsTraining} active={!paused} showProgress={showProgress} onAssign={() => setAssigning(true)} onRemind={() => setReminding(true)} />
-          : <div role="status" aria-label={t('Chargement des formations')} className="h-40 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800 motion-reduce:animate-none" />)}
-        {tab === 'simulations' && <ProfileSimulationsTab campaigns={history?.campaigns ?? []} canSeeRisk={hasPermission('risk.individual.view')} employeeId={employeeId} />}
-        {tab === 'changes' && <ProfileHistoryTab employeeId={employeeId} />}
-        {tab === 'settings' && showSettings && <ProfileSettingsTab employee={employee} groups={groups} can={can} onSaved={invalidate} onToggleStatus={() => toggleStatus.mutate()} statusPending={toggleStatus.isPending} onExport={() => void downloadExport()} onErase={() => setConfirm('erase')} onDelete={() => setConfirm('delete')} />}
-      </div>
+      {tab === 'trainings' && (
+        <div role="tabpanel" id="panel-trainings" aria-labelledby="tab-trainings" tabIndex={0} className="pt-fade outline-none">
+          {trainings
+            ? <ProfileTrainingsTab employeeId={employeeId} personName={name} personEmail={employee.email} data={trainings} canAssign={assignsTraining} active={!paused} showProgress={showProgress} onAssign={() => setAssigning(true)} onRemind={() => setReminding(true)} />
+            : <div role="status" aria-label={t('Chargement des formations')} className="h-40 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800 motion-reduce:animate-none" />}
+        </div>
+      )}
+      {tab === 'simulations' && (
+        <div role="tabpanel" id="panel-simulations" aria-labelledby="tab-simulations" tabIndex={0} className="pt-fade outline-none">
+          {history
+            ? <ProfileSimulationsTab campaigns={history.campaigns} canSeeRisk={hasPermission('risk.individual.view')} employeeId={employeeId} />
+            : <div role="status" aria-label={t('Chargement')} className="h-40 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800 motion-reduce:animate-none" />}
+        </div>
+      )}
+      {tab === 'changes' && <div role="tabpanel" id="panel-changes" aria-labelledby="tab-changes" tabIndex={0} className="pt-fade outline-none"><ProfileHistoryTab employeeId={employeeId} /></div>}
+      {showSettings && (
+        <div role="tabpanel" id="panel-settings" aria-labelledby="tab-settings" tabIndex={0} hidden={tab !== 'settings'} className="pt-fade outline-none">
+          {(tab === 'settings' || settingsKept) && <ProfileSettingsTab employee={employee} groups={groups} can={can} onSaved={invalidate} onToggleStatus={() => setStatus.mutate({ status: paused ? 'ACTIVE' : 'INACTIVE' })} statusPending={setStatus.isPending} onExport={() => void downloadExport()} onErase={() => setConfirm('erase')} onDelete={() => setConfirm('delete')} onDirtyChange={setSettingsDirty} />}
+        </div>
+      )}
 
       {assigning && <AssignCourseModal open onClose={() => { setAssigning(false); invalidate(); }} initialPeople={[{ id: employee.id, firstName: employee.firstName, lastName: employee.lastName, email: employee.email }]} />}
       {reminding && <BulkRemindDialog onClose={() => { setReminding(false); invalidate(); }} resolveIds={() => Promise.resolve([employeeId])} selectionLabel={t('{name} — {count, plural, one {# formation à terminer} other {# formations à terminer}}', { name, count: openCount })} />}
 
       <Modal open={confirm === 'delete'} onClose={() => setConfirm(null)} title={t('Marquer cette personne comme partie ?')} description={t('{name} quitte les listes actives et ne reçoit plus rien.', { name })}
-        footer={<><button onClick={() => setConfirm(null)} className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:text-slate-400 dark:hover:bg-slate-800">{t('Annuler')}</button><button onClick={() => remove.mutate()} disabled={remove.isPending} className="rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50">{remove.isPending ? t('En cours…') : t('Marquer comme partie')}</button></>}>
-        <ul className="list-disc space-y-1 pl-4 text-xs leading-5 text-slate-600 dark:text-slate-300">
+        footer={<><button onClick={() => setConfirm(null)} className="min-h-10 rounded-lg border border-slate-200 px-3.5 text-sm font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:text-slate-400 dark:hover:bg-slate-800">{t('Annuler')}</button><button onClick={() => remove.mutate()} disabled={remove.isPending} className="min-h-10 rounded-lg bg-rose-600 px-3.5 text-sm font-semibold text-white hover:bg-rose-500 disabled:opacity-50">{remove.isPending ? t('En cours…') : t('Marquer comme partie')}</button></>}>
+        <ul className="list-disc space-y-1 pl-4 text-sm leading-6 text-slate-600 dark:text-slate-300">
           <li>{t('Elle ne reçoit plus ni campagne, ni formation, ni rappel, et ne compte plus dans votre abonnement.')}</li>
           <li>{t('Son historique et ses résultats sont conservés : vous la retrouvez dans « Partis » et pouvez la restaurer à tout moment.')}</li>
           <li>{t('Pour une absence temporaire, préférez « Mettre en pause ».')}</li>
@@ -211,8 +212,4 @@ export function EmployeeProfile({ employeeId, groups, onDeleted }: { employeeId:
       />
     </div>
   );
-}
-
-function SituationCell({ label, children }: { label: string; children: React.ReactNode }) {
-  return <div className="px-5 py-4"><p className="text-xs font-semibold text-slate-500 dark:text-slate-400">{label}</p><div className="mt-1.5 min-h-8">{children}</div></div>;
 }

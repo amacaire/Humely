@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, CheckCircle2, CircleAlert } from 'lucide-react';
+import { focusRing, primaryButton, quietButton } from '../../../../../../components/ui/button-styles';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../../../../../../lib/api';
@@ -87,36 +88,36 @@ export default function InviteMembersPage() {
 
   return (
     <div className="space-y-6 pb-20">
-      <Link href="/settings/organization/users" className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"><ArrowLeft size={14} />{t('Retour aux membres')}</Link>
+      <Link href="/settings/organization/users" className={`inline-flex min-h-10 items-center gap-2 rounded-lg text-sm font-semibold text-slate-700 hover:text-slate-950 dark:text-slate-300 dark:hover:text-slate-100 ${focusRing}`}><ArrowLeft size={15} aria-hidden />{t('Retour aux membres')}</Link>
       <div>
-        <h2 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-slate-100">{t('Inviter des membres')}</h2>
-        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{t('Chaque personne reçoit un e-mail avec un lien personnel, valable 7 jours, pour créer son compte et choisir son mot de passe.')}</p>
+        <h2 className="text-2xl font-semibold tracking-tight text-slate-950 dark:text-slate-100">{t('Inviter des membres')}</h2>
+        <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600 dark:text-slate-400">{t('Chaque personne reçoit un e-mail avec un lien personnel, valable 7 jours, pour créer son compte et choisir son mot de passe.')}</p>
       </div>
 
-      {!canInvite && <p className="rounded-xl bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800">{t("Vous n'avez pas le droit « Créer des utilisateurs » — lecture seule.")}</p>}
+      {!canInvite && <p role="note" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">{t("Vous n'avez pas le droit « Créer des utilisateurs » — lecture seule.")}</p>}
 
       {results && (
         <section aria-live="polite" className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">{t('Résultat')}</h3>
+          <h2 className="text-base font-semibold text-slate-950 dark:text-slate-100">{t('Résultat')}</h2>
           <ul className="mt-3 space-y-2">
             {results.map((r) => (
-              <li key={r.email} className="flex items-start gap-2 text-xs">
+              <li key={r.email} className="flex items-start gap-2 text-sm">
                 {OK_STATUSES.has(r.status) ? <CheckCircle2 size={14} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden /> : <CircleAlert size={14} className="mt-0.5 shrink-0 text-amber-600" aria-hidden />}
                 <span><span className="font-semibold text-slate-800 dark:text-slate-200">{r.email}</span> — {INVITE_STATUS_LABEL[r.status] ? t(INVITE_STATUS_LABEL[r.status]) : r.status}</span>
               </li>
             ))}
           </ul>
-          <Link href="/settings/organization/users" className="mt-4 inline-block text-xs font-semibold text-violet-700 hover:underline">{t('Voir la liste des membres')}</Link>
+          <Link href="/settings/organization/users" className={`mt-4 inline-block rounded text-sm font-semibold text-violet-700 hover:underline dark:text-violet-300 ${focusRing}`}>{t('Voir la liste des membres')}</Link>
         </section>
       )}
 
       <fieldset disabled={!canInvite} className="m-0 min-w-0 space-y-6 border-0 p-0">
         <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">{t('Adresses e-mail')}</h3>
-          <label htmlFor="invite-emails" className="mt-3 block text-xs font-semibold text-slate-600 dark:text-slate-400">{t('Une ou plusieurs adresses (une par ligne, ou séparées par des virgules)')}</label>
+          <h2 className="text-base font-semibold text-slate-950 dark:text-slate-100">{t('Adresses e-mail')}</h2>
+          <label htmlFor="invite-emails" className="mt-3 block text-sm text-slate-700 dark:text-slate-300">{t('Une ou plusieurs adresses (une par ligne, ou séparées par des virgules)')}</label>
           <textarea id="invite-emails" rows={4} value={raw} onChange={(e) => setRaw(e.target.value)} onBlur={() => setTouched(true)} aria-invalid={Boolean(emailError)} aria-describedby={emailError ? 'invite-emails-error' : undefined} placeholder={t('marie.dupont@entreprise.fr\njean.martin@entreprise.fr')} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-800 dark:bg-slate-900" />
-          {emailError && <p id="invite-emails-error" className="mt-1 text-xs text-rose-600">{emailError}</p>}
-          {parsed.valid.length > 0 && !emailError && <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t('{count, plural, one {# personne recevra la même invitation, avec les accès choisis ci-dessous.} other {# personnes recevront la même invitation, avec les accès choisis ci-dessous.}}', { count: parsed.valid.length })}</p>}
+          {emailError && <p id="invite-emails-error" role="alert" className="mt-1.5 text-sm text-rose-700 dark:text-rose-300">{emailError}</p>}
+          {parsed.valid.length > 0 && !emailError && <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">{t('{count, plural, one {# personne recevra la même invitation, avec les accès choisis ci-dessous.} other {# personnes recevront la même invitation, avec les accès choisis ci-dessous.}}', { count: parsed.valid.length })}</p>}
         </section>
 
         {access && catalog ? (
@@ -133,9 +134,12 @@ export default function InviteMembersPage() {
         ) : <p className="text-sm text-slate-400">{t('Chargement…')}</p>}
       </fieldset>
 
-      <div className="sticky bottom-4 z-10 flex items-center justify-end gap-2 rounded-2xl border border-slate-200 bg-white/95 px-5 py-3 shadow-lg backdrop-blur dark:border-slate-800 dark:bg-slate-900/95">
-        <Link href="/settings/organization/users" className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:text-slate-400 dark:hover:bg-slate-800">{t('Annuler')}</Link>
-        <button type="button" onClick={submit} disabled={!canInvite || !access || inviteMutation.isPending} className="rounded-xl bg-slate-950 px-5 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40">{inviteMutation.isPending ? t('Envoi…') : parsed.valid.length > 1 ? t('Envoyer {count} invitations', { count: parsed.valid.length }) : t('Envoyer l’invitation')}</button>
+      <div className="sticky bottom-4 z-10 flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white/95 px-5 py-3 shadow-xl shadow-slate-900/10 backdrop-blur dark:border-slate-700 dark:bg-slate-900/95">
+        <p className="hidden text-sm text-slate-600 sm:block dark:text-slate-400">{parsed.valid.length > 0 ? t('{count, plural, one {# invitation à envoyer} other {# invitations à envoyer}}', { count: parsed.valid.length }) : t('Aucune adresse saisie.')}</p>
+        <div className="ml-auto flex items-center gap-2">
+        <Link href="/settings/organization/users" className={quietButton}>{t('Annuler')}</Link>
+        <button type="button" onClick={submit} disabled={!canInvite || !access || inviteMutation.isPending} className={primaryButton}>{inviteMutation.isPending ? t('Envoi…') : parsed.valid.length > 1 ? t('Envoyer {count} invitations', { count: parsed.valid.length }) : t('Envoyer l’invitation')}</button>
+        </div>
       </div>
 
       {confirming && (

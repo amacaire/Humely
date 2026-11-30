@@ -49,7 +49,7 @@ export default function AdminDeletionRequestsPage() {
       <Link href="/admin" className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"><ArrowLeft size={14} />Administration</Link>
       <div>
         <h2 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-slate-950 dark:text-slate-100"><AlertTriangle size={22} className="text-rose-600" />Demandes de suppression d’organisation</h2>
-        <p className="mt-2 max-w-2xl text-sm text-slate-500 dark:text-slate-400">Chaque organisation ci-dessous a été explicitement demandée en suppression par son propriétaire. L’exécution est définitive et irréversible.</p>
+        <p className="mt-2 max-w-2xl text-sm text-slate-500 dark:text-slate-400">Chaque organisation ci-dessous a été explicitement demandée en suppression par son propriétaire. Une fois les 30 jours écoulés, la suppression est exécutée automatiquement chaque nuit, sans intervention : vous pouvez ici exécuter une demande en avance. L’exécution est définitive et irréversible.</p>
       </div>
 
       {isLoading ? (

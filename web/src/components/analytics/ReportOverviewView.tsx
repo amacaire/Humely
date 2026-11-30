@@ -13,7 +13,7 @@ import { COMPARISON_REASON_LABELS, percent, points, STATUS_LABELS, submissionOnM
 /**
  * Every section of a report — KPIs, funnel, behaviour, trends, campaign/population comparison, insights — as one
  * presentational block. Used by BOTH the live, filterable "Résultats de simulation" page and a read-only archived report
- * (Rapports → Archives des rapports), fed by a live query in the first case and a frozen, stored `overview` in the second.
+ * (Rapports → Rapports périodiques), fed by a live query in the first case and a frozen, stored `overview` in the second.
  * `linkToCampaign` is false for an archived report: an old snapshot's campaign links would point at data that may since
  * have changed shape or been removed, so the archive shows campaign names as plain text instead.
  */

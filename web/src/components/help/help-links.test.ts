@@ -15,7 +15,8 @@ function sources(dir: string): string[] {
 describe('contextual help links', () => {
   const slugs = new Set(HELP_ARTICLES.map((a) => a.slug));
   const links = [...sources(join(__dirname, '../../app')), ...sources(join(__dirname, '..'))].flatMap((file) =>
-    [...readFileSync(file, 'utf8').matchAll(/<HelpLink\s+slug="([^"]+)"/g)].map((m) => ({ file, slug: m[1] })));
+    // Written on a <HelpLink>, or declared in the settings navigation model (settings-nav.ts), which the layout turns into one.
+    [...readFileSync(file, 'utf8').matchAll(/(?:<HelpLink\s+slug="|help: \{ slug: ')([^"']+)["']/g)].map((m) => ({ file, slug: m[1] })));
 
   it('exist on the key screens', () => {
     expect(links.length).toBeGreaterThanOrEqual(8);

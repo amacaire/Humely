@@ -18,6 +18,8 @@ import { BulkSetStatusDto, BulkEmployeeIdsDto, BulkUpdateGroupsDto, CreateEmploy
 import { EmployeePortalService } from './employee-portal.service';
 import { EmployeesService } from './employees.service';
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 @Controller('api/v1/employees')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class EmployeesController {
@@ -63,6 +65,7 @@ export class EmployeesController {
     @Query('department') department?: string,
     @Query('segment') segment?: string,
     @Query('include') include?: string,
+    @Query('ids') ids?: string,
   ) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const scopedIds = await loadScopedEmployeeIds(this.database, req.user!.sub, organizationId);
@@ -78,6 +81,8 @@ export class EmployeesController {
       groupId: groupId || undefined,
       department: department || undefined,
       segment: parsedSegment,
+      // Optional list of people (comma-separated UUIDs, 200 at most): names for a selection the screen only holds ids of. Anything that is not a UUID is dropped.
+      ids: ids ? ids.split(',').filter((id) => UUID.test(id)).slice(0, 200) : undefined,
       sort: (['recent', 'email', 'name_desc', 'department', 'status'] as const).find((v) => v === sort) ?? (sort === 'overdue' && mayLearn ? 'overdue' : 'name'),
       page: page !== undefined ? Number(page) : undefined,
       limit: limit !== undefined ? Number(limit) : undefined,

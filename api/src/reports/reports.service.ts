@@ -23,8 +23,9 @@ import type { PeopleStats, ReactionDetail, TimingStats } from '../campaigns/camp
 import type { ScenarioFacts } from '../campaigns/campaign-analytics.service';
 import { SCORE_MODEL_VERSION } from '../campaigns/awareness-score';
 
-export type ReportPeriod = '7d' | '30d' | '90d';
-const PERIOD_DAYS: Record<ReportPeriod, number> = { '7d': 7, '30d': 30, '90d': 90 };
+/** '180d' and '1y' share the Human Risk module's period keys, so the global « Rapports » page can drive every module with one period. */
+export type ReportPeriod = '7d' | '30d' | '90d' | '180d' | '1y';
+export const PERIOD_DAYS: Record<ReportPeriod, number> = { '7d': 7, '30d': 30, '90d': 90, '180d': 180, '1y': 365 };
 
 export type ReportFilters = {
   period?: ReportPeriod;
@@ -64,7 +65,7 @@ export type ReportOverview = {
   /** 'final' (the live views, without a campaign or status filter): every figure covers the campaigns whose results are
    * final (reports/measurement.ts); the period's other sent campaigns are listed in `pending`, outside every figure.
    * 'all': every campaign retained by the filters. Absent in reports archived before it existed. */
-  measurement?: { mode: 'final' | 'all'; observationDays: number; pending: PendingCampaign[] };
+  measurement?: { mode: 'final' | 'all'; observationDays: number; pending: PendingCampaign[]; provisional?: PendingCampaign[] };
   hasData: boolean;
   kpis: {
     campaignCount: Kpi; participantCount: Kpi; sent: Kpi;
@@ -104,6 +105,9 @@ export type ReportOverview = {
   /** Sends in campaigns with a page to type on: the only ones where a submission can exist (the submission rate's honest base). */
   submissionMeasurable?: number | null;
   analysis?: ReportAnalysis | null;
+  /** The server-owned vigilance cutoffs and sample policy the figures above are judged against — returned by the live view only (never frozen
+   * in an archive), so the page reads them instead of keeping a second copy. */
+  constants?: { thresholds: typeof THRESHOLDS; samplePolicy: typeof SAMPLE_POLICY };
 };
 
 export type ReportCounts = { targeted: number; sent: number; failed: number; openedDetected: number; openedInferred: number; clicked: number; visited: number; submitted: number; reported: number };
@@ -225,7 +229,8 @@ export class ReportsService {
   async getOverview(organizationId: string, filters: ReportFilters, audience: ReportAudience = ORGANIZATION_AUDIENCE, now = new Date()): Promise<ReportOverview> {
     const { from, to, comparisonFrom, comparisonTo } = this.resolvePeriod(filters.period, now);
     const measurement = (filters.campaignIds?.length ?? 0) === 0 && !filters.status ? 'final' : 'all';
-    return this.buildOverview(organizationId, { from, to, comparisonFrom, comparisonTo, preset: filters.period ?? '30d' }, filters, audience, measurement, now);
+    const overview = await this.buildOverview(organizationId, { from, to, comparisonFrom, comparisonTo, preset: filters.period ?? '30d' }, filters, audience, measurement, now);
+    return { ...overview, constants: { thresholds: THRESHOLDS, samplePolicy: SAMPLE_POLICY } };
   }
 
   /** The archive's counterpart to getOverview: an explicit CALENDAR month/quarter (see report-period.ts) instead of a
@@ -291,6 +296,17 @@ export class ReportsService {
       previousCampaignIds = explicitCampaignSelection ? [] : await this.reaching(organizationId, await this.resolveCampaignIds(organizationId, comparisonFrom, comparisonTo, filters.status), employeeIds);
     }
 
+    // 'all' mode counts the campaigns as they stand, including those still inside their observation window: they are named, so the page can
+    // say which figures are provisional (the 'final' mode lists them in `pending` instead, outside every figure).
+    let provisional: PendingCampaign[] = [];
+    if (measurement === 'all' && campaignIds.length > 0) {
+      const rows = await this.database.client
+        .select({ id: campaigns.id, name: campaigns.name, status: campaigns.status, completedAt: campaigns.completedAt, observationDays: campaigns.observationDays })
+        .from(campaigns)
+        .where(and(inArray(campaigns.id, campaignIds), eq(campaigns.organizationId, organizationId)));
+      provisional = splitByMeasurement(rows, now).pending;
+    }
+
     const minGroupSize = await this.privacy.minGroupSize(organizationId);
     const organization = await this.organizationsService.getCurrent(organizationId);
     const timeZone = safeTimeZone(organization.timezone);
@@ -326,7 +342,7 @@ export class ReportsService {
       comparison: periodComparison,
       privacy: { minGroupSize, suppressedGroup, belowThreshold },
       restrictedToGroups: audience.scope?.groupNames ?? null,
-      measurement: { mode: measurement, observationDays: (await this.privacy.get(organizationId)).observationDays, pending },
+      measurement: { mode: measurement, observationDays: (await this.privacy.get(organizationId)).observationDays, pending, ...(measurement === 'all' ? { provisional } : {}) },
       hasData: current.kpis.sent > 0 && !suppressedGroup,
       kpis: {
         campaignCount: kpi(campaignIds.length, previousCampaignIds.length, periodComparison),

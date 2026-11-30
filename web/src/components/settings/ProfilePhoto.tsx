@@ -40,7 +40,7 @@ export function ProfilePhoto({ name, current, draft, onDraft }: { name: string; 
             {shown && <button type="button" onClick={() => onDraft(current ? null : undefined)} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-rose-200 px-3.5 text-sm font-semibold text-rose-600 hover:bg-rose-50 dark:border-rose-500/40 dark:text-rose-400 dark:hover:bg-rose-500/10"><Trash2 size={14} aria-hidden />{t('Supprimer la photo')}</button>}
           </div>
           {draft !== undefined && <p className="text-xs font-medium text-amber-700 dark:text-amber-400">{draft === null ? t('La photo sera supprimée quand vous enregistrerez.') : t('Nouvelle photo : elle sera appliquée quand vous enregistrerez.')}</p>}
-          <p className="text-xs text-slate-400 dark:text-slate-500">{t('PNG, JPEG ou WebP. L’image est recadrée en carré (256 × 256 px) : préférez une photo carrée, cadrée sur votre visage.')}</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{t('PNG, JPEG ou WebP. L’image est recadrée en carré (256 × 256 px) : préférez une photo carrée, cadrée sur votre visage.')}</p>
         </div>
       </div>
     </section>

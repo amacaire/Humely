@@ -839,6 +839,8 @@ export class EmployeesService {
       fileRows: parsed.totalRows,
       maxRows: MAX_IMPORT_ROWS,
       columns: parsed.columns,
+      ignoredColumns: parsed.ignoredColumns,
+      delimiter: parsed.delimiter,
       counts: summarizePlan(plan),
       invitations: arrival,
       seats: { billable: seat.billable, limit: seat.limit, adding, afterImport: seat.billable + adding, fits: seat.limit === null || seat.billable + adding <= seat.limit },
@@ -963,7 +965,8 @@ export class EmployeesService {
       const insertedByEmail = new Map(inserted.map((r) => [r.email, r.id]));
       // An address added elsewhere between the read and the write: skipped, said so.
       const raced = plan.creates.filter((e) => !insertedByEmail.has(e.email));
-      const rowReports = plan.rows.map((r) => (raced.some((e) => e.row === r.row) ? { ...r, action: 'skip' as const, message: 'Déjà présent (ajouté entre-temps)' } : r));
+      // The result lists lines, not people: what the file says about each person (names, department, groups) is not sent back.
+      const rowReports = plan.rows.map(({ person: _person, ...r }) => (raced.some((e) => e.row === r.row) ? { ...r, action: 'skip' as const, code: 'ALREADY_PRESENT' as const, message: 'Déjà présent (ajouté entre-temps)' } : r));
 
       // Phase 3 — only once committed: course invitations (real e-mails), the people's history, the department groups.
       // A failure here never fails the import — the people are in.

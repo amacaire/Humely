@@ -45,14 +45,14 @@ function Detail() {
   }, [prev, next, router]);
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <nav aria-label={t('Fil d’Ariane')} className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400"><Link href={listUrl} className="font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100">{t('Employés')}</Link><span aria-hidden>/</span><span className="text-slate-400 dark:text-slate-500">{t('Fiche')}</span></nav>
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <Link href={listUrl} className="group -ml-1 inline-flex min-h-9 items-center gap-1 rounded-lg px-1 text-sm font-medium text-slate-600 outline-none transition-colors hover:text-slate-950 focus-visible:ring-2 focus-visible:ring-violet-400 dark:text-slate-400 dark:hover:text-slate-100"><ChevronLeft size={16} aria-hidden className="transition-transform group-hover:-translate-x-0.5 motion-reduce:transition-none" />{t('Employés')}</Link>
         {order && position >= 0 && order.ids.length > 1 && (
-          <div className="flex items-center gap-1.5" role="group" aria-label={t('Naviguer dans la liste')}>
-            <button type="button" onClick={() => prev && router.push(`/employees/${prev}`)} disabled={!prev} aria-label={t('Employé précédent')} className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-30"><ChevronLeft size={16} aria-hidden /></button>
-            <span className="min-w-[64px] text-center text-xs font-semibold tabular-nums text-slate-500 dark:text-slate-400" aria-live="polite">{position + 1} / {order.ids.length}</span>
-            <button type="button" onClick={() => next && router.push(`/employees/${next}`)} disabled={!next} aria-label={t('Employé suivant')} className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-30"><ChevronRight size={16} aria-hidden /></button>
+          <div className="flex items-center gap-0.5" role="group" aria-label={t('Naviguer dans la liste')} title={t('Astuce : les flèches ← → du clavier changent de personne')}>
+            <button type="button" onClick={() => prev && router.push(`/employees/${prev}`)} disabled={!prev} aria-label={t('Employé précédent')} className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 outline-none transition-colors hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-violet-400 disabled:opacity-30 disabled:hover:bg-transparent dark:text-slate-400 dark:hover:bg-slate-800"><ChevronLeft size={16} aria-hidden /></button>
+            <span className="min-w-[4.5rem] text-center text-xs font-medium tabular-nums text-slate-600 dark:text-slate-400" aria-live="polite">{t('{position} sur {total}', { position: position + 1, total: order.ids.length })}</span>
+            <button type="button" onClick={() => next && router.push(`/employees/${next}`)} disabled={!next} aria-label={t('Employé suivant')} className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 outline-none transition-colors hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-violet-400 disabled:opacity-30 disabled:hover:bg-transparent dark:text-slate-400 dark:hover:bg-slate-800"><ChevronRight size={16} aria-hidden /></button>
           </div>
         )}
       </div>

@@ -9,7 +9,7 @@
 // the API re-checks every call (PermissionsGuard, deny by default). The test src/lib/route-access.test.ts lists every page of the app and fails when one has no rule.
 
 import { NAV_GROUPS } from '../components/nav/nav-groups';
-import { ACCOUNT_NAV, CONFIGURATION_ACCESS, CONFIGURATION_GROUPS } from '../components/settings/settings-nav';
+import { ACCOUNT_NAV, CONFIGURATION_ACCESS, CONFIGURATION_PAGES } from '../components/settings/settings-nav';
 
 export type Requirement =
   | { kind: 'member' } // any signed-in member of the organisation
@@ -56,8 +56,9 @@ function buildRules(): Rule[] {
     for (const prefix of [leaf.href, ...(leaf.alsoActiveFor ?? [])]) rules.push({ prefix, requirement });
     for (const pattern of leaf.alsoActivePatterns ?? []) rules.push({ pattern, requirement });
   }
-  for (const item of CONFIGURATION_GROUPS.flatMap((g) => g.items)) {
-    const requirement = item.permission ? need(item.permission) : MEMBER;
+  for (const item of CONFIGURATION_PAGES) {
+    // A configuration page that names no permission of its own (the overview) is for whoever may open at least one configuration page — never every member.
+    const requirement: Requirement = item.permission ? need(item.permission) : { kind: 'any', keys: CONFIGURATION_ACCESS };
     for (const prefix of [item.href, ...(item.alsoActiveOn ?? [])]) rules.push({ prefix, requirement });
   }
   for (const item of ACCOUNT_NAV) rules.push({ prefix: item.href, requirement: MEMBER });

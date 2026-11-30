@@ -34,6 +34,18 @@ export function previousPeriod(period: Period, now: Date, timeZone = 'UTC'): { f
   return { from: startOfLocalDay(p.year, p.month - (period === 'month' ? 1 : 3), 1, timeZone), to };
 }
 
+/**
+ * The previous period cut to the SAME elapsed time as the current one: « this month so far » is compared with « the previous month at the same point », never with a
+ * whole previous month (a partial period against a full one makes every figure look like a decline). The whole previous period once the current one is over.
+ */
+export function alignedPreviousWindow(period: Period, now: Date, timeZone = 'UTC'): { from: Date; to: Date; elapsedMs: number } | null {
+  const prev = previousPeriod(period, now, timeZone);
+  const from = periodStart(period, now, timeZone);
+  if (!prev || !from) return null;
+  const elapsedMs = Math.max(0, now.getTime() - from.getTime());
+  return { from: prev.from, to: new Date(Math.min(prev.to.getTime(), prev.from.getTime() + elapsedMs)), elapsedMs };
+}
+
 export const sumXp = (points: XpPoint[], from: Date | null, to: Date | null): number =>
   points.filter((p) => (!from || p.at >= from) && (!to || p.at < to)).reduce((s, p) => s + p.xp, 0);
 

@@ -1,18 +1,12 @@
 "use client";
 
-import { useT } from '../../../../../lib/i18n';
-import { SettingsPageHeader } from '../../../../../components/settings/SettingsPageHeader';
-import { GoogleWorkspaceIntegrationCard, MicrosoftIntegrationCard } from '../../../../../components/integrations/MicrosoftIntegrationCard';
-import { SentinelIntegrationCard } from '../../../../../components/integrations/SentinelIntegrationCard';
+import { IntegrationsHub } from '../../../../../components/integrations/hub/IntegrationsHub';
 
+/**
+ * Integrations, by what each one is FOR — never one list of unlike connections: the directories that import and keep your collaborators up to date,
+ * the connection that observes the security of identities (read-only, separate from the import), and the mailbox button (which lives with the
+ * simulations). The heading belongs to the settings shell; everything here reads the real state of the connections.
+ */
 export default function OrganizationIntegrationsPage() {
-  const t = useT();
-  return (
-    <div className="space-y-6">
-      <SettingsPageHeader title={t('Intégrations')} description={t('Connectez Humely aux outils déjà utilisés par votre organisation.')} />
-      <MicrosoftIntegrationCard />
-      <GoogleWorkspaceIntegrationCard />
-      <SentinelIntegrationCard />
-    </div>
-  );
+  return <IntegrationsHub />;
 }

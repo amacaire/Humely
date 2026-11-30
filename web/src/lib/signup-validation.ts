@@ -23,3 +23,9 @@ export function validateSignup(fields: SignupFields): SignupErrors {
 
 /** The order the fields appear in, so focus goes to the first one to fix. */
 export const SIGNUP_FIELD_ORDER: (keyof SignupFields)[] = ['name', 'email', 'password', 'organizationName'];
+
+/** What to say when the person leaves a field: only for something typed that cannot work (a bad address, a password too short). An empty field waits for the submit — nobody is told off for not having started. */
+export function validateSignupOnLeave(field: keyof SignupFields, fields: SignupFields): string | undefined {
+  if (fields[field].trim() === '') return undefined;
+  return validateSignup(fields)[field];
+}

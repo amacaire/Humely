@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SIGNUP_FIELD_ORDER, validateSignup } from './signup-validation';
+import { SIGNUP_FIELD_ORDER, validateSignup, validateSignupOnLeave } from './signup-validation';
 
 const valid = { name: 'Jeanne Martin', email: 'jeanne@acme.fr', password: 'motdepasse', organizationName: 'Acme' };
 
@@ -18,5 +18,18 @@ describe('sign-up validation', () => {
   });
   it('lists the fields in the order of the form', () => {
     expect(SIGNUP_FIELD_ORDER).toEqual(['name', 'email', 'password', 'organizationName']);
+  });
+});
+
+describe('validateSignupOnLeave', () => {
+  const fields = { name: '', email: 'marie@', password: 'abc', organizationName: '' };
+  it('flags only what is typed and cannot work', () => {
+    expect(validateSignupOnLeave('email', fields)).toBe('Cette adresse e-mail n’est pas valide.');
+    expect(validateSignupOnLeave('password', fields)).toBe('Le mot de passe doit contenir au moins 8 caractères.');
+    expect(validateSignupOnLeave('name', fields)).toBeUndefined();
+    expect(validateSignupOnLeave('organizationName', fields)).toBeUndefined();
+  });
+  it('says nothing about a good value', () => {
+    expect(validateSignupOnLeave('password', { ...fields, password: 'abcdefgh' })).toBeUndefined();
   });
 });

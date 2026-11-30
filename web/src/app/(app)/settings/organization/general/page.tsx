@@ -1,17 +1,16 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { HttpError, apiFetch } from '../../../../../lib/api';
 import { useAuth } from '../../../../../lib/auth-context';
 import { tx, useT, type TFunction } from '../../../../../lib/i18n';
-import { LanguageSwitcher } from '../../../../../components/i18n/LanguageSwitcher';
 import { useToast } from '../../../../../lib/toast-context';
 import { COUNTRY_DEFAULT_TIME_ZONE, browserTimeZone, countryOptions, isTimeZone, timeZoneIds, utcOffsetLabel, zoneCity } from '../../../../../lib/geo';
 import { OrganizationLogo } from '../../../../../components/settings/OrganizationLogo';
-import { SettingsPageHeader } from '../../../../../components/settings/SettingsPageHeader';
+import { SettingsRow, SettingsSection } from '../../../../../components/settings/SettingsForm';
 import { SaveBar } from '../../../../../components/settings/SaveBar';
 
 const inputClass = 'h-11 w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-3.5 text-sm text-slate-900 dark:text-slate-100 outline-none transition focus:border-violet-400 focus:ring-2 focus:ring-violet-400/20 aria-[invalid=true]:border-rose-400';
@@ -52,34 +51,6 @@ function validate(v: { name: string; country: string; timezone: string; security
   };
 }
 
-/** One section of the page: a title, an optional line of context, then its rows. */
-function Section({ id, title, description, children }: { id: string; title: string; description?: string; children: ReactNode }) {
-  return (
-    <section aria-labelledby={id} className="rounded-2xl border border-slate-200/80 bg-white px-6 shadow-[0_2px_10px_rgba(15,23,42,0.025)] dark:border-slate-800 dark:bg-slate-900">
-      <div className="border-b border-slate-100 py-4 dark:border-slate-800">
-        <h3 id={id} className="text-base font-semibold text-slate-950 dark:text-slate-100">{title}</h3>
-        {description && <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">{description}</p>}
-      </div>
-      <div className="divide-y divide-slate-100 dark:divide-slate-800">{children}</div>
-    </section>
-  );
-}
-
-/** A setting: what it is and what it changes on the left, the control on the right (stacked on a narrow screen). */
-function Row({ label, htmlFor, labelId, help, children }: { label: string; htmlFor?: string; labelId?: string; help?: ReactNode; children: ReactNode }) {
-  return (
-    <div className="grid gap-x-10 gap-y-3 py-5 lg:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]">
-      <div>
-        {htmlFor
-          ? <label htmlFor={htmlFor} className="text-sm font-medium text-slate-900 dark:text-slate-100">{label}</label>
-          : <p id={labelId} className="text-sm font-medium text-slate-900 dark:text-slate-100">{label}</p>}
-        {help && <div id={htmlFor ? `${htmlFor}-help` : undefined} className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">{help}</div>}
-      </div>
-      <div className="min-w-0 max-w-xl">{children}</div>
-    </div>
-  );
-}
-
 /**
  * The organisation's identity, local time and contacts — settings shared by every member and shown to every collaborator
  * (see docs/architecture/settings.md). Text fields are staged and saved together with "Enregistrer" (only what changed is
@@ -99,12 +70,12 @@ function ClientBrandCard() {
   });
   if (!data?.brandedBy) return null;
   return (
-    <Section id="org-brand" title={t('Identité affichée à vos collaborateurs')} description={t('Définie par votre prestataire.')}>
+    <SettingsSection id="org-brand" title={t('Identité affichée à vos collaborateurs')} description={t('Définie par votre prestataire.')}>
       <div className="py-4 text-sm text-slate-700 dark:text-slate-300">
         <p>{t('Vos collaborateurs voient le nom et le logo de')} <strong>{data.brandedBy.name}</strong> {t('sur leurs pages (Mon espace, formations, Cyber League), et les e-mails envoyés au nom de votre organisation partent sous le nom « {sender} ». Les simulations de phishing ne sont jamais concernées.', { sender: data.brandedBy.senderName })}</p>
         <button type="button" onClick={() => remove.mutate()} disabled={remove.isPending} className="mt-3 inline-flex min-h-10 items-center rounded-xl border border-slate-300 px-4 text-xs font-semibold text-slate-800 outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-violet-500 disabled:opacity-50 dark:border-slate-600 dark:text-slate-100 dark:hover:bg-slate-800">{t('Afficher ma propre identité')}</button>
       </div>
-    </Section>
+    </SettingsSection>
   );
 }
 
@@ -203,46 +174,38 @@ export default function OrganizationGeneralPage() {
 
   return (
     <div className="space-y-6">
-      <SettingsPageHeader title={t('Général')} description={t('Langue, identité, heure locale et contacts de l’organisation, visibles par vos collaborateurs.')} />
-
-      <Section id="ui-language-section" title={t('Langue')} description={t('Personnelle : elle suit votre compte, dans toutes vos organisations. Elle ne change pas la langue de vos collaborateurs.')}>
-        <Row label={t('Langue de l’application')} labelId="ui-language-label" help={t('S’applique tout de suite, sans passer par « Enregistrer ». Les écrans pas encore traduits restent en français.')}>
-          <LanguageSwitcher />
-        </Row>
-      </Section>
-
       {!organization ? (
         <div role="status" className="h-96 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800 motion-reduce:animate-none"><span className="sr-only">{t('Chargement…')}</span></div>
       ) : (
         <>
-          <Section id="org-identity" title={t('Identité')}>
-            <Row label={t('Nom de l’organisation')} htmlFor="org-name" help={t('Affiché dans les e-mails à vos collaborateurs, sur leurs pages, dans les rapports et sur les certificats.')}>
+          <SettingsSection id="org-identity" title={t('Identité')}>
+            <SettingsRow label={t('Nom de l’organisation')} htmlFor="org-name" help={t('Affiché dans les e-mails à vos collaborateurs, sur leurs pages, dans les rapports et sur les certificats.')}>
               <input id="org-name" value={name} maxLength={NAME_MAX + 20} required autoComplete="organization" aria-invalid={Boolean(shown('name'))} aria-describedby={describedBy('org-name', 'name')} onChange={(e) => set({ name: e.target.value })} onBlur={() => touch('name')} className={inputClass} />
               {fieldError('org-name', 'name')}
-            </Row>
-            <Row label={t('Logo')} labelId="org-logo-label" help={t('Aux mêmes endroits que le nom ; à défaut, ses initiales. Enregistré dès qu’il est choisi, sans passer par « Enregistrer ».')}>
+            </SettingsRow>
+            <SettingsRow label={t('Logo')} labelId="org-logo-label" help={t('Aux mêmes endroits que le nom ; à défaut, ses initiales. Enregistré dès qu’il est choisi, sans passer par « Enregistrer ».')}>
               <div role="group" aria-labelledby="org-logo-label"><OrganizationLogo id={organization.id} name={organization.name} current={organization.logoUrl} /></div>
-            </Row>
+            </SettingsRow>
             {canSeeEmployees && (
-              <Row label={t('Effectif')} labelId="org-headcount-label" help={t('Calculé à partir de la liste des employés : rien à saisir.')}>
+              <SettingsRow label={t('Effectif')} labelId="org-headcount-label" help={t('Calculé à partir de la liste des employés : rien à saisir.')}>
                 <p className="flex min-h-11 flex-wrap items-center gap-x-3 text-sm text-slate-700 dark:text-slate-300">
                   <span><strong className="font-semibold text-slate-900 dark:text-slate-100">{stats ? stats.active : '…'}</strong> {t('{count, plural, one {collaborateur actif} other {collaborateurs actifs}}', { count: stats?.active ?? 0 })}</span>
                   <Link href="/employees" className="font-medium text-violet-700 hover:underline dark:text-violet-300">{t('Gérer les employés')}</Link>
                 </p>
-              </Row>
+              </SettingsRow>
             )}
-          </Section>
+          </SettingsSection>
 
-          <Section id="org-time" title={t('Heure locale')} description={t('Le fuseau dans lequel l’organisation compte ses jours, ses mois et ses envois.')}>
-            <Row label={t('Pays')} htmlFor="org-country" help={t('Propose le fuseau horaire et, pour la France, le kit « Conformité France » de la Cyber League (information des salariés et du CSE).')}>
+          <SettingsSection id="org-time" title={t('Heure locale')} description={t('Le fuseau dans lequel l’organisation compte ses jours, ses mois et ses envois.')}>
+            <SettingsRow label={t('Pays')} htmlFor="org-country" help={t('Propose le fuseau horaire et, pour la France, le kit « Conformité France » de la Cyber League (information des salariés et du CSE).')}>
               <select id="org-country" value={country} aria-invalid={Boolean(shown('country'))} aria-describedby={describedBy('org-country', 'country')} onChange={(e) => { set({ country: e.target.value }); touch('country'); }} className={inputClass}>
                 {!countrySet.has(country) && <option value={country}>{t('Pays à choisir')}</option>}
                 {countries.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
               </select>
               {fieldError('org-country', 'country')}
-            </Row>
+            </SettingsRow>
 
-            <Row label={t('Fuseau horaire')} htmlFor="org-timezone" help={isTimeZone(timezone) ? t('Actuellement {offset}. Tapez une ville ou une région pour chercher (ex. Paris, Montreal, Reunion).', { offset: utcOffsetLabel(timezone) }) : t('Tapez une ville ou une région pour chercher (ex. Paris, Montreal, Reunion).')}>
+            <SettingsRow label={t('Fuseau horaire')} htmlFor="org-timezone" help={isTimeZone(timezone) ? t('Actuellement {offset}. Tapez une ville ou une région pour chercher (ex. Paris, Montreal, Reunion).', { offset: utcOffsetLabel(timezone) }) : t('Tapez une ville ou une région pour chercher (ex. Paris, Montreal, Reunion).')}>
               <input id="org-timezone" list="org-timezones" value={timezone} spellCheck={false} autoComplete="off" aria-invalid={Boolean(shown('timezone'))} aria-describedby={describedBy('org-timezone', 'timezone')} onChange={(e) => set({ timezone: e.target.value.trim() })} onBlur={() => touch('timezone')} className={inputClass} />
               <datalist id="org-timezones">
                 {zones.map((z) => <option key={z} value={z}>{`${utcOffsetLabel(z)} · ${zoneCity(z)}`}</option>)}
@@ -275,9 +238,9 @@ export default function OrganizationGeneralPage() {
                   <li><strong className="font-semibold">{t('Automatisations :')}</strong> {t('fuseau proposé pour chaque nouveau programme, dont les envois suivent l’heure locale.')}</li>
                 </ul>
               </details>
-            </Row>
+            </SettingsRow>
 
-            <Row label={t('Heures d’envoi des rappels')} labelId="org-hours-label" help={t('Les rappels de formation automatiques ne partent que sur ces créneaux, en heure locale ; un rappel dû la nuit ou le week-end attend le suivant. Un envoi que vous déclenchez vous-même part immédiatement.')}>
+            <SettingsRow label={t('Heures d’envoi des rappels')} labelId="org-hours-label" help={t('Les rappels de formation automatiques ne partent que sur ces créneaux, en heure locale ; un rappel dû la nuit ou le week-end attend le suivant. Un envoi que vous déclenchez vous-même part immédiatement.')}>
               <fieldset aria-labelledby="org-hours-label" aria-describedby={shown('sendingHours') ? 'org-hours-error' : undefined}>
                 <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('Jours d’envoi')}>
                   {WEEKDAYS.map((w) => {
@@ -297,19 +260,19 @@ export default function OrganizationGeneralPage() {
                 </div>
                 {shown('sendingHours') && <span id="org-hours-error" className={errorClass}>{shown('sendingHours')}</span>}
               </fieldset>
-            </Row>
-          </Section>
+            </SettingsRow>
+          </SettingsSection>
 
-          <Section id="org-contacts" title={t('Contacts')} description={t('Facultatifs : un champ vide n’est affiché nulle part.')}>
-            <Row label={t('Contact sécurité')} htmlFor="org-security-contact" help={t('Indiqué à vos collaborateurs sur la page qui suit une simulation : « en cas de doute, contactez… ».')}>
+          <SettingsSection id="org-contacts" title={t('Contacts')} description={t('Facultatifs : un champ vide n’est affiché nulle part.')}>
+            <SettingsRow label={t('Contact sécurité')} htmlFor="org-security-contact" help={t('Indiqué à vos collaborateurs sur la page qui suit une simulation : « en cas de doute, contactez… ».')}>
               <input id="org-security-contact" value={securityContact} maxLength={CONTACT_MAX + 20} placeholder={t('securite@entreprise.fr ou Équipe SSI, poste 4242')} aria-invalid={Boolean(shown('securityContact'))} aria-describedby={describedBy('org-security-contact', 'securityContact')} onChange={(e) => set({ securityContact: e.target.value })} onBlur={() => touch('securityContact')} className={inputClass} />
               {fieldError('org-security-contact', 'securityContact')}
-            </Row>
-            <Row label={t('Contact RGPD (DPO)')} htmlFor="org-dpo-contact" help={t('Repris dans les notes d’information de la Cyber League (salariés et CSE) pour l’exercice des droits.')}>
+            </SettingsRow>
+            <SettingsRow label={t('Contact RGPD (DPO)')} htmlFor="org-dpo-contact" help={t('Repris dans les notes d’information de la Cyber League (salariés et CSE) pour l’exercice des droits.')}>
               <input id="org-dpo-contact" type="email" value={dpoContact} maxLength={CONTACT_MAX + 20} placeholder={t('dpo@entreprise.fr')} autoComplete="off" aria-invalid={Boolean(shown('dpoContact'))} aria-describedby={describedBy('org-dpo-contact', 'dpoContact')} onChange={(e) => set({ dpoContact: e.target.value })} onBlur={() => touch('dpoContact')} className={inputClass} />
               {fieldError('org-dpo-contact', 'dpoContact')}
-            </Row>
-          </Section>
+            </SettingsRow>
+          </SettingsSection>
 
           <ClientBrandCard />
 

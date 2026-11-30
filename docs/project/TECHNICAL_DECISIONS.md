@@ -700,3 +700,97 @@ Origine : `AUDIT_EXPERT_RAPPORTS_PDF.md` (racine) puis exécution. Les rapports 
 - **Timeline** : par jour réel de l'événement, plus récent d'abord, filtres par type avec compte, 12 événements puis « Afficher la suite » : aucun événement retiré. Limite connue côté API : le profil ne renvoie que les 40 derniers événements (`timeline().slice(0, 40)`).
 - **Pièges de test** : le profil réel d'une organisation jetable n'a ni interventions, ni signaux positifs, ni variations : pour voir ces blocs, intercepter `GET /api/v1/risk/employees/:id` (attention à ne pas intercepter la page `/risk/employees/:id` elle-même : filtrer sur `/api/v1/`) ; chiffres actifs d'un bouton « pressé » sur violet : pas d'`opacity-80` (4,23:1).
 
+
+
+## Page « Rapports » : une posture, quatre modules, aucun score global (2026-11-28)
+
+- **Pas de score global.** Un score mêlant maturité comportementale, simulation, formation et identité (Sentinel) créerait une seconde source de vérité et additionnerait des choses non comparables. Le chiffre de tête est la maturité Risque humain ; les quatre modules apparaissent côte à côte, chacun avec sa mesure.
+- **Composition côté web, un endpoint par module** : chaque appel garde sa garde (permission, module, offre) ; un module refusé ou en erreur est nommé, sans faire tomber les autres. Une refus (4xx) n'est pas rejoué.
+- **Une période et un groupe pour tous** (30 j / 90 j / 180 j / 1 an, mêmes clés que Risque) ; Sentinel est l'état actuel et le dit. Académie : nouvel endpoint car aucun existant n'avait période + groupe (`training/training-posture*.ts`, population = personnes actives et non effacées).
+- **Évolution** : « amélioration/dégradation » seulement si les intervalles de Wilson à 95 % des deux périodes ne se recouvrent pas et si les deux échantillons dépassent le plancher serveur ; sinon « écart non significatif » ou la raison.
+- **Formation → comportements** : trois lectures séparées (activité ; effet observé = retestés après un clic, formés vs non formés, comparés seulement si chaque côté ≥ plancher ; mise en regard sur la même période). Jamais une causalité ; signaux contradictoires = aucune conclusion.
+- **Groupes** : uniquement ceux que Risque humain peut afficher (seuil + suppression complémentaire) ; l'Académie n'ajoute jamais un groupe masqué. Pas de corrélation entre quelques groupes.
+- **Priorités** : chaque module garde son classement (bandes Action Center, urgence des règles de simulation, sévérité Sentinel) ; aucun score n'est inventé pour les entrelacer.
+- **Exports réutilisés** : Rapport direction (PDF/CSV Risque, agrégé, sans donnée individuelle) et PDF des simulations ; pas de second moteur de rapport.
+
+
+## Archives de rapports : fusion dans /reports et envoi enfin traçable (2026-11-28)
+
+- **Fusion (scénario C+D)** plutôt que conservation ou Report Center : l'usage réel est faible (un rapport par mois, un réglage ponctuel) et la valeur est dans le fait de savoir ce qui a été présenté et reçu, à côté de la posture. Une entrée de menu en moins, aucune donnée supprimée, `/reports/archive/:id` conservé (liens des e-mails).
+- **Fréquences** : mensuel et trimestriel conservés (rythme de pilotage direction) ; le rapport par campagne couvre le besoin événementiel ; pas d'hebdomadaire (bruit) ni de personnalisation du contenu (le rapport reste le même document figé, tous destinataires).
+- **Bugs corrigés** : l'envoi était marqué « envoyé » même sans transport (`delivered:false` ignoré) ; un échec n'était jamais retenté ni visible ; une génération suivie d'un crash laissait le rapport sans e-mail. Le réglage du rapport de campagne était bloqué derrière la fonctionnalité Archives : seul l'activation du périodique l'exige maintenant.
+- **Claim avant envoi** : une ligne `PENDING` par destinataire et rapport (index unique partiel sur PENDING/SENT) ; une ligne `FAILED` est de l'historique ; un claim abandonné > 15 min est fermé en échec. Un destinataire n'est jamais écrit deux fois pour le même rapport, même par renvoi manuel.
+- **Honnêteté** : « actif » = activé ET au moins un destinataire ; le prochain rapport est calculé dans le fuseau de l'organisation ; un rapport livré reste « envoyé » même si la liste des destinataires change.
+
+
+## Cyber League : refonte en trois vues et comparaisons honnêtes (2026-11-28)
+
+- **Trois vues, une seule page** : Saison (ce qui se joue ce mois-ci), Badges (catalogue), Pilotage (gestionnaires). `LeagueHub` reste partagé avec `/league/[token]` : on ne change pas ses props, on le recompose.
+- **Podium adaptatif** : jamais de participant fictif ; une place sans personne est « à conquérir ». Les conditions du titre (participants minimum, points du n° 1) sont affichées avec l'état de la saison pour que l'absence de titre soit toujours expliquée.
+- **Comparaison alignée** : `alignedPreviousWindow` coupe la période précédente à la même durée écoulée. La croissance d'XP historique (période partielle contre période complète) est conservée ; la comparaison alignée est ajoutée à côté, jamais à la place.
+- **« Mieux / moins bien »** seulement si les intervalles de Wilson 95 % ne se recouvrent pas ; sinon « écart non significatif ». L'impact avant/après porte ses réserves de causalité.
+- **Équipes sans rang** : un classement d'équipes décourage les petites équipes ; on montre des repères, le seuil de confidentialité reste celui de l'organisation (5 par défaut, 3 minimum).
+- **Incohérences connues laissées en l'état** : le dénominateur de la participation de la période précédente utilise la population d'aujourd'hui ; le taux de signalement mélange signalements et envois d'ensembles légèrement différents (effectifs désormais exposés).
+
+
+## Centre de notifications : lecture rapide, rien d'inventé (2026-11-29)
+
+- **Aucune donnée ni API ajoutée** : le panneau lit `GET /notifications/panel` et `/unread-count` comme avant. Les chiffres d'un rapport de campagne sont relus dans le texte déjà stocké (`parseReportReady`), ce qui couvre aussi les notifications existantes ; une structure `metadata` n'aurait servi qu'aux nouvelles. Le format est un contrat : `reportReadyBody` (API) le documente et son spec le fige ; tout autre texte est montré tel quel.
+- **Ouvrir le panneau ne lit rien.** Seul le clic sur une notification la lit (comportement d'origine). « Tout marquer comme lu » ne touche que l'organisation courante : les autres gardent leur compteur.
+- **Optimiste pour lire, pas pour archiver** : lire est idempotent, une ligne qui disparaît avant l'accord du serveur ne l'est pas. Chaque action se termine par une relecture du serveur.
+- **Autres organisations épinglées sous la liste**, pas dans le défilement : c'est une information de même rang que la liste, qu'il ne faut pas avoir à chercher.
+- **Regroupement par jour seulement s'il y a au moins deux jours** : un seul groupe n'a pas besoin d'intitulé.
+- **Téléphone : portail dans `document.body`** plutôt que `fixed` dans la topbar, dont le flou crée un contexte de positionnement et laisse passer au-dessus la pastille de la visite guidée (`z-40`).
+
+
+## Page Notifications : une boîte comptée par le serveur (2026-11-29)
+
+- **Les chiffres viennent de la base, jamais des lignes chargées.** L'ancienne page activait « Tout marquer comme lu » d'après la seule page affichée alors que l'action porte sur toute la boîte. `counts` / `totals` / `types` sont renvoyés par `GET /notifications` (additif) : les onglets s'additionnent pour ce qu'on regarde, les actions groupées annoncent leur vrai effectif.
+- **Recherche côté serveur** (titre et corps, `ilike`, motif échappé), pas un filtre sur la page chargée : avec des centaines de lignes, un filtre client mentirait.
+- **Lu, traité, archivé : trois mots, deux états.** Lu = `readAt` ; traité = archivé = `archivedAt` (et marqué lu). « Archiver les lues » demande confirmation parce qu'elle déplace beaucoup de lignes d'un coup (effectif et conservation d'un mois annoncés) ; l'archivage d'une ligne n'en demande pas et offre **Annuler**.
+- **L'état de la vue est dans l'adresse** : lien partageable, bouton retour juste, page invalide ramenée à la dernière au lieu d'une page vide.
+- **Pagination classique** (pas de défilement infini) : page courante, voisins, première, dernière, taille 25 / 50 / 100 (maximum serveur 100).
+- **Un filtre de type n'existe que s'il y a un choix** : seuls les types présents, avec leur effectif ; la page n'invente aucune catégorie.
+
+## Paramètres de l'organisation : neuf entrées, une source de vérité, rien ne bouge côté routes (2026-11-29)
+
+- **Architecture retenue : sections + onglets sur les routes existantes**, plutôt qu'une page unique à ancres ou qu'un menu plat de 20 entrées. Une page unique casse les droits par route, les liens existants et le chargement ; un menu plat ne dit pas quoi faire en premier. Les onglets gardent les URL (aucune redirection) et regroupent par intention (Membres & accès, Simulations, Formation, Données & confidentialité, Modules).
+- **Un seul modèle** (`settings-nav.ts`) alimente menu, onglets, recherche et règles d'accès : ajouter une page = une entrée. La vue d'ensemble n'affiche que des faits réels (un fait inconnu ne produit aucune ligne, jamais d'état inventé).
+- **Recherche de paramètres** = index statique de libellés/synonymes pointant vers des ancres ; un test garantit que chaque ancre existe dans la page visée.
+- **Confirmation proportionnée** : seules les actions aux conséquences réelles et peu réversibles (conservation réduite, MFA, serveur d'envoi, noms visibles, identification, domaine) ouvrent un dialogue, qui nomme ces conséquences.
+- **Journal d'audit** : filtres appliqués côté serveur (additif, filtres libellés → actions via `qActions`), car filtrer une page de 50 lignes côté client masquait des résultats.
+- **Corps de réponse vide** : `/settings/smtp` et `/onboarding/email-domain` répondent 200 sans corps quand rien n'est configuré ; le client le lit comme `null` (`apiFetchNullable`) plutôt que de modifier l'API.
+- **Accessibilité** : les libellés de `PropertyField` sont liés à leur champ ; pas de `<aside>` sans nom en double ; gris `slate-400` proscrit pour du texte (≥ `slate-600` en clair, `slate-300/400` en sombre).
+
+## Page Intégrations : un seul point de lecture, des états honnêtes (2026-11-29)
+
+- **Un hub qui lit chaque source une fois** (`IntegrationsHub`) : les deux annuaires, les environnements Sentinel et les signalements réels, avec les clés de requête déjà utilisées par le reste du produit (une connexion faite ailleurs apparaît ici sans rechargement). Les sections ne font que rendre.
+- **Aucun état inventé.** Un annuaire n'a que : synchronisation en cours, dernière synchronisation terminée ou échouée, et (Google) autorisation à renouveler ; il n'y a pas de « partielle ». Les états affichés sont donc dérivés de ces champs seulement (`directoryState`), et celui d'un environnement Sentinel de `connectionHealth` + `coverage`. La synthèse n'affiche pas de chiffre pour Sentinel quand il n'est pas lisible (jamais « 0 problème » par défaut).
+- **L'invitation remplace le tableau vide** : sans connexion, pas de table ; un message sur ce que cela apporte, un bouton. Avec connexions, un bloc par fournisseur : l'administrateur voit d'abord ce qui est connecté, puis ce qui peut l'être.
+- **Messagerie** : Humely ne peut pas savoir si le bouton est installé ; la page le dit et ne montre que les signalements réels reçus. L'illustration est étiquetée et masquée aux lecteurs d'écran. Pas de logos Outlook/Gmail redessinés (aucun logo officiel dans le projet).
+- **Déconnexion** : `ConfirmDialog` avec les conséquences propres au fournisseur (Microsoft : le consentement chez Entra n'est pas retiré ; Google : l'autorisation est retirée).
+
+## Vue d'ensemble : une barre de ce qui a été vérifié, pas un score (2026-11-30)
+
+- **Pas de note globale ni de pourcentage** : aucune méthode fiable ne les fonde. La barre montre la liste des sujets vérifiés (un segment chacun, coloré par son état) ; les trois chiffres comptent les mêmes sujets.
+- **Trois niveaux, trois formes d'icône** (triangle, ampoule, coche) : À traiter = limite ou empêche une fonction ; Recommandé = bonne pratique absente (jamais présentée comme une alerte, bouton discret) ; En place = valeur réelle affichée.
+- **Chaque ligne mène au champ**, pas seulement à la page : `href#ancre`, la destination l'amène à l'écran et le signale ; un test vérifie que l'ancre existe dans la source de la page visée.
+- **Un annuaire relié mais vide n'est pas « en place »** : la page Intégrations et la vue d'ensemble partagent `directoryState`, une seule règle.
+- **Journal** : on lit les 50 dernières entrées, on écarte celles de la plateforme (`system@`) et on en montre 6, groupées par jour ; le journal complet reste la source.
+
+## Membres & accès : un espace, pas quatre pages (2026-11-30)
+
+- **La cohérence vient des principes, pas d'une structure unique** : chaque page a sa composition (liste, comparaison, règle, journal) mais partage l'en-tête de synthèse, les panneaux, les états en mots, les filtres et la confirmation proportionnée.
+- **Aucune permission inventée** : la grille des rôles lit le catalogue servi par l'API (`/users/permission-catalog`) ; la facturation et la suppression de l'organisation ne sont pas des permissions du catalogue (réservées au rôle Propriétaire) et la page le dit.
+- **Dire ce qui va changer avant d'enregistrer** : un diff en mots (rôle, périmètre, modules) pour un membre comme pour un rôle ; la confirmation d'un rôle ne s'ouvre que s'il a des membres, celle d'un membre que pour les droits élevés (règle existante).
+- **Export = ce qui est affiché** : le journal et son export lisent les mêmes filtres (`parseAuditFilters` + `whereOf`) ; l'interface dit s'il exporte tout ou le filtré. Le CSV reste réservé à l'offre Entreprise et enregistre toujours son propre événement.
+- **Les identifiants techniques ne font pas l'en-tête** : la cible se lit en mots (« Calcul du risque »), l'identifiant court est dans la ligne, complet et copiable dans le détail.
+- **Simulations (Configuration) : seuls des états réels** : l'état du serveur d'envoi vient de `lastTestStatus`/`hasPassword`, celui du domaine du statut serveur, celui du bouton des signalements réellement reçus ; Humely ne sait pas si le bouton est installé et ne le dit pas. HTTPS : d'après l'adresse configurée, jamais « joignable ».
+- **Secrets à l'écran** : mot de passe SMTP jamais réaffiché ; clé de l'organisation affichée raccourcie/masquée, la copie porte la valeur complète (`CopyLine`, `CopyFile`). Le module Gmail est servi rempli par `GET /report-button/gmail-addon` (aucune clé dans les journaux).
+- **Règles métier non dupliquées côté écran** : port/chiffrement guident sans interdire (le backend décide) ; la cohérence expéditeur/domaine est une indication, pas un blocage.
+- **Formation : l'interface dit ce que fait le serveur, pas ce qu'on attendrait** : l'envoi de rappel ponctuel utilise les réglages ENREGISTRÉS et échoue (404) si les rappels sont désactivés → bouton bloqué avec la raison ; l'expéditeur enregistré s'applique aussi avec le thème par défaut → affiché comme tel ; une variable inconnue est envoyée telle quelle → signalée.
+- **Aperçu e-mail = rendu du serveur** (`POST /settings/training/emails/preview`) dans une iframe `sandbox=""` mise à l'échelle ; jamais une imitation. L'en-tête (expéditeur, destinataire d'exemple) est composé côté écran depuis les réglages et l'identité du serveur d'envoi.
+- **Cours obligatoires = ids** : deux cours de même titre restent deux lignes ; seul le catalogue publié (`GET /training`) est proposé.
+- **Confidentialité : l'interface décrit ce que le code fait** : l'export ne contient ni événements de campagne ni indicateurs (commentaire de `organization-export.service`) ; la suppression d'organisation attend 30 jours PUIS s'exécute seule (plus d'examen humain, depuis le 2026-11-30) ; `unavailable` dans la progression des fuites = service sans réponse, jamais « sain ». Les schémas (seuil, observation, conservation) sont dessinés depuis les valeurs réelles, jamais figés.
+- **Un 401 de re-saisie n'est pas une session expirée** : `apiFetchKeepSession` pour les appels qui redemandent le mot de passe (suppression d'organisation) ; `apiFetch` continue d'effacer la session sur 401.
+- **Suppression d'organisation automatique, mais jamais à la légère** : l'exécution réutilise `executeDeletion` (aucune seconde logique de suppression) ; garde sous verrou contre une annulation concurrente, plafond par passage, échec isolé, rappels à 7 j et 1 j ; activée par défaut seulement en production (`ORGANIZATION_AUTO_DELETION=true|false` pour forcer) afin qu'une base de dev ou de test ne perde jamais une organisation à cause d'un job que personne n'a lancé.

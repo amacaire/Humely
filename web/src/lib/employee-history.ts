@@ -61,3 +61,29 @@ export function describeEvent(event: HistoryEvent, t: Translator = inFrench): { 
   const reason = event.changes.reason && REASON[event.changes.reason] ? t(REASON[event.changes.reason]) : null;
   return { title: TITLE[event.action] ? t(TITLE[event.action]) : t('Modification'), lines, reason, by: describeActor(event, t) };
 }
+
+export type DayGroup = { key: string; when: 'today' | 'yesterday' | null; date: Date; events: HistoryEvent[] };
+
+/** The events (already newest first) gathered by calendar day of the reader, so a long history reads as days, not as a wall of lines. */
+export function groupEventsByDay(events: HistoryEvent[], now: Date = new Date()): DayGroup[] {
+  const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const groups = new Map<string, DayGroup>();
+  for (const event of events) {
+    const d = new Date(event.createdAt);
+    if (Number.isNaN(d.getTime())) continue;
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const days = Math.round((startOf(now) - startOf(d)) / 86_400_000);
+    const group = groups.get(key) ?? { key, when: days === 0 ? 'today' : days === 1 ? 'yesterday' : null, date: d, events: [] };
+    group.events.push(event);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
+/** Which family an action belongs to, for its icon: the record, the groups, the presence (pause, leaving, back) or the directory. */
+export function eventKind(action: string): 'record' | 'groups' | 'presence' | 'directory' {
+  if (action === 'GROUPS_CHANGED') return 'groups';
+  if (action === 'STATUS_CHANGED' || action === 'ARCHIVED' || action === 'RESTORED') return 'presence';
+  if (action === 'LINKED_TO_DIRECTORY') return 'directory';
+  return 'record';
+}

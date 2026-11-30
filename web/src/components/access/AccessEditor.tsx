@@ -58,8 +58,8 @@ export function AccessEditor({ catalog, customRoles, value, onChange, canManageR
         className={`relative flex flex-col gap-1 rounded-xl border p-4 text-left transition ${selected ? 'border-violet-500 bg-violet-50/60 ring-2 ring-violet-500/20 dark:bg-violet-500/10' : 'border-slate-200 bg-white hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900'} ${disabled && !selected ? 'cursor-not-allowed opacity-50' : ''}`}
       >
         <span className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100"><Icon size={15} className="text-violet-600" />{title}</span>
-        <span className="text-xs leading-5 text-slate-500 dark:text-slate-400">{description}</span>
-        {disabledReason && !selected && <span className="text-[11px] font-medium text-amber-700">{disabledReason}</span>}
+        <span className="text-[13px] leading-5 text-slate-600 dark:text-slate-400">{description}</span>
+        {disabledReason && !selected && <span className="text-xs font-medium text-amber-800 dark:text-amber-300">{disabledReason}</span>}
         {selected && <Check size={16} className="absolute right-3 top-3 text-violet-600" aria-hidden />}
       </button>
     );
@@ -70,8 +70,8 @@ export function AccessEditor({ catalog, customRoles, value, onChange, canManageR
   return (
     <div className="space-y-6">
       <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-        <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">{t('1. Rôle')}</h3>
-        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t('Le rôle définit ce que la personne peut faire. C’est souvent le seul choix nécessaire.')}</p>
+        <h2 className="text-base font-semibold text-slate-950 dark:text-slate-100">{t('Rôle')}</h2>
+        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{t('Le rôle définit ce que la personne peut faire. C’est souvent le seul choix nécessaire.')}</p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {(['ANALYST', 'ADMIN', 'OWNER'] as Role[]).map((r) => roleCard(r, t(ROLE_LABEL[r]), t(ROLE_DESCRIPTION[r]), ROLE_ICON[r], r !== 'ANALYST' && !canManageRoles ? t('Nécessite le droit « Gérer les rôles »') : null))}
           {customRoles.map((cr) => {
@@ -81,12 +81,12 @@ export function AccessEditor({ catalog, customRoles, value, onChange, canManageR
             return roleCard(`custom:${cr.id}`, cr.name, description, Sparkles, reason);
           })}
         </div>
-        {canManagePermissions && !readOnly && <Link href="/settings/organization/custom-roles?new=1" className="mt-3 inline-block text-xs font-semibold text-violet-700 hover:underline">{t('+ Créer un rôle sur mesure')}</Link>}
+        {canManagePermissions && !readOnly && <Link href="/settings/organization/custom-roles?new=1" className="mt-2 inline-flex min-h-10 items-center text-sm font-semibold text-violet-700 hover:underline dark:text-violet-300">{t('+ Créer un rôle sur mesure')}</Link>}
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-        <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">{t('2. Employés accessibles')}</h3>
-        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t('Limitez si besoin cette personne à certaines équipes.')}</p>
+        <h2 className="text-base font-semibold text-slate-950 dark:text-slate-100">{t('Employés accessibles')}</h2>
+        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{t('Limitez si besoin cette personne à certaines équipes.')}</p>
         <fieldset disabled={readOnly || !canManagePermissions} className="mt-4 min-w-0 border-0 p-0 disabled:opacity-60">
           <ScopePicker value={value.scopedGroupIds} onChange={(scopedGroupIds) => onChange({ ...value, scopedGroupIds })} />
         </fieldset>
@@ -95,19 +95,20 @@ export function AccessEditor({ catalog, customRoles, value, onChange, canManageR
       <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">{t('3. Ce que cette personne pourra faire')}</h3>
-            <div className="mt-2 space-y-1 text-xs text-slate-600 dark:text-slate-400">
+            <h2 className="text-base font-semibold text-slate-950 dark:text-slate-100">{t('Droits de cette personne')}</h2>
+            <p className="mt-1 max-w-xl text-sm text-slate-600 dark:text-slate-400">{t('Les droits viennent du rôle choisi. Un module marqué « Ajusté » diffère du rôle : c’est un ajustement propre à cette personne.')}</p>
+            <div className="mt-3 space-y-1 text-sm text-slate-700 dark:text-slate-300">
               {summary.manage.length > 0 && <p><span className="font-semibold text-slate-800 dark:text-slate-200">{t('Gérer :')}</span> {names(summary.manage)}</p>}
               {summary.view.length > 0 && <p><span className="font-semibold text-slate-800 dark:text-slate-200">{t('Consulter :')}</span> {names(summary.view)}</p>}
               {summary.partial.length > 0 && <p><span className="font-semibold text-slate-800 dark:text-slate-200">{t('En partie :')}</span> {names(summary.partial)}</p>}
               {summary.manage.length + summary.view.length + summary.partial.length === 0 && <p>{t('Aucun accès.')}</p>}
             </div>
           </div>
-          {adjustments > 0 && <span className="rounded-full bg-violet-50 px-2.5 py-1 text-[11px] font-semibold text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">{t('{count, plural, one {# ajustement par rapport au rôle} other {# ajustements par rapport au rôle}}', { count: adjustments })}</span>}
+          {adjustments > 0 && <span className="rounded-full bg-violet-50 px-3 py-1 text-xs font-semibold text-violet-800 dark:bg-violet-500/15 dark:text-violet-200">{t('{count, plural, one {# ajustement par rapport au rôle} other {# ajustements par rapport au rôle}}', { count: adjustments })}</span>}
         </div>
 
         {!showAdjust ? (
-          <button type="button" onClick={() => setShowAdjust(true)} className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-violet-700 hover:underline"><SlidersHorizontal size={13} />{readOnly || !canManagePermissions ? t('Voir le détail par module') : t('Ajuster pour cette personne uniquement')}</button>
+          <button type="button" onClick={() => setShowAdjust(true)} className="mt-4 inline-flex items-center gap-1.5 min-h-10 text-sm font-semibold text-violet-700 hover:underline dark:text-violet-300"><SlidersHorizontal size={14} />{readOnly || !canManagePermissions ? t('Voir le détail par module') : t('Ajuster pour cette personne uniquement')}</button>
         ) : (
           <div className="mt-4 space-y-3">
             {!readOnly && !canManagePermissions && <p className="text-xs text-amber-700">{t("Vous n'avez pas le droit « Gérer les permissions » — détail en lecture seule.")}</p>}
@@ -120,9 +121,9 @@ export function AccessEditor({ catalog, customRoles, value, onChange, canManageR
             />
             <div className="flex flex-wrap items-center gap-4">
               {adjustments > 0 && !readOnly && canManagePermissions && (
-                <button type="button" onClick={() => onChange({ ...value, effective: new Set(baseline) })} className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 dark:text-slate-400"><RotateCcw size={12} />{t('Revenir aux droits du rôle')}</button>
+                <button type="button" onClick={() => onChange({ ...value, effective: new Set(baseline) })} className="inline-flex min-h-10 items-center gap-1.5 text-sm font-semibold text-slate-700 hover:text-slate-950 dark:text-slate-300"><RotateCcw size={14} />{t('Revenir aux droits du rôle')}</button>
               )}
-              {adjustments === 0 && <button type="button" onClick={() => setShowAdjust(false)} className="text-xs font-semibold text-slate-500 hover:text-slate-800">{t('Masquer le détail')}</button>}
+              {adjustments === 0 && <button type="button" onClick={() => setShowAdjust(false)} className="min-h-10 text-sm font-semibold text-slate-600 hover:text-slate-900 dark:text-slate-300">{t('Masquer le détail')}</button>}
             </div>
           </div>
         )}

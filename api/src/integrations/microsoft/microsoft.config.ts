@@ -20,11 +20,23 @@ export function microsoftConfig(): MicrosoftConfig | null {
   const clientId = process.env.MICROSOFT_CLIENT_ID;
   const clientSecret = process.env.MICROSOFT_CLIENT_SECRET;
   if (!clientId || !clientSecret) return null;
-  const apiBase = process.env.API_URL ?? 'http://localhost:3001';
   return {
     clientId,
     clientSecret,
-    redirectUri: process.env.MICROSOFT_REDIRECT_URI ?? `${apiBase}/api/v1/integrations/microsoft/callback`,
+    redirectUri: microsoftRedirectUri(),
     webUrl: process.env.APP_URL ?? 'http://localhost:3000',
+  };
+}
+
+/** The callback the server really sends to Entra: the value the app registration's Web "Redirect URIs" must contain. */
+export function microsoftRedirectUri(env: NodeJS.ProcessEnv = process.env): string {
+  return env.MICROSOFT_REDIRECT_URI ?? `${env.API_URL ?? 'http://localhost:3001'}/api/v1/integrations/microsoft/callback`;
+}
+
+/** What the Humely team needs to finish the setup, shown only to platform administrators. Variable NAMES only, never a value. */
+export function microsoftOperatorSetup(env: NodeJS.ProcessEnv = process.env): { redirectUri: string; missingVariables: string[] } {
+  return {
+    redirectUri: microsoftRedirectUri(env),
+    missingVariables: ['MICROSOFT_CLIENT_ID', 'MICROSOFT_CLIENT_SECRET'].filter((name) => !env[name]),
   };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dueWords, isSegmentId, learningLabel, mergeRemindResults, progressWords, relativeDay, SEGMENTS, skippedByReason, type RemindResult } from './employee-learning';
+import { splitTrainings, activityWords, dueWords, isSegmentId, learningLabel, mergeRemindResults, pilotSummary, progressPercent, progressWords, relativeDay, SEGMENTS, skippedByReason, type RemindResult } from './employee-learning';
 
 const s = (over: Partial<Parameters<typeof learningLabel>[0]>) => ({ state: 'NONE' as const, overdue: 0, inviteFailed: 0, completed: 0, assigned: 0, ...over });
 
@@ -103,5 +103,61 @@ describe('profile wording', () => {
       t({ assignmentId: 'later2', status: 'OVERDUE', overdueDays: 2 }),
     ]);
     expect(sorted.map((x) => x.assignmentId)).toEqual(['late', 'later2', 'sooner', 'later', 'nodue', 'done']);
+  });
+});
+
+describe('pilotSummary', () => {
+  const counts = { overdue: 1, never_started: 4, invite_failed: 0, arrived: 1, no_group: 10, incomplete: 1 };
+  it('keeps what needs action apart from what describes the organisation', () => {
+    const { zones } = pilotSummary(counts, true);
+    expect(zones.map((z) => [z.id, z.items.map((i) => i.id)])).toEqual([
+      ['attention', ['overdue', 'never_started', 'invite_failed', 'incomplete']],
+      ['organisation', ['arrived', 'no_group']],
+    ]);
+    expect(zones[0].items.map((i) => i.count)).toEqual([1, 4, 0, 1]);
+  });
+  it('drops a training counter the member may not read, never shows it as zero', () => {
+    const { zones } = pilotSummary({ ...counts, overdue: null, never_started: null, invite_failed: null }, false);
+    expect(zones[0].items.map((i) => i.id)).toEqual(['incomplete']);
+    expect(pilotSummary(undefined, false).zones[0].items.map((i) => i.id)).toEqual(['incomplete']);
+    expect(pilotSummary(undefined, true).zones[0].items.map((i) => i.id)).toEqual(['overdue', 'never_started', 'invite_failed', 'incomplete']);
+  });
+  it('says nothing is left to do only when every counter is known and zero', () => {
+    expect(pilotSummary({ ...counts, overdue: 0, never_started: 0, incomplete: 0 }, true).nothingToDo).toBe(true);
+    expect(pilotSummary(counts, true).nothingToDo).toBe(false);
+    expect(pilotSummary(undefined, true).nothingToDo).toBe(false);
+  });
+});
+
+describe('progressPercent', () => {
+  it('is a share of what is assigned, and nothing when nothing is assigned', () => {
+    expect(progressPercent({ assigned: 7, completed: 5 })).toBe(71);
+    expect(progressPercent({ assigned: 1, completed: 0 })).toBe(0);
+    expect(progressPercent({ assigned: 0, completed: 0 })).toBeNull();
+  });
+});
+
+describe('activityWords', () => {
+  const now = new Date(2026, 10, 13, 12);
+  it('words the last activity, or nothing when it is unknown', () => {
+    expect(activityWords(new Date(2026, 10, 13, 8).toISOString(), now)).toBe('Aujourd’hui');
+    expect(activityWords(new Date(2026, 10, 12, 8).toISOString(), now)).toBe('Hier');
+    expect(activityWords(new Date(2026, 10, 10, 8).toISOString(), now)).toBe('Il y a 3 jours');
+    expect(activityWords(new Date(2026, 6, 1).toISOString(), now)).toBe('Il y a 4 mois');
+    expect(activityWords(null, now)).toBeNull();
+    expect(activityWords('nope', now)).toBeNull();
+  });
+});
+
+describe('splitTrainings', () => {
+  const item = (id: string, status: 'COMPLETED' | 'OVERDUE' | 'NOT_STARTED' | 'IN_PROGRESS', over = {}) => ({ assignmentId: id, trainingId: id, title: id, status, score: null, assignedAt: '2026-10-01T00:00:00Z', dueAt: null, startedAt: null, completedAt: null, lastActivityAt: null, overdueDays: 0, origin: { kind: 'MANUAL' as const, name: null }, invite: { status: 'NOT_SENT' as const, sentAt: null, error: null }, reminderSentAt: null, ...over });
+  it('separates what is to do from what is done, keeping every course, late first', () => {
+    const { todo, done } = splitTrainings([item('d1', 'COMPLETED', { completedAt: '2026-10-02T00:00:00Z' }), item('n', 'NOT_STARTED'), item('o', 'OVERDUE', { overdueDays: 4 }), item('d2', 'COMPLETED', { completedAt: '2026-10-05T00:00:00Z' })]);
+    expect(todo.map((i) => i.assignmentId)).toEqual(['o', 'n']);
+    expect(done.map((i) => i.assignmentId)).toEqual(['d2', 'd1']);
+  });
+  it('keeps two courses with the same title as two courses', () => {
+    const { done } = splitTrainings([item('a', 'COMPLETED', { title: 'Same' }), item('b', 'COMPLETED', { title: 'Same' })]);
+    expect(done).toHaveLength(2);
   });
 });

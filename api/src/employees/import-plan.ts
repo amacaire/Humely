@@ -37,7 +37,18 @@ export type ImportEntry = {
 };
 
 export type ImportIssueKind = 'invalid' | 'skipped';
-export type ImportIssue = { row: number; kind: ImportIssueKind; message: string };
+/** Stable reason of a refused or skipped line, so the screen can explain it and say how to fix it without parsing a sentence. */
+export type ImportIssueCode = 'EMAIL_MISSING' | 'EMAIL_INVALID' | 'EMAIL_TOO_LONG' | 'NAME_TOO_LONG' | 'DUPLICATE_IN_FILE';
+export type ImportIssue = {
+  row: number;
+  kind: ImportIssueKind;
+  code: ImportIssueCode;
+  message: string;
+  /** The address cell as typed (trimmed, capped), to recognise the line; empty when the cell is. */
+  email: string;
+  /** DUPLICATE_IN_FILE: the line holding the first occurrence, the one that is kept. */
+  ref?: number;
+};
 
 export type ParsedImport = {
   entries: ImportEntry[];
@@ -45,6 +56,10 @@ export type ParsedImport = {
   /** Data lines read (blank lines excluded) — what "N lignes" means everywhere. */
   totalRows: number;
   columns: Record<Column, boolean>;
+  /** Header cells the import does not know (e.g. « telephone »): left unread, said to the person so a misspelt column is noticed. */
+  ignoredColumns: string[];
+  /** What the first line was split on. */
+  delimiter: ',' | ';';
 };
 
 export class ImportFileError extends Error {
@@ -69,13 +84,16 @@ export function splitGroupNames(cell: string | undefined): string[] {
 }
 
 export function parseImportFile(csvText: string, maxRows = MAX_IMPORT_ROWS): ParsedImport {
-  const rows = parseCsv(csvText, detectDelimiter(csvText));
+  const delimiter = detectDelimiter(csvText);
+  const rows = parseCsv(csvText, delimiter);
   if (rows.length === 0) throw new ImportFileError('EMPTY', 'Le fichier CSV est vide.');
 
   const header = rows[0].map((cell) => cell.trim().toLowerCase());
   const index = { email: findColumn(header, 'email'), firstName: findColumn(header, 'firstName'), lastName: findColumn(header, 'lastName'), department: findColumn(header, 'department'), groups: findColumn(header, 'groups') };
   if (index.email === -1) throw new ImportFileError('NO_EMAIL_COLUMN', 'La colonne « email » est introuvable. Utilisez le modèle : la première ligne doit contenir les noms de colonnes.');
 
+  const recognised = new Set<string>(Object.values(COLUMN_ALIASES).flat());
+  const ignoredColumns = rows[0].map((cell) => cell.trim()).filter((cell, i) => cell !== '' && !recognised.has(header[i]));
   const dataRows = rows.slice(1);
   // Never cut silently: a file over the cap is refused as a whole, with the numbers, so nobody believes the missing people were imported.
   if (dataRows.length > maxRows) {
@@ -93,11 +111,13 @@ export function parseImportFile(csvText: string, maxRows = MAX_IMPORT_ROWS): Par
     const firstName = (index.firstName === -1 ? '' : cells[index.firstName] ?? '').trim();
     const lastName = (index.lastName === -1 ? '' : cells[index.lastName] ?? '').trim();
 
-    if (!email || !EMAIL_RE.test(email)) { issues.push({ row, kind: 'invalid', message: `Adresse e-mail invalide : « ${rawEmail.trim()} »` }); return; }
-    if (email.length > MAX_EMAIL_LENGTH) { issues.push({ row, kind: 'invalid', message: `Adresse e-mail trop longue (${MAX_EMAIL_LENGTH} caractères maximum) : ${email.slice(0, 40)}…` }); return; }
-    if (firstName.length > MAX_NAME_LENGTH || lastName.length > MAX_NAME_LENGTH) { issues.push({ row, kind: 'invalid', message: `Prénom ou nom trop long (${MAX_NAME_LENGTH} caractères maximum) : ${email}` }); return; }
+    const typed = rawEmail.trim().slice(0, MAX_EMAIL_LENGTH);
+    if (!email) { issues.push({ row, kind: 'invalid', code: 'EMAIL_MISSING', message: 'Adresse e-mail manquante', email: '' }); return; }
+    if (!EMAIL_RE.test(email)) { issues.push({ row, kind: 'invalid', code: 'EMAIL_INVALID', message: `Adresse e-mail invalide : « ${rawEmail.trim()} »`, email: typed }); return; }
+    if (email.length > MAX_EMAIL_LENGTH) { issues.push({ row, kind: 'invalid', code: 'EMAIL_TOO_LONG', message: `Adresse e-mail trop longue (${MAX_EMAIL_LENGTH} caractères maximum) : ${email.slice(0, 40)}…`, email: typed }); return; }
+    if (firstName.length > MAX_NAME_LENGTH || lastName.length > MAX_NAME_LENGTH) { issues.push({ row, kind: 'invalid', code: 'NAME_TOO_LONG', message: `Prénom ou nom trop long (${MAX_NAME_LENGTH} caractères maximum) : ${email}`, email }); return; }
     const first = firstRowOf.get(email);
-    if (first !== undefined) { issues.push({ row, kind: 'skipped', message: `Doublon dans le fichier (même adresse qu'à la ligne ${first}) : ${email}` }); return; }
+    if (first !== undefined) { issues.push({ row, kind: 'skipped', code: 'DUPLICATE_IN_FILE', message: `Doublon dans le fichier (même adresse qu'à la ligne ${first}) : ${email}`, email, ref: first }); return; }
     firstRowOf.set(email, row);
 
     entries.push({
@@ -110,7 +130,7 @@ export function parseImportFile(csvText: string, maxRows = MAX_IMPORT_ROWS): Par
   });
 
   return {
-    entries, issues, totalRows: dataRows.length,
+    entries, issues, totalRows: dataRows.length, ignoredColumns, delimiter,
     columns: { email: true, firstName: index.firstName !== -1, lastName: index.lastName !== -1, department: index.department !== -1, groups: index.groups !== -1 },
   };
 }
@@ -121,14 +141,28 @@ export type ExistingPerson = { id: string; email: string; deletedAt: Date | null
 export type ImportGroups = { manual: Map<string, { id: string; name: string }>; automaticNames: Set<string> };
 
 export type ImportAction = 'create' | 'restore' | 'update' | 'skip' | 'invalid';
+/** Why a line has its outcome: the reasons of a refused / skipped line (ImportIssueCode) or the plain outcome of an accepted one. */
+export type ImportRowCode = ImportIssueCode | 'NEW' | 'RESTORED' | 'UPDATED' | 'ALREADY_PRESENT';
+/** The same warnings as `warnings`, structured: the screen words them and says what to do. */
+export type ImportNote =
+  | { code: 'NAME_MISSING'; fields: Array<'firstName' | 'lastName'> }
+  | { code: 'GROUP_UNKNOWN'; value: string }
+  | { code: 'GROUP_AUTOMATIC'; value: string }
+  | { code: 'DEPARTMENT_MANAGED' };
 export type ImportRowReport = {
   row: number;
   email: string;
   action: ImportAction;
+  code: ImportRowCode;
   /** Plain-language reason for a skip / invalid line, or the notable point of an accepted one. */
   message: string;
   /** Anything worth knowing on a line that is still imported (a name left to complete, a group not found). */
   warnings: string[];
+  notes: ImportNote[];
+  /** What the file says about this person (a name the file leaves empty is ''): shown in the preview table, never stored. Absent for a refused line. */
+  person?: { firstName: string; lastName: string; department: string | null; groups: string[] };
+  /** DUPLICATE_IN_FILE: the line kept. */
+  ref?: number;
 };
 export type ResolvedEntry = ImportEntry & { groupIds: string[] };
 export type ImportPlan = {
@@ -145,20 +179,23 @@ export function classifyImport(parsed: ParsedImport, existing: ExistingPerson[],
   const archived = new Map(existing.filter((e) => e.deletedAt !== null).map((e) => [e.email, e]));
   const plan: ImportPlan = { creates: [], restores: [], updates: [], rows: [], counts: { create: 0, restore: 0, update: 0, skip: 0, invalid: 0, toComplete: 0 } };
 
-  const reports: ImportRowReport[] = parsed.issues.map((i) => ({ row: i.row, email: '', action: i.kind === 'invalid' ? 'invalid' : 'skip', message: i.message, warnings: [] }));
+  const reports: ImportRowReport[] = parsed.issues.map((i) => ({ row: i.row, email: i.email, action: i.kind === 'invalid' ? 'invalid' : 'skip', code: i.code, message: i.message, warnings: [], notes: [], ...(i.ref !== undefined ? { ref: i.ref } : {}) }));
 
   for (const entry of parsed.entries) {
     const warnings: string[] = [];
+    const notes: ImportNote[] = [];
     const groupIds: string[] = [];
     for (const name of entry.groupNames) {
       const key = name.toLowerCase();
       const found = groups.manual.get(key);
       if (found) groupIds.push(found.id);
-      else if (groups.automaticNames.has(key)) warnings.push(`Groupe « ${name} » ignoré : c'est un groupe automatique, il suit le département.`);
-      else warnings.push(`Groupe « ${name} » introuvable : créez-le d'abord dans Groupes.`);
+      else if (groups.automaticNames.has(key)) { warnings.push(`Groupe « ${name} » ignoré : c'est un groupe automatique, il suit le département.`); notes.push({ code: 'GROUP_AUTOMATIC', value: name }); }
+      else { warnings.push(`Groupe « ${name} » introuvable : créez-le d'abord dans Groupes.`); notes.push({ code: 'GROUP_UNKNOWN', value: name }); }
     }
     const resolved: ResolvedEntry = { ...entry, groupIds };
     const missing = [entry.firstName === MISSING_NAME ? 'prénom' : null, entry.lastName === MISSING_NAME ? 'nom' : null].filter((x): x is string => x !== null);
+    const missingFields = [entry.firstName === MISSING_NAME ? ('firstName' as const) : null, entry.lastName === MISSING_NAME ? ('lastName' as const) : null].filter((x): x is 'firstName' | 'lastName' => x !== null);
+    const person = { firstName: entry.firstName === MISSING_NAME ? '' : entry.firstName, lastName: entry.lastName === MISSING_NAME ? '' : entry.lastName, department: entry.department, groups: entry.groupNames };
     const nameNote = missing.length > 0 ? `${missing.join(' et ')} manquant${missing.length > 1 ? 's' : ''} : la fiche sera à compléter` : null;
 
     const here = present.get(entry.email);
@@ -166,13 +203,14 @@ export function classifyImport(parsed: ParsedImport, existing: ExistingPerson[],
       const changesDepartment = entry.department !== null && entry.department !== here.department;
       if (changesDepartment && here.externalId) {
         warnings.push("Département ignoré : il est géré par Microsoft Entra.");
+        notes.push({ code: 'DEPARTMENT_MANAGED' });
       }
       const department = changesDepartment && !here.externalId ? { from: here.department, to: entry.department! } : null;
       if (department || groupIds.length > 0) {
         plan.updates.push({ id: here.id, entry: resolved, department, groupIds });
-        reports.push({ row: entry.row, email: entry.email, action: 'update', message: [department ? 'département mis à jour' : null, groupIds.length > 0 ? 'ajouté aux groupes du fichier' : null].filter(Boolean).join(', ').replace(/^./, (c) => c.toUpperCase()), warnings });
+        reports.push({ row: entry.row, email: entry.email, action: 'update', code: 'UPDATED', message: [department ? 'département mis à jour' : null, groupIds.length > 0 ? 'ajouté aux groupes du fichier' : null].filter(Boolean).join(', ').replace(/^./, (c) => c.toUpperCase()), warnings, notes, person });
       } else {
-        reports.push({ row: entry.row, email: entry.email, action: 'skip', message: 'Déjà présent, rien à mettre à jour', warnings });
+        reports.push({ row: entry.row, email: entry.email, action: 'skip', code: 'ALREADY_PRESENT', message: 'Déjà présent, rien à mettre à jour', warnings, notes, person });
       }
       continue;
     }
@@ -181,13 +219,13 @@ export function classifyImport(parsed: ParsedImport, existing: ExistingPerson[],
     if (back) {
       // A restored person keeps the names they had for any name the file leaves empty (see EmployeesService.importCsv).
       plan.restores.push({ id: back.id, entry: resolved });
-      reports.push({ row: entry.row, email: entry.email, action: 'restore', message: 'Ancien employé restauré avec son historique', warnings });
+      reports.push({ row: entry.row, email: entry.email, action: 'restore', code: 'RESTORED', message: 'Ancien employé restauré avec son historique', warnings, notes, person });
       continue;
     }
 
     plan.creates.push(resolved);
-    if (nameNote) { warnings.unshift(nameNote); plan.counts.toComplete += 1; }
-    reports.push({ row: entry.row, email: entry.email, action: 'create', message: 'Nouvel employé', warnings });
+    if (nameNote) { warnings.unshift(nameNote); notes.unshift({ code: 'NAME_MISSING', fields: missingFields }); plan.counts.toComplete += 1; }
+    reports.push({ row: entry.row, email: entry.email, action: 'create', code: 'NEW', message: 'Nouvel employé', warnings, notes, person });
   }
 
   plan.rows = reports.sort((a, b) => a.row - b.row);

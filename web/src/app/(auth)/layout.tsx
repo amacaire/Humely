@@ -1,10 +1,12 @@
 import { MarketingPageView } from '../../components/marketing/MarketingPageView';
+import { AuthBackdrop } from '../../components/auth/AuthBackdrop';
 
-/** Same reasoning as (marketing)/layout.tsx: purely additive, just mounts the page-view tracker for /login and
- * /signup so the signup funnel's entry point is actually measured. */
+/** The account pages share one backdrop that lives here, in the layout: going from /login to /signup (or back) does not rebuild it, so the light keeps
+ * drifting across the navigation. The page-view tracker is purely additive, as in (marketing)/layout.tsx: it measures the signup funnel's entry. */
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
     <>
+      <AuthBackdrop />
       <MarketingPageView />
       {children}
     </>

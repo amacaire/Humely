@@ -61,10 +61,12 @@ export const HELP_ARTICLES: HelpArticleSource[] = [
 <h2>Trois façons de les ajouter</h2>
 <h3>Un fichier CSV</h3>
 <ol><li>Ouvrez <a href="/employees">Employés</a>, puis <strong>Importer un CSV</strong>.</li>
-<li>Cliquez sur <strong>Télécharger le modèle CSV</strong> : il contient les bonnes colonnes et deux lignes d’exemple.</li>
-<li>Remplissez-le : <code>email</code> est obligatoire ; <code>first_name</code>, <code>last_name</code> et <code>department</code> sont facultatifs.</li>
-<li>Glissez le fichier dans la zone d’import. Le compte rendu indique les lignes <strong>détectées</strong>, <strong>importées</strong> et <strong>ignorées</strong>, avec le détail de chaque ligne ignorée.</li></ol>
-<p>Une personne déjà présente n’est jamais recréée (seul son département peut être mis à jour). La colonne <code>department</code> range automatiquement chaque personne dans le groupe de son département.</p>
+<li>Cliquez sur <strong>Télécharger le modèle</strong> : il contient les bonnes colonnes et deux lignes d’exemple.</li>
+<li>Remplissez-le : <code>email</code> est obligatoire ; <code>first_name</code>, <code>last_name</code>, <code>department</code> et <code>groups</code> sont facultatives.</li>
+<li>Glissez le fichier dans la zone de dépôt (ou choisissez-le), puis cliquez sur <strong>Analyser le fichier</strong>. Rien n’est enregistré à ce stade.</li>
+<li>L’étape <strong>Vérification</strong> dit si le fichier est prêt, ce qui va se passer à la confirmation, et détaille chaque ligne : nouvelle personne, déjà présente, point à vérifier ou erreur, avec ce qu’il faut corriger. Les lignes en erreur ne sont pas importées ; les autres peuvent l’être.</li>
+<li>Cliquez sur <strong>Confirmer l’import</strong> : le bilan indique ce qui a réellement été fait.</li></ol>
+<p>Une personne déjà présente n’est jamais recréée, remplacée ni supprimée (seuls son département et les groupes du fichier peuvent être mis à jour). La colonne <code>department</code> range automatiquement chaque personne dans le groupe de son département. Dans <code>groups</code>, séparez les groupes existants par <code>|</code> : un groupe inconnu est signalé et ignoré.</p>
 <h3>Microsoft 365</h3>
 <p>Depuis <a href="/employees">Employés</a>, <strong>Connecter Microsoft 365</strong> (un administrateur Microsoft donne son accord), puis <strong>Importer depuis Microsoft 365</strong> pour choisir qui importer.</p>
 <h3>Une personne à la fois</h3>
@@ -299,12 +301,14 @@ export const HELP_ARTICLES: HelpArticleSource[] = [
     order: 2,
     title: 'Programmer l’envoi automatique de vos rapports',
     summary: 'Un rapport mensuel ou trimestriel figé, et le rapport de chaque campagne, envoyés par e-mail sans y penser.',
-    body: `<p>Les <a href="/reports/archive">Archives des rapports</a> conservent des rapports figés, mois par mois ou trimestre par trimestre : leurs chiffres ne changent plus, même si d’autres campagnes se terminent ensuite. Chaque rapport archivé s’exporte en PDF à tout moment.</p>
+    body: `<p>Les <a href="/reports#rapports">Rapports périodiques</a>, en bas de la page Rapports, conservent des rapports figés, mois par mois ou trimestre par trimestre : leurs chiffres ne changent plus, même si d’autres campagnes se terminent ensuite. Chaque rapport s’exporte en PDF à tout moment.</p>
 <h2>Activer l’envoi automatique</h2>
-<ol><li>Depuis <a href="/reports/archive">Rapports → Archives des rapports</a>, cliquez sur <strong>Envoi automatique</strong>.</li>
-<li>Activez le <strong>Rapport périodique</strong> et choisissez la fréquence : mensuelle ou trimestrielle.</li>
-<li>Ajoutez une ou plusieurs adresses dans <strong>Destinataires</strong>, puis enregistrez.</li></ol>
-<p>Le rapport de la période écoulée est alors généré automatiquement le 1<sup>er</sup> du mois (ou du trimestre) et envoyé aux destinataires. <strong>Sans destinataire, ou rapport périodique désactivé, rien n’est généré automatiquement</strong> : vous pouvez toujours créer un rapport vous-même avec <strong>Créer un rapport</strong>, pour une période terminée.</p>
+<ol><li>Dans <a href="/reports#rapports">Rapports → Rapports périodiques</a>, cliquez sur <strong>Programmer l’envoi</strong>.</li>
+<li>Ajoutez une ou plusieurs adresses dans <strong>Destinataires</strong>.</li>
+<li>Activez le <strong>Rapport périodique</strong>, choisissez la fréquence (mensuelle ou trimestrielle) et enregistrez. La phrase <em>« Ce qui sera envoyé »</em> résume ce qui partira, à qui et quand.</li></ol>
+<p>Le rapport de la période écoulée est alors généré automatiquement le 1<sup>er</sup> du mois (ou du trimestre), dès 4 h, heure de votre organisation, puis envoyé aux destinataires. <strong>Sans destinataire, ou rapport périodique désactivé, rien n’est généré ni envoyé</strong> : la page l’indique (« Programmé mais inactif »). Vous pouvez toujours créer un rapport vous-même avec <strong>Créer un rapport</strong>, pour une période terminée.</p>
+<h2>Savoir si le rapport est bien parti</h2>
+<p>Chaque rapport indique où en est son envoi : <strong>envoyé</strong>, <strong>envoi partiel</strong>, <strong>échec</strong> ou <strong>non envoyé</strong>. <strong>Voir qui l’a reçu</strong> détaille, destinataire par destinataire, les tentatives et leur raison. Un envoi refusé est retenté automatiquement quelques fois, puis signalé ; <strong>Renvoyer</strong> relance uniquement les personnes qui n’ont pas reçu le rapport, sans jamais écrire deux fois à quelqu’un.</p>
 <h2>Le rapport de chaque campagne</h2>
 <p>L’option <strong>Rapport de campagne</strong> envoie aussi aux mêmes destinataires le rapport PDF de chaque campagne, <strong>à la fin de sa période d’observation</strong> (7 jours après la fin de son envoi par défaut) — le temps que les destinataires réagissent.</p>`,
   },

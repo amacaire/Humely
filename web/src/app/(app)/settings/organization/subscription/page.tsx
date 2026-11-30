@@ -3,12 +3,11 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { AlertTriangle, ArrowRight, Check, Clock, CreditCard, ExternalLink, Info, Loader2, Minus, Users, X } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Clock, CreditCard, ExternalLink, Info, Loader2, Minus, Users, X } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, isStripeNotConfigured, HttpError } from '../../../../../lib/api';
 import { useToast } from '../../../../../lib/toast-context';
 import { useAuth } from '../../../../../lib/auth-context';
-import { SettingsPageHeader } from '../../../../../components/settings/SettingsPageHeader';
 import { PRICING_PLANS, estimatePrice, ANNUAL_MONTHS_OFFERED, type BillingPeriod, type PlanId } from '../../../../../lib/pricing';
 import { ENTITLEMENTS_KEY, useEntitlements } from '../../../../../lib/entitlements';
 import { BETA_MODULES, FEATURES, MODULE_LABELS, PLAN_ENTITLEMENTS, PLAN_MARKETING } from '../../../../../lib/commercial/catalog';
@@ -100,14 +99,14 @@ function SeatsPanel({ isOwner, onRaise }: { isOwner: boolean; onRaise: (target: 
       <div className="flex items-center gap-2.5">
         <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300"><Users size={17} aria-hidden /></span>
         <div>
-          <h4 id="seats-title" className="text-sm font-bold text-slate-900 dark:text-slate-100">{t('Collaborateurs')}</h4>
-          <p className="text-xs text-slate-500 dark:text-slate-400">{t('Compte les collaborateurs actifs. Un collaborateur archivé, désactivé ou effacé n’est pas compté.')}</p>
+          <h2 id="seats-title" className="text-sm font-bold text-slate-900 dark:text-slate-100">{t('Collaborateurs')}</h2>
+          <p className="text-xs text-slate-600 dark:text-slate-300">{t('Compte les collaborateurs actifs. Un collaborateur archivé, désactivé ou effacé n’est pas compté.')}</p>
         </div>
       </div>
       <dl className="mt-5 grid grid-cols-3 gap-4 text-center">
-        <div><dd className="text-2xl font-bold text-slate-900 dark:text-slate-100">{status.billable}</dd><dt className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t('facturables')}</dt></div>
-        <div><dd className="text-2xl font-bold text-slate-900 dark:text-slate-100">{status.limit ?? '∞'}</dd><dt className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t('inclus dans l’abonnement')}</dt></div>
-        <div><dd className="text-2xl font-bold text-slate-900 dark:text-slate-100">{status.available ?? '∞'}</dd><dt className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t('places disponibles')}</dt></div>
+        <div><dd className="text-2xl font-bold text-slate-900 dark:text-slate-100">{status.billable}</dd><dt className="mt-1 text-xs text-slate-600 dark:text-slate-300">{t('facturables')}</dt></div>
+        <div><dd className="text-2xl font-bold text-slate-900 dark:text-slate-100">{status.limit ?? '∞'}</dd><dt className="mt-1 text-xs text-slate-600 dark:text-slate-300">{t('inclus dans l’abonnement')}</dt></div>
+        <div><dd className="text-2xl font-bold text-slate-900 dark:text-slate-100">{status.available ?? '∞'}</dd><dt className="mt-1 text-xs text-slate-600 dark:text-slate-300">{t('places disponibles')}</dt></div>
       </dl>
       {status.limit !== null && (
         <div className="mt-4" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label={t('Places utilisées')}>
@@ -171,23 +170,23 @@ function PlanPicker({ current, initialEmployees, minEmployees, onChoose, pending
                 <p className="text-sm font-bold text-slate-900 dark:text-slate-100">{plan.name}</p>
                 {plan.highlight && <span className="rounded-full bg-violet-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">{t('Recommandée aux PME')}</span>}
               </div>
-              <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">{plan.tagline}</p>
+              <p className="mt-1 text-xs leading-5 text-slate-600 dark:text-slate-300">{plan.tagline}</p>
               {estimate.quoteOnly ? (
                 <>
                   <p className="mt-4 text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">{t('Sur devis')}</p>
-                  <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">{t('Au-delà de {count} collaborateurs, {plan} n’a plus de prix affiché.', { count: estimate.ceiling.toLocaleString(currentLocale()), plan: plan.name })}</p>
+                  <p className="mt-1 text-xs leading-5 text-slate-600 dark:text-slate-300">{t('Au-delà de {count} collaborateurs, {plan} n’a plus de prix affiché.', { count: estimate.ceiling.toLocaleString(currentLocale()), plan: plan.name })}</p>
                 </>
               ) : (
                 <>
-                  <p className="mt-4 text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">{eur0(estimate.displayMonthly)}<span className="text-sm font-medium text-slate-500"> {t('/ mois')}</span></p>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  <p className="mt-4 text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">{eur0(estimate.displayMonthly)}<span className="text-sm font-medium text-slate-600 dark:text-slate-300"> {t('/ mois')}</span></p>
+                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
                     {t('{count, plural, one {HT · # collaborateur} other {HT · # collaborateurs}}', { count: clamped })}{estimate.minimumApplied ? ` · ${t('minimum mensuel de {amount} appliqué', { amount: eur0(plan.minimum) })}` : ''}
                     {billing === 'annual' ? ` · ${t('facturé {amount} par an', { amount: eur0(estimate.chargePerCycle) })}` : ''}
                   </p>
                 </>
               )}
               {!estimate.quoteOnly && estimate.lines.length > 1 && (
-                <ul className="mt-2 space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                <ul className="mt-2 space-y-0.5 text-[11px] text-slate-600 dark:text-slate-300">
                   {estimate.lines.map((l) => <li key={l.from}>{l.from}–{l.to} : {l.count} × {eur0(l.perEmployee)}</li>)}
                 </ul>
               )}
@@ -221,11 +220,11 @@ function PlanPicker({ current, initialEmployees, minEmployees, onChoose, pending
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-slate-300 bg-white p-5 dark:border-slate-700 dark:bg-slate-900">
         <div>
           <p className="text-sm font-bold text-slate-900 dark:text-slate-100">{t('Un effectif très important, plusieurs organisations, des conditions de contrat particulières ?')}</p>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t('Au-delà du prix affiché, l’offre Entreprise se construit avec l’équipe Humely.')}</p>
+          <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">{t('Au-delà du prix affiché, l’offre Entreprise se construit avec l’équipe Humely.')}</p>
         </div>
         <a href="/contact?sujet=devis" className="inline-flex min-h-10 items-center gap-2 rounded-full border border-slate-300 px-5 text-sm font-semibold text-slate-800 hover:border-violet-300 hover:text-violet-700 dark:border-slate-700 dark:text-slate-200">{t('Demander un devis')} <ArrowRight size={14} aria-hidden /></a>
       </div>
-      <p className="text-xs text-slate-500 dark:text-slate-400">{t('Prix en euros hors taxes. Le montant affiché est celui qui sera demandé au paiement ; la TVA applicable est ajoutée sur la page de paiement.')}</p>
+      <p className="text-xs text-slate-600 dark:text-slate-300">{t('Prix en euros hors taxes. Le montant affiché est celui qui sera demandé au paiement ; la TVA applicable est ajoutée sur la page de paiement.')}</p>
     </div>
   );
 }
@@ -241,7 +240,7 @@ function ChangeDialog({ target, onClose, onConfirm, pending }: { target: { plan:
     <div role="dialog" aria-modal="true" aria-labelledby="change-title" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
       <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl dark:bg-slate-900">
         <div className="flex items-start justify-between gap-4">
-          <h4 id="change-title" className="text-lg font-bold text-slate-900 dark:text-slate-100">{t('Confirmer le changement')}</h4>
+          <h2 id="change-title" className="text-lg font-bold text-slate-900 dark:text-slate-100">{t('Confirmer le changement')}</h2>
           <button type="button" onClick={onClose} aria-label={t('Fermer')} className="rounded-full p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"><X size={18} aria-hidden /></button>
         </div>
         <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">{PLAN_MARKETING[target.plan].name} · {t('{count, plural, one {# collaborateur} other {# collaborateurs}}', { count: target.employees })} · {target.billing === 'annual' ? t('annuel') : t('mensuel')}</p>
@@ -253,7 +252,7 @@ function ChangeDialog({ target, onClose, onConfirm, pending }: { target: { plan:
                 {data.scheduled && <p className="rounded-lg bg-indigo-50 px-3 py-2 text-xs leading-5 text-indigo-900 dark:bg-indigo-500/10 dark:text-indigo-200"><strong className="font-semibold">{data.effectiveAt ? t('Ce changement prend effet au renouvellement, le {date}.', { date: day(data.effectiveAt) }) : t('Ce changement prend effet au renouvellement.')}</strong> {t('Jusqu’alors, vous gardez votre offre actuelle et tout ce qu’elle inclut. Aucun avoir n’est émis pour la période déjà payée.')}</p>}
                 <div className="flex justify-between gap-4"><dt className="text-slate-600 dark:text-slate-400">{t('À régler maintenant')}</dt><dd className="font-bold text-slate-900 dark:text-slate-100">{eur(data.amountDueNowCents)}</dd></div>
                 <div className="flex justify-between gap-4"><dt className="text-slate-600 dark:text-slate-400">{t('Puis, à chaque renouvellement')}</dt><dd className="font-semibold text-slate-900 dark:text-slate-100">{t('{amount} HT', { amount: eur(data.nextRenewalChargeCents) })}</dd></div>
-                <p className="pt-1 text-xs text-slate-500 dark:text-slate-400">{data.scheduled ? t('Le nouveau montant sera facturé à partir de ce renouvellement.') : data.prorationBehavior === 'create_prorations' ? t('Le montant à régler maintenant correspond au changement, au prorata de la période en cours : jamais une facturation rétroactive.') : t('Le changement s’applique dès maintenant.')} {t('Montants hors taxes.')}</p>
+                <p className="pt-1 text-xs text-slate-600 dark:text-slate-300">{data.scheduled ? t('Le nouveau montant sera facturé à partir de ce renouvellement.') : data.prorationBehavior === 'create_prorations' ? t('Le montant à régler maintenant correspond au changement, au prorata de la période en cours : jamais une facturation rétroactive.') : t('Le changement s’applique dès maintenant.')} {t('Montants hors taxes.')}</p>
               </dl>
             )}
         </div>
@@ -325,7 +324,6 @@ export default function OrganizationSubscriptionPage() {
 
   return (
     <div className="space-y-6">
-      <SettingsPageHeader title={t('Abonnement & facturation')} description={t('Votre offre, le nombre de collaborateurs, le moyen de paiement et les factures de l’organisation.')} />
 
       {!isOwner && <p role="note" className="rounded-xl bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">{t('L’abonnement et la facturation sont réservés au propriétaire de l’organisation : vous pouvez les consulter, pas les modifier.')}</p>}
 
@@ -344,11 +342,11 @@ export default function OrganizationSubscriptionPage() {
       )}
 
       {isLoading ? (
-        <p className="text-sm text-slate-400 dark:text-slate-500">{t('Chargement…')}</p>
+        <p className="text-sm text-slate-600 dark:text-slate-300">{t('Chargement…')}</p>
       ) : !billingStatus?.configured ? (
         <section className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-6 py-14 text-center">
-          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500"><CreditCard size={20} aria-hidden /></span>
-          <p className="max-w-md text-sm text-slate-500 dark:text-slate-400">{t('La facturation en ligne n’est pas encore activée sur ce serveur. Le mécanisme de paiement est en place : il s’active dès que les clés du prestataire de paiement sont configurées.')}</p>
+          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"><CreditCard size={20} aria-hidden /></span>
+          <p className="max-w-md text-sm text-slate-600 dark:text-slate-300">{t('La facturation en ligne n’est pas encore activée sur ce serveur. Le mécanisme de paiement est en place : il s’active dès que les clés du prestataire de paiement sont configurées.')}</p>
         </section>
       ) : (
         <>
@@ -360,7 +358,7 @@ export default function OrganizationSubscriptionPage() {
                     <p className="text-lg font-bold text-slate-900 dark:text-slate-100">{billingStatus.plan ? PLAN_MARKETING[billingStatus.plan].name : t('Abonnement')}</p>
                     {statusInfo && <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${statusInfo.tone}`}>{t(statusInfo.label)}</span>}
                   </div>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
                     {billingStatus.paidEmployees ? t('{count, plural, one {# collaborateur} other {# collaborateurs}}', { count: billingStatus.paidEmployees }) : ''}
                     {billingStatus.billing ? ` · ${billingStatus.billing === 'annual' ? t('facturation annuelle') : t('facturation mensuelle')}` : ''}
                     {billingStatus.currentPeriodEnd ? ` · ${billingStatus.cancelAtPeriodEnd ? t('se termine le {date}', { date: day(billingStatus.currentPeriodEnd) }) : t('prochain renouvellement {date}', { date: day(billingStatus.currentPeriodEnd) })}` : ''}
@@ -384,7 +382,7 @@ export default function OrganizationSubscriptionPage() {
 
           {!managedElsewhere && isOwner && billingStatus && (
             <>
-              <h4 className="pt-2 text-sm font-bold text-slate-900 dark:text-slate-100">{subscribed ? t('Changer d’offre, d’effectif ou de périodicité') : t('Choisir une offre')}</h4>
+              <h2 className="pt-2 text-sm font-bold text-slate-900 dark:text-slate-100">{subscribed ? t('Changer d’offre, d’effectif ou de périodicité') : t('Choisir une offre')}</h2>
               <PlanPicker
                 current={billingStatus}
                 initialEmployees={initialEmployees}
@@ -395,11 +393,11 @@ export default function OrganizationSubscriptionPage() {
               />
             </>
           )}
-          {!managedElsewhere && !isOwner && !subscribed && <p className="text-sm text-slate-500 dark:text-slate-400">{t('Aucun abonnement actif pour le moment. Le propriétaire de l’organisation peut choisir une offre.')}</p>}
+          {!managedElsewhere && !isOwner && !subscribed && <p className="text-sm text-slate-600 dark:text-slate-300">{t('Aucun abonnement actif pour le moment. Le propriétaire de l’organisation peut choisir une offre.')}</p>}
           {!managedElsewhere && !subscribed && isOwner && billingStatus?.hasCustomer && (
             <button type="button" disabled={portal.isPending} onClick={() => portal.mutate()} className="inline-flex items-center gap-2 text-sm font-semibold text-violet-700 hover:underline disabled:opacity-60 dark:text-violet-300"><ExternalLink size={14} aria-hidden />{t('Consulter mes factures et mon moyen de paiement')}</button>
           )}
-          <p className="text-xs text-slate-400 dark:text-slate-500">{t('Le moyen de paiement n’est jamais stocké par Humely : il est géré par le prestataire de paiement sécurisé.')} <Link href="/rgpd" className="underline">{t('Politique de confidentialité')}</Link>.</p>
+          <p className="text-xs text-slate-600 dark:text-slate-300">{t('Le moyen de paiement n’est jamais stocké par Humely : il est géré par le prestataire de paiement sécurisé.')} <Link href="/rgpd" className="underline">{t('Politique de confidentialité')}</Link>.</p>
         </>
       )}
 

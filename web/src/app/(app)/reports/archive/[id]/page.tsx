@@ -26,7 +26,7 @@ export default function ReportArchiveDetailPage() {
 
   const { data, isLoading, error } = useQuery<ReportSnapshotDetail>({ queryKey: ['report-snapshots', 'detail', id], queryFn: () => apiFetch(`/reports/snapshots/${id}`), retry: (count, cause) => !(cause instanceof HttpError && cause.status < 500) && count < 1 });
 
-  const back = <Link href="/reports/archive" className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"><ArrowLeft size={14} aria-hidden />Retour aux archives des rapports</Link>;
+  const back = <Link href="/reports#rapports" className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"><ArrowLeft size={14} aria-hidden />Retour aux rapports périodiques</Link>;
 
   if (isLoading) return <div className="space-y-4">{back}<div className="h-40 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800" /></div>;
   if (error || !data) {

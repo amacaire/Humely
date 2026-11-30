@@ -64,7 +64,7 @@ export function ScoreTimeline({ points }: { points: ScorePoint[] }) {
           <tbody className="divide-y divide-slate-50 dark:divide-slate-800">
             {points.slice(-TABLE_ROWS).map((p) => <tr key={p.campaignId}><td title={p.name} className="w-full max-w-0 truncate py-2 pr-3 font-medium text-slate-800 dark:text-slate-200">{p.name}</td><td className="whitespace-nowrap py-2 text-slate-500 dark:text-slate-400">{formatDate(p.date)}</td><td className="whitespace-nowrap py-2 text-right font-semibold tabular-nums text-slate-900 dark:text-slate-100">{p.score}/100</td><td className="whitespace-nowrap py-2 pl-3 text-slate-500 dark:text-slate-400">{scoreLabel(p.score)}</td></tr>)}
           </tbody>
-          {count > TABLE_ROWS && <caption className="caption-bottom pt-3 text-left text-[11px] text-slate-500 dark:text-slate-400">{t('Les {shown} plus récentes sur {count}.', { shown: TABLE_ROWS, count })} <Link href="/reports" className="font-semibold text-violet-700 hover:underline dark:text-violet-400">{t('Toutes dans Rapports')}</Link></caption>}
+          {count > TABLE_ROWS && <caption className="caption-bottom pt-3 text-left text-[11px] text-slate-500 dark:text-slate-400">{t('Les {shown} plus récentes sur {count}.', { shown: TABLE_ROWS, count })} <Link href="/simulation/reports" className="font-semibold text-violet-700 hover:underline dark:text-violet-400">{t('Toutes dans Rapports')}</Link></caption>}
         </table>
       ) : (
         <div className="relative mt-3">

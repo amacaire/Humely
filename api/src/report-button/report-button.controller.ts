@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import { Request } from 'express';
 import { Throttle } from '@nestjs/throttler';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -8,6 +8,7 @@ import { TenantService, AuthenticatedUser } from '../tenant/tenant.service';
 import { QualifyRealReportDto, ReportPhishingDto } from './dto';
 import { ReportButtonService } from './report-button.service';
 import { AuditService } from '../audit/audit.service';
+import { fillGmailAddon, readGmailAddon } from './gmail-addon';
 
 function installationView(key: string, createdAt: Date) {
   const api = (process.env.API_URL ?? 'http://localhost:3001').replace(/\/$/, '');
@@ -49,6 +50,19 @@ export class ReportButtonTenantController {
   async installation(@Req() req: Request & { user?: AuthenticatedUser }) {
     const { key, createdAt } = await this.reportButtonService.installationKey(this.tenantService.requireTenantId(req.user));
     return installationView(key, createdAt);
+  }
+
+  /**
+   * The two files of the Gmail add-on with the API address and the organisation's key already filled in — what the administrator pastes into Google Apps Script. Same permission and
+   * same secret as `installation` (it carries the key); 404 when this server does not carry the sources, and the page then shows the manual steps.
+   */
+  @Get('gmail-addon')
+  @RequirePermissions('organization.settings.manage')
+  async gmailAddon(@Req() req: Request & { user?: AuthenticatedUser }) {
+    const sources = readGmailAddon();
+    if (!sources) throw new NotFoundException('Le module Gmail n’est pas disponible sur ce serveur.');
+    const { key } = await this.reportButtonService.installationKey(this.tenantService.requireTenantId(req.user));
+    return { files: fillGmailAddon(sources, installationView(key, new Date()).apiUrl, key) };
   }
 
   /** A leaked key is replaced: the add-ins installed with the old one stop filing real reports until they are updated. */

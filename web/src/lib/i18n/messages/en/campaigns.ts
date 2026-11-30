@@ -121,7 +121,6 @@ export const CAMPAIGNS: Record<string, string> = {
   "Envoyé": "Sent",
   "Envoyés": "Sent",
   "(étape actuelle)": "(current step)",
-  "Étapes": "Steps",
   "Évolution du score de sensibilisation": "Awareness score over time",
   "Expert": "Expert",
   "Exposition": "Exposure",

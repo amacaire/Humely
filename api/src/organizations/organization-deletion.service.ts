@@ -37,12 +37,13 @@ export type DeletionStatus = { requestedAt: string; requestedBy: string | null; 
 
 /**
  * Self-service initiation of an organization's "right to erasure" (see schema.ts's own comment on
- * organizations.deletionRequestedAt), plus the actual irreversible deletion — deliberately NOT triggered
- * automatically when the grace period elapses: a platform admin reviews and executes it (executeDeletion),
- * same spirit as this problem's own stated correction ("un contournement manuel par le support est
- * acceptable à très petite échelle, mais doit être documenté comme procédure explicite") — the self-service
- * half (request/cancel) is real and automatic; the irreversible half keeps one human checkpoint rather than
- * an unattended cron silently wiping a whole organization's data on a timer.
+ * organizations.deletionRequestedAt), plus the actual irreversible deletion. The request and its
+ * cancellation are real and immediate; the deletion itself is carried out BY THE PLATFORM, with nobody
+ * to approve it, once the 30-day grace period has elapsed — OrganizationDeletionSchedulerService brings the
+ * moment, every night (on in production, opt-in elsewhere: see deletion-schedule.ts autoDeletionEnabled);
+ * a platform admin may still run a real request early from the console (executeDeletion). What stops a
+ * mistaken or malicious request is the period itself: the owner can cancel, every manager is told when
+ * it is asked and again 7 days and 1 day before it runs.
  *
  * executeDeletion's exact table order was derived empirically against a real, data-rich organization in
  * this project's own dev database (every foreign key from `organizations` enumerated via Postgres's own
@@ -90,7 +91,7 @@ export class OrganizationDeletionService {
     await this.alerts.alert(organizationId, {
       audience: 'MANAGERS', type: 'ORGANIZATION_DELETION', actorEmail, link: '/settings/organization/data',
       title: 'Suppression de l’organisation demandée',
-      lines: [`Toutes les données de l’organisation seront supprimées à partir du ${scheduled.toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' })}.`, 'Un propriétaire peut annuler la demande d’ici là, depuis Paramètres → Données & confidentialité.'],
+      lines: [`Toutes les données de l’organisation seront supprimées automatiquement dans la nuit qui suit le ${scheduled.toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' })}.`, 'Un propriétaire peut annuler la demande d’ici là, depuis Paramètres → Données & confidentialité.'],
     });
     return { requestedAt: requestedAt.toISOString(), requestedBy: userId, scheduledDeletionAt: computeScheduledDeletionAt(requestedAt).toISOString() };
   }
@@ -147,6 +148,9 @@ export class OrganizationDeletionService {
       // between "audit rows deleted" and "organisation deleted" — which used to fail the final delete on a foreign key (2 erasures in 228) and
       // roll everything back. Once we commit, such a late writer simply finds no organisation and fails on its own.
       await tx.select({ id: organizations.id }).from(organizations).where(eq(organizations.id, organizationId)).for('update');
+      // A request cancelled while this ran (the owner changed their mind in the last minute, or the nightly pass started just as they did) must win: checked again under the lock.
+      const [stillRequested] = await tx.select({ requestedAt: organizations.deletionRequestedAt }).from(organizations).where(eq(organizations.id, organizationId));
+      if (!stillRequested?.requestedAt) throw new AppException('NO_DELETION_REQUEST', 'La demande de suppression a été annulée : rien n’a été supprimé.', 409);
       // Break the two circular self-references before anything else.
       await tx.update(scenarios).set({ draftVersionId: null, publishedVersionId: null }).where(eq(scenarios.organizationId, organizationId));
       await tx.update(trainingModules).set({ draftVersionId: null, publishedVersionId: null }).where(eq(trainingModules.organizationId, organizationId));
@@ -210,7 +214,7 @@ export class OrganizationDeletionService {
       action: 'ORGANIZATION_DELETED',
       resourceType: 'organization',
       resourceId: organizationId,
-      metadata: { name: organization.name, requestedAt: organization.deletionRequestedAt.toISOString(), subscriptionCancelled: billing.cancelled },
+      metadata: { name: organization.name, requestedAt: organization.deletionRequestedAt.toISOString(), subscriptionCancelled: billing.cancelled, automatic: actorEmail.startsWith('system@') },
     });
   }
 }

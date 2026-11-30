@@ -19,7 +19,7 @@ export function RestrictedDetails({ canCampaigns, canReports }: { canCampaigns: 
       </p>
       {(canCampaigns || canReports) && (
         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1">
-          {canReports && <Link href="/reports" className="text-xs font-semibold text-violet-700 hover:underline dark:text-violet-400">{t('Résultats de simulation')} →</Link>}
+          {canReports && <Link href="/simulation/reports" className="text-xs font-semibold text-violet-700 hover:underline dark:text-violet-400">{t('Résultats de simulation')} →</Link>}
           {canCampaigns && <Link href="/campaigns" className="text-xs font-semibold text-violet-700 hover:underline dark:text-violet-400">{t('Voir les campagnes')} →</Link>}
         </div>
       )}

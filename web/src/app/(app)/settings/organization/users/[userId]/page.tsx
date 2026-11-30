@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft, UserMinus } from 'lucide-react';
+import { ArrowLeft, ListChecks, UserMinus } from 'lucide-react';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, isLastOwnerProtected, sendToLogin } from '../../../../../../lib/api';
@@ -16,8 +16,11 @@ import { sensitiveConsequences } from '../../../../../../components/access/sensi
 import { ChangeEmailDialog } from '../../../../../../components/access/ChangeEmailDialog';
 import { ConfirmDeleteDialog } from '../../../../../../components/ui/ConfirmDeleteDialog';
 import { canActOn } from '../../../../../../lib/members';
-import { UserAvatar } from '../../../../../../components/UserAvatar';
 import { useMemberAvatars } from '../../../../../../lib/member-avatars';
+import { PersonMark } from '../../../../../../components/access/kit/marks';
+import { SaveBar } from '../../../../../../components/settings/SaveBar';
+import { describeAccessChange } from '../../../../../../lib/access-diff';
+import { focusRing, panel } from '../../../../../../components/ui/button-styles';
 import { useT } from '../../../../../../lib/i18n';
 
 type UserDetail = { id: string; email: string; name: string; role: Role; permissionGrants: string[]; permissionRevokes: string[]; customRoleId: string | null; scopedGroupIds: string[] | null };
@@ -35,6 +38,7 @@ export default function EditUserPage() {
   const { data: target, isLoading } = useQuery<UserDetail>({ queryKey: ['user', params.userId], queryFn: () => apiFetch(`/users/${params.userId}`) });
   const { data: catalog } = useQuery<Catalog>({ queryKey: ['permission-catalog'], queryFn: () => apiFetch('/users/permission-catalog') });
   const { data: customRoles = [], isLoading: rolesLoading } = useQuery<CustomRole[]>({ queryKey: ['custom-roles'], queryFn: () => apiFetch('/custom-roles') });
+  const { data: groups = [] } = useQuery<Array<{ id: string; name: string }>>({ queryKey: ['groups'], queryFn: () => apiFetch('/groups'), retry: false });
 
   // null = untouched: the form shows the saved state until the person edits something.
   const [edited, setEdited] = useState<AccessValue | null>(null);
@@ -99,6 +103,16 @@ export default function EditUserPage() {
   const canRemove = hasPermission('users.delete') && !isSelf && !outranked;
   const consequences = sensitiveConsequences({ role: target.role, effective: saved.effective }, { role: fromChoice(access.choice).role, effective: access.effective }).map((c) => t(c));
 
+  const groupName = (id: string) => groups.find((g) => g.id === id)?.name;
+  const savedAdjustments = target.permissionGrants.length + target.permissionRevokes.length;
+  const changeLines = dirty ? describeAccessChange(
+    { roleLabel: choiceLabel(saved.choice, customRoles, t), permissions: saved.effective, scope: saved.scopedGroupIds },
+    { roleLabel: choiceLabel(access.choice, customRoles, t), permissions: access.effective, scope: access.scopedGroupIds },
+    catalog.catalog, groupName,
+  ) : [];
+  // Adjustments are relative to a role: changing the role starts from the new role's own rights (see AccessEditor), and that is said here, not discovered later.
+  if (dirty && access.choice !== saved.choice && savedAdjustments > 0) changeLines.splice(1, 0, t('{count, plural, one {# ajustement individuel est réinitialisé} other {# ajustements individuels sont réinitialisés}} avec le changement de rôle', { count: savedAdjustments }));
+
   function save() {
     if (readOnly || !dirty) return;
     if (consequences.length > 0) setConfirming(true);
@@ -107,26 +121,38 @@ export default function EditUserPage() {
 
   return (
     <div className="space-y-6 pb-20">
-      <Link href="/settings/organization/users" className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"><ArrowLeft size={14} />{t('Retour aux membres')}</Link>
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex items-center gap-4">
-          <UserAvatar name={target.name || target.email} avatarDataUrl={avatars[target.id]} size="lg" className="bg-gradient-to-br from-violet-500 to-indigo-600 text-lg text-white" />
-          <div>
-            <h2 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-slate-100">{target.name}</h2>
-            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-              {target.email} · {choiceLabel(saved.choice, customRoles, t)}
-              {/* A typo at creation or a change of domain: correctable by whoever may edit members (their own included). */}
-              {canEdit && <> · <button type="button" onClick={() => setChangingEmail(true)} className="font-semibold text-violet-700 hover:underline dark:text-violet-400">{t('Corriger l’adresse')}</button></>}
-            </p>
-          </div>
-        </div>
-      </div>
+      <Link href="/settings/organization/users" className={`inline-flex min-h-10 items-center gap-2 rounded-lg text-sm font-semibold text-slate-700 hover:text-slate-950 dark:text-slate-300 dark:hover:text-slate-100 ${focusRing}`}><ArrowLeft size={15} aria-hidden />{t('Retour aux membres')}</Link>
 
-      {isSelf && <p className="rounded-xl bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800">{t('C’est votre propre compte : vos droits ne peuvent être modifiés que par une autre personne habilitée.')}</p>}
-      {outranked && <p className="rounded-xl bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800">{t('Ce membre a un rôle supérieur au vôtre : vous pouvez consulter ses accès, pas les modifier.')}</p>}
-      {!isSelf && !canEdit && <p className="rounded-xl bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800">{t("Vous n'avez pas le droit « Modifier les utilisateurs » — lecture seule.")}</p>}
+      <header className="flex items-center gap-4">
+        <PersonMark name={target.name || target.email} photo={avatars[target.id]} size="lg" />
+        <div className="min-w-0">
+          <h2 className="truncate text-2xl font-semibold tracking-tight text-slate-950 dark:text-slate-100">{target.name}</h2>
+          <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
+            <span className="break-all">{target.email}</span> · <span className="font-medium text-slate-800 dark:text-slate-200">{choiceLabel(saved.choice, customRoles, t)}</span>
+            {/* A typo at creation or a change of domain: correctable by whoever may edit members (their own included). */}
+            {canEdit && <> · <button type="button" onClick={() => setChangingEmail(true)} className={`rounded font-semibold text-violet-700 underline-offset-2 hover:underline dark:text-violet-300 ${focusRing}`}>{t('Corriger l’adresse')}</button></>}
+          </p>
+        </div>
+      </header>
+
+      {isSelf && <p role="note" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">{t('C’est votre propre compte : vos droits ne peuvent être modifiés que par une autre personne habilitée.')}</p>}
+      {outranked && <p role="note" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">{t('Ce membre a un rôle supérieur au vôtre : vous pouvez consulter ses accès, pas les modifier.')}</p>}
+      {!isSelf && !canEdit && <p role="note" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">{t("Vous n'avez pas le droit « Modifier les utilisateurs » — lecture seule.")}</p>}
       {saveMutation.isError && isLastOwnerProtected(saveMutation.error) && (
-        <p className="rounded-xl bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800">{saveMutation.error instanceof Error ? saveMutation.error.message : t('Action bloquée par la protection du dernier propriétaire.')}</p>
+        <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">{saveMutation.error instanceof Error ? saveMutation.error.message : t('Action bloquée par la protection du dernier propriétaire.')}</p>
+      )}
+
+      {dirty && changeLines.length > 0 && (
+        <section aria-live="polite" aria-labelledby="access-changes" className={`${panel} hub-reveal border-violet-200 px-5 py-4 dark:border-violet-500/40`}>
+          <h2 id="access-changes" className="flex items-center gap-2 text-sm font-semibold text-slate-950 dark:text-slate-100"><ListChecks size={16} aria-hidden className="text-violet-700 dark:text-violet-300" />{t('Ce qui va changer')}</h2>
+          <ul className="mt-2 space-y-1 text-sm text-slate-800 dark:text-slate-200">{changeLines.slice(0, 5).map((line) => <li key={line}>{line}</li>)}</ul>
+          {changeLines.length > 5 && (
+            <details className="mt-1">
+              <summary className={`inline-flex min-h-10 cursor-pointer list-none items-center rounded-lg text-sm font-semibold text-violet-700 hover:underline dark:text-violet-300 ${focusRing} [&::-webkit-details-marker]:hidden`}>{t('{count, plural, one {Voir # autre changement} other {Voir les # autres changements}}', { count: changeLines.length - 5 })}</summary>
+              <ul className="space-y-1 text-sm text-slate-800 dark:text-slate-200">{changeLines.slice(5).map((line) => <li key={line}>{line}</li>)}</ul>
+            </details>
+          )}
+        </section>
       )}
 
       <AccessEditor
@@ -140,20 +166,12 @@ export default function EditUserPage() {
         readOnly={readOnly}
       />
 
-      {!readOnly && (
-        <div className="sticky bottom-4 z-10 flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white/95 px-5 py-3 shadow-lg backdrop-blur dark:border-slate-800 dark:bg-slate-900/95">
-          <p className="text-xs text-slate-500 dark:text-slate-400">{dirty ? t('Modifications non enregistrées.') : t('Aucune modification.')}</p>
-          <div className="flex gap-2">
-            {dirty && <button type="button" onClick={() => { setEdited(null); }} className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:text-slate-400 dark:hover:bg-slate-800">{t('Annuler')}</button>}
-            <button type="button" onClick={save} disabled={!dirty || saveMutation.isPending} className="rounded-xl bg-slate-950 px-5 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40">{saveMutation.isPending ? t('Enregistrement…') : t('Enregistrer')}</button>
-          </div>
-        </div>
-      )}
+      {!readOnly && <SaveBar dirty={dirty} saving={saveMutation.isPending} summary={changeLines} onSave={save} onCancel={() => setEdited(null)} />}
 
       {canRemove && (
         <section className="rounded-2xl border border-rose-200 bg-white p-6 dark:border-rose-500/30 dark:bg-slate-900">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">{t('Retirer de l’organisation')}</h3>
-          <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">{t('{name} perd l’accès à cette organisation uniquement : son compte et ses éventuels accès à d’autres organisations ne changent pas. Vous pourrez l’inviter de nouveau.', { name: target.name })}</p>
+          <h2 className="text-base font-semibold text-slate-950 dark:text-slate-100">{t('Retirer de l’organisation')}</h2>
+          <p className="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-400">{t('{name} perd l’accès à cette organisation uniquement : son compte et ses éventuels accès à d’autres organisations ne changent pas. Vous pourrez l’inviter de nouveau.', { name: target.name })}</p>
           <button type="button" onClick={() => setRemoving(true)} className="mt-3 inline-flex items-center gap-1.5 rounded-xl border border-rose-200 px-4 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-500/30 dark:text-rose-300 dark:hover:bg-rose-500/10"><UserMinus size={13} aria-hidden />{t('Retirer {name}', { name: target.name })}</button>
         </section>
       )}

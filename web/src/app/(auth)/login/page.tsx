@@ -1,13 +1,14 @@
 "use client";
 
 import Link from 'next/link';
-import { ArrowLeft, ArrowRight, Check, Copy, Eye, EyeOff, KeyRound, Loader2, LockKeyhole, Mail } from 'lucide-react';
-import { AuthShell, codeClass, fieldClass, fieldIconClass, FormError, labelClass, linkClass, Notice, primaryButtonClass, revealButtonClass, StepHeader, StepIcon, SubmitButton } from '../../../components/auth/auth-ui';
-import { FormEvent, useEffect, useState } from 'react';
+import { ArrowLeft, ArrowRight, Check, Copy, KeyRound, Loader2 } from 'lucide-react';
+import { AuthField, AuthShell, codeClass, fieldClass, FormAlert, labelClass, linkClass, Notice, PasswordInput, primaryButtonClass, StepHeader, StepIcon, SubmitButton } from '../../../components/auth/auth-ui';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { apiFetch, apiFetchWithToken, AuthUser, LoginResult, storeSession, takeLoginNotice } from '../../../lib/api';
 import { homePath } from '../../../lib/home-path';
 import { useT } from '../../../lib/i18n';
+import { validateLogin, validateLoginOnLeave, type LoginErrors } from '../../../lib/login-validation';
 
 type Step = 'credentials' | 'mfaCode' | 'mfaEnroll' | 'mfaBackupCodes';
 
@@ -19,8 +20,12 @@ export default function LoginPage() {
   const demo = process.env.NODE_ENV !== 'production';
   const [email, setEmail] = useState(demo ? 'clara@humely.io' : '');
   const [password, setPassword] = useState(demo ? 'password' : '');
-  const [showPassword, setShowPassword] = useState(false);
+  // Problems found before asking the server appear next to their field (on submit, or on leaving a field with something that cannot work) and clear when it is edited.
+  const [fieldErrors, setFieldErrors] = useState<LoginErrors>({});
   const [error, setError] = useState('');
+  // Set only once the server has said yes: the button then says so while the page changes (never before).
+  const [done, setDone] = useState(false);
+  const submitting = useRef(false);
   // Why the person is here, when a session was ended on purpose (organisation now requires MFA) — read after mount only.
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => { const id = requestAnimationFrame(() => setNotice(takeLoginNotice())); return () => cancelAnimationFrame(id); }, []);
@@ -33,15 +38,27 @@ export default function LoginPage() {
   const [backupCodes, setBackupCodes] = useState<string[]>([]);
   const [copied, setCopied] = useState(false);
 
+  const editField = (field: keyof LoginErrors, value: string) => {
+    if (field === 'email') setEmail(value); else setPassword(value);
+    if (fieldErrors[field]) setFieldErrors((e) => ({ ...e, [field]: undefined }));
+  };
+  const leaveField = (field: 'email' | 'password') => { const message = validateLoginOnLeave(field, { email, password }); if (message) setFieldErrors((e) => ({ ...e, [field]: message })); };
+
   async function submitCredentials(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setLoading(true); setError('');
+    event.preventDefault();
+    if (loading || done || submitting.current) return;
+    setError('');
+    const found = validateLogin({ email, password });
+    setFieldErrors(found);
+    if (found.email || found.password) { document.getElementById(found.email ? 'email' : 'password')?.focus(); return; }
+    submitting.current = true; setLoading(true);
     try {
       const result = await apiFetch<LoginResult>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
       await handleLoginResult(result);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t('Connexion impossible'));
     } finally {
-      setLoading(false);
+      submitting.current = false; setLoading(false);
     }
   }
 
@@ -61,6 +78,7 @@ export default function LoginPage() {
       return;
     }
     storeSession(result);
+    setDone(true);
     router.push(homePath(result.user.permissions));
   }
 
@@ -69,6 +87,7 @@ export default function LoginPage() {
     try {
       const result = await apiFetch<{ accessToken: string; user: AuthUser }>('/auth/mfa/verify', { method: 'POST', body: JSON.stringify({ mfaToken, code }) });
       storeSession(result);
+      setDone(true);
       router.push(homePath(result.user.permissions));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t('Code invalide'));
@@ -118,7 +137,7 @@ export default function LoginPage() {
   return (
     <AuthShell
       contentKey={step}
-      headerAside={step === 'credentials' && <p className="hidden text-sm text-slate-500 sm:block dark:text-slate-400">{t('Pas encore de compte ?')} <Link href="/signup" className={linkClass}>{t('Créer un espace')}</Link></p>}
+      footer={step === 'credentials' ? <>{t('Pas encore de compte ?')} <Link href="/signup" className={linkClass}>{t('Créer un espace')}</Link></> : undefined}
     >
       {step === 'credentials' && (
         <>
@@ -128,30 +147,17 @@ export default function LoginPage() {
           {notice === 'password-reset' && <Notice tone="emerald">{t('Votre mot de passe a été modifié. Connectez-vous avec le nouveau.')}</Notice>}
           {notice === 'mfa-required' && <Notice tone="amber">{t('Votre organisation exige désormais la double authentification (MFA). Connectez-vous : vous serez guidé pour la configurer avec une application d’authentification.')}</Notice>}
 
-          <form onSubmit={submitCredentials} className="mt-9 space-y-5">
-            <div>
-              <label htmlFor="email" className={labelClass}>{t('Adresse e-mail')}</label>
-              <div className="relative">
-                <input id="email" type="email" autoComplete="email" required placeholder={t('vous@entreprise.com')} value={email} onChange={(event) => setEmail(event.target.value)} className={fieldClass} />
-                <Mail size={17} aria-hidden className={fieldIconClass} />
-              </div>
-            </div>
-            <div>
-              <div className="mb-2 flex items-baseline justify-between gap-3">
-                <label htmlFor="password" className="block text-[13px] font-medium text-slate-700 dark:text-slate-300">{t('Mot de passe')}</label>
-                <Link href="/forgot-password" className={`text-[13px] ${linkClass}`}>{t('Mot de passe oublié ?')}</Link>
-              </div>
-              <div className="relative">
-                <input id="password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} className={`${fieldClass} pr-12`} />
-                <LockKeyhole size={17} aria-hidden className={fieldIconClass} />
-                <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? t('Masquer le mot de passe') : t('Afficher le mot de passe')} aria-pressed={showPassword} className={revealButtonClass}>{showPassword ? <EyeOff size={17} aria-hidden /> : <Eye size={17} aria-hidden />}</button>
-              </div>
-            </div>
-            {error && <FormError>{error}</FormError>}
-            <div className="pt-1"><SubmitButton loading={loading} idle={t('Se connecter')} busy={t('Connexion…')} /></div>
+          <form onSubmit={submitCredentials} noValidate className="mt-8 space-y-5">
+            <AuthField id="email" label={t('Adresse e-mail')} error={fieldErrors.email}>
+              {(describedBy) => <input id="email" type="email" autoComplete="email" inputMode="email" autoCapitalize="off" spellCheck={false} placeholder={t('vous@entreprise.com')} value={email} onChange={(event) => editField('email', event.target.value)} onBlur={() => leaveField('email')} aria-invalid={Boolean(fieldErrors.email) || undefined} aria-describedby={describedBy} className={fieldClass} />}
+            </AuthField>
+            <AuthField id="password" label={t('Mot de passe')} error={fieldErrors.password} labelAside={<Link href="/forgot-password" className={`-my-2 py-2 text-[13px] ${linkClass}`}>{t('Mot de passe oublié ?')}</Link>}>
+              {(describedBy) => <PasswordInput id="password" autoComplete="current-password" value={password} onChange={(value) => editField('password', value)} invalid={Boolean(fieldErrors.password)} describedBy={describedBy} />}
+            </AuthField>
+            <FormAlert message={error} />
+            <div className="pt-1"><SubmitButton loading={loading} done={done} idle={t('Se connecter')} busy={t('Connexion…')} success={t('Connecté')} /></div>
           </form>
 
-          <p className="mt-8 text-center text-sm text-slate-500 sm:hidden dark:text-slate-400">{t('Pas encore de compte ?')} <Link href="/signup" className={linkClass}>{t('Créer un espace')}</Link></p>
         </>
       )}
 
@@ -163,8 +169,8 @@ export default function LoginPage() {
               <label htmlFor="mfa-code" className={labelClass}>{t('Code de vérification')}</label>
               <input id="mfa-code" autoFocus autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value)} placeholder="123456" className={codeClass} />
             </div>
-            {error && <FormError>{error}</FormError>}
-            <SubmitButton loading={loading} disabled={!code} idle={t('Vérifier')} busy={t('Vérification…')} />
+            <FormAlert message={error} />
+            <SubmitButton loading={loading} done={done} disabled={!code} idle={t('Vérifier')} busy={t('Vérification…')} success={t('Connecté')} />
           </form>
           <button type="button" onClick={() => { setStep('credentials'); setError(''); }} className="mt-6 inline-flex items-center gap-1.5 rounded text-sm font-medium text-slate-500 outline-none hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-violet-500 dark:text-slate-400 dark:hover:text-slate-100"><ArrowLeft size={15} aria-hidden />{t('Utiliser un autre compte')}</button>
         </>
@@ -186,7 +192,7 @@ export default function LoginPage() {
               <label htmlFor="mfa-enroll-code" className={labelClass}>{t('Code affiché par l’application')}</label>
               <input id="mfa-enroll-code" autoFocus autoComplete="one-time-code" inputMode="numeric" value={code} onChange={(event) => setCode(event.target.value)} placeholder={t('Code à 6 chiffres')} className={codeClass} />
             </div>
-            {error && <FormError>{error}</FormError>}
+            <FormAlert message={error} />
             <SubmitButton loading={loading} disabled={!code} idle={t('Activer et continuer')} busy={t('Activation…')} />
           </form>
         </>
@@ -202,7 +208,7 @@ export default function LoginPage() {
             {copied ? <Check size={15} aria-hidden className="text-emerald-600 dark:text-emerald-400" /> : <Copy size={15} aria-hidden />}{copied ? t('Copié') : t('Copier les codes')}
           </button>
           <span role="status" className="sr-only">{copied ? t('Codes copiés dans le presse-papiers') : ''}</span>
-          {error && <div className="mt-4"><FormError>{error}</FormError></div>}
+          <div className="mt-4"><FormAlert message={error} /></div>
           <button type="button" onClick={continueAfterEnrollment} disabled={loading} aria-busy={loading} className={`${primaryButtonClass} mt-6`}>
             {loading ? <><Loader2 size={17} aria-hidden className="motion-safe:animate-spin" />{t('Connexion…')}</> : <>{t('J’ai sauvegardé mes codes, continuer')}<ArrowRight size={17} aria-hidden /></>}
           </button>

@@ -41,7 +41,7 @@ export function ScopePicker({ value, onChange }: { value: string[] | null; onCha
         )
       )}
       {restricted && value!.length === 0 && groups.length > 0 && <p className="text-xs text-amber-700">Aucun groupe coché : cette personne ne verra aucun employé.</p>}
-      <p className="text-[11px] text-slate-400 dark:text-slate-500">S’applique aux fiches employés, destinataires de campagne, formations assignées et scores de risque individuels. Les statistiques globales de l’organisation restent visibles en entier.</p>
+      <p className="text-xs leading-5 text-slate-600 dark:text-slate-400">S’applique aux fiches employés, destinataires de campagne, formations assignées et scores de risque individuels. Les statistiques globales de l’organisation restent visibles en entier.</p>
     </div>
   );
 }

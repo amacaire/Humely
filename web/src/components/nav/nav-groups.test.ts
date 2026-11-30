@@ -9,12 +9,12 @@ const labels = (c: (p: string) => boolean) => visibleGroups(c).map((g) => [g.gro
 describe('the two product areas', () => {
   it('splits phishing simulation from training, each with its own pages', () => {
     expect(labels(everything)).toEqual([
-      ['Simulateur', ['Campagnes', 'Automatisation', 'Modèles de campagnes', 'Pages de simulation', 'Modèles d’e-mails', 'Signalements']],
+      ['Simulateur', ['Campagnes', 'Automatisation', 'Modèles de campagnes', 'Pages de simulation', 'Modèles d’e-mails', 'Signalements', 'Résultats de simulation']],
       ['Académie', ['Formations Humely', 'Mes formations', 'Rapport de formation', 'Programmes de formation']],
       ['Risque humain', ['Vue d’ensemble', 'Actions prioritaires', 'Accompagnement', 'Groupes', 'Fuites de données']],
       ['Sentinel', ['Vue d’ensemble', 'Constats', 'Recommandations', 'Comptes', 'Comptes privilégiés', 'Corrélations', 'Connexions']],
       ['Employés', ['Employés', 'Groupes']],
-      ['Rapports', ['Résultats de simulation', 'Archives des rapports']],
+      ['Rapports', ['Posture globale']],
       ['Cyber League', ['Cyber League']],
     ]);
   });
@@ -168,10 +168,10 @@ describe('features an offer only includes in part', () => {
     expect(risk.leaves.find((l) => l.label === 'Vue d’ensemble')!.planLocked).toBe(false);
     for (const label of ['Actions prioritaires', 'Accompagnement', 'Groupes', 'Fuites de données']) expect(risk.leaves.find((l) => l.label === label)!.planLocked).toBe(true);
   });
-  it('marks Mes formations and the report archive when the offer lacks Course Studio and the archive', () => {
+  it('marks Mes formations when the offer lacks Course Studio (the periodic reports are a section of /reports, not a menu entry)', () => {
     const groups = visibleGroups(everything, new Set(), new Set(), new Set(['course.studio', 'reports.archive']));
     expect(groups.find((g) => g.group.id === 'academy')!.leaves.find((l) => l.label === 'Mes formations')!.planLocked).toBe(true);
-    expect(groups.find((g) => g.group.id === 'insights')!.leaves.find((l) => l.label === 'Archives des rapports')!.planLocked).toBe(true);
+    expect(groups.find((g) => g.group.id === 'insights')!.leaves.map((l) => l.label)).toEqual(['Posture globale']);
     expect(groups.find((g) => g.group.id === 'academy')!.leaves.find((l) => l.label === 'Formations Humely')!.planLocked).toBe(false);
   });
   it('marks nothing when no feature is missing, and never marks a page staff switched off as plan-locked', () => {

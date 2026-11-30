@@ -11,14 +11,16 @@ const STATUS: Record<TeamChallengeView['status'], { label: string; tone: string 
 };
 
 /** Team challenges: a shared monthly target on a team ratio. Collective only — no individual figure, no points at stake. */
-export function TeamChallenges({ rows, intro }: { rows: TeamChallengeView[]; intro?: string }) {
+export function TeamChallenges({ rows, intro, bare = false }: { rows: TeamChallengeView[]; intro?: string; /** Without its own heading: shown inside a section that has one. */ bare?: boolean }) {
   if (rows.length === 0) return null;
   return (
     <section aria-labelledby="league-team-challenges" className="space-y-3">
-      <div>
-        <h2 id="league-team-challenges" className="text-lg font-bold text-slate-950 dark:text-slate-100">Défis d’équipe</h2>
-        <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">{intro ?? 'Un objectif commun pour l’équipe ce mois-ci. Il se joue ensemble : personne ne gagne ni ne perd de points individuellement.'}</p>
-      </div>
+      {!bare && (
+        <div>
+          <h2 id="league-team-challenges" className="text-xl font-bold tracking-tight text-slate-950 dark:text-slate-100">Défis d’équipe</h2>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{intro ?? 'Un objectif commun pour l’équipe ce mois-ci. Il se joue ensemble : personne ne gagne ni ne perd de points individuellement.'}</p>
+        </div>
+      )}
       <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {rows.map((c) => {
           const s = STATUS[c.status];

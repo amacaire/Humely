@@ -14,7 +14,7 @@ import { GoogleDirectoryClient, type GoogleAuth } from './google-directory.clien
 import { GoogleIntegrationError } from './google-errors';
 import { authorizationUrl, checkWorkspaceAccount, directoryQuery, hasScope, idTokenClaims, isCustomerId, isGoogleUserId, isPageToken, isWorkspaceDomain, normalizeDomain, pkceChallenge, pkceVerifier } from './google-oauth';
 import { toDirectoryPerson, type GoogleUser } from './google-user.mapper';
-import { DIRECTORY_SCOPE, googleWorkspaceConfig, type GoogleWorkspaceConfig } from './google.config';
+import { DIRECTORY_SCOPE, googleOperatorSetup, googleWorkspaceConfig, type GoogleWorkspaceConfig } from './google.config';
 
 const PROVIDER = 'GOOGLE_WORKSPACE' as const;
 const STATE_TTL_MS = 10 * 60_000;
@@ -25,7 +25,7 @@ export const MAX_IMPORT_SELECTION = 500;
 /** Purpose of the at-rest key of the refresh tokens (common/crypto.ts): distinct from SMTP passwords and TOTP seeds. */
 const TOKEN_PURPOSE = 'google-workspace';
 /** Screens the consent can return to. Anything else falls back to the integrations page. */
-export const RETURN_TARGETS = ['/settings/organization/integrations', '/dashboard?quickstart=1', '/employees?quickstart=1'] as const;
+export const RETURN_TARGETS = ['/settings/organization/integrations', '/dashboard?quickstart=1', '/employees?quickstart=1', '/employees?directory=1'] as const;
 const DEFAULT_RETURN = RETURN_TARGETS[0];
 const UNIQUE_VIOLATION = '23505';
 
@@ -120,7 +120,7 @@ export class GoogleWorkspaceService {
     }
   }
 
-  async status(organizationId: string) {
+  async status(organizationId: string, options: { operator?: boolean } = {}) {
     const connections = await this.activeConnections(organizationId);
     const rows = await Promise.all(connections.map(async (connection) => ({
       id: connection.id,
@@ -140,7 +140,7 @@ export class GoogleWorkspaceService {
       nextAutoSyncAt: connection.authStatus === 'OK' ? nextAutoSyncAt(connection) : null,
       importedCount: await this.people.importedCount(this.context(connection)),
     })));
-    return { configured: googleWorkspaceConfig() !== null, connections: rows };
+    return { configured: googleWorkspaceConfig() !== null, connections: rows, ...(options.operator ? { setup: googleOperatorSetup() } : {}) };
   }
 
   /** Step 1: a single-use, expiring state bound to this organisation, this administrator and the domain typed; PKCE on top. */

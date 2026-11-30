@@ -35,7 +35,7 @@ export function renderReportReadyEmail(data: ReportReadyData): { subject: string
       button('Voir le rapport', url),
       fallbackLink(url),
     ],
-    footer: [`Vous recevez cet e-mail car l’envoi automatique des rapports est activé pour ${esc(org)} sur Humely.`, 'Configurable depuis Rapports → Archives des rapports.', STANDARD_FOOTER[1]],
+    footer: [`Vous recevez cet e-mail car l’envoi automatique des rapports est activé pour ${esc(org)} sur Humely.`, 'Configurable depuis Rapports → Rapports périodiques.', STANDARD_FOOTER[1]],
   });
   const text = plainText([
     `${name} — ${org}`,

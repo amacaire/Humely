@@ -5,7 +5,26 @@ import { inFrench, type Translator } from './employee-i18n';
 import { tx } from './i18n';
 
 export type ImportAction = 'create' | 'restore' | 'update' | 'skip' | 'invalid';
-export type ImportRow = { row: number; email: string; action: ImportAction; message: string; warnings: string[] };
+/** Why a line has its outcome (api: ImportRowCode). Absent from an older API: the screen then falls back on the message. */
+export type ImportRowCode = 'EMAIL_MISSING' | 'EMAIL_INVALID' | 'EMAIL_TOO_LONG' | 'NAME_TOO_LONG' | 'DUPLICATE_IN_FILE' | 'NEW' | 'RESTORED' | 'UPDATED' | 'ALREADY_PRESENT';
+export type ImportNote =
+  | { code: 'NAME_MISSING'; fields: Array<'firstName' | 'lastName'> }
+  | { code: 'GROUP_UNKNOWN'; value: string }
+  | { code: 'GROUP_AUTOMATIC'; value: string }
+  | { code: 'DEPARTMENT_MANAGED' };
+export type ImportRow = {
+  row: number;
+  email: string;
+  action: ImportAction;
+  code?: ImportRowCode;
+  message: string;
+  warnings: string[];
+  notes?: ImportNote[];
+  /** What the file says about the person (preview only; a name left empty is ''). */
+  person?: { firstName: string; lastName: string; department: string | null; groups: string[] };
+  /** Duplicate line: the line that is kept. */
+  ref?: number;
+};
 export type ImportCounts = { create: number; restore: number; update: number; skip: number; invalid: number; toComplete?: number; people?: number };
 
 export const ACTION_LABELS: Record<ImportAction, string> = { create: tx('Nouveau'), restore: tx('Restauré'), update: tx('Mis à jour'), skip: tx('Ignoré'), invalid: tx('Refusé') };

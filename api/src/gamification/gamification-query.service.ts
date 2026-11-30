@@ -6,7 +6,7 @@ import { DatabaseService } from '../db/database.service';
 import { campaignRecipients, campaigns, employeeBadges, employees, gamificationBadges, gamificationProfiles, gamificationXpEvents, organizations, trainingAssignments } from '../db/schema';
 import { isTokenExpired } from '../learning/engine/completion';
 import {
-  ACTIVE_EVENTS, BADGE_CATEGORY_LABELS, GAMIFICATION_V1, LEVELS, XP_LABELS, effectiveSettings, evaluateBadge, levelProgress, nextBestAction, periodStart, personalBest, previousPeriod, progression, seasonRuleSummary, tierLabel,
+  ACTIVE_EVENTS, BADGE_CATEGORY_LABELS, GAMIFICATION_V1, LEVELS, XP_LABELS, effectiveSettings, evaluateBadge, levelProgress, nextBestAction, periodStart, personalBest, previousPeriod, alignedPreviousWindow, progression, seasonRuleSummary, tierLabel,
   type BadgeCriteria, type BadgeDef, type BadgeTier, type Period, type XpEventType,
 } from './engine';
 import { GamificationService } from './gamification.service';
@@ -238,17 +238,47 @@ export class GamificationQueryService {
     const profiled = levels.reduce((s, l) => s + l.n, 0);
     const pct = (a: number, b: number) => (b > 0 ? Math.min(100, Math.round((a / b) * 100)) : null);
     const minGroupSize = await this.gamification.privacyThreshold(organizationId);
+    // The previous period at the SAME point (month so far vs the previous month at the same day): the comparison the page shows. The whole-period figures above are kept as they were.
+    const aligned = alignedPreviousWindow(period, now, timeZone);
+    let comparison: null | { from: string; to: string; elapsedDays: number; participation: { value: number | null; participants: number; population: number }; reportRate: { value: number | null; reports: number; exposed: number }; trainingCompletion: { value: number | null; completed: number; assigned: number }; xp: { total: number; growthPercent: number | null } } = null;
+    if (aligned) {
+      const before = await sumIn(aligned.from, aligned.to);
+      const [exposedBefore] = await db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(campaignRecipients)
+        .innerJoin(campaigns, eq(campaigns.id, campaignRecipients.campaignId))
+        .innerJoin(employees, and(eq(employees.id, campaignRecipients.employeeId), isNull(employees.deletedAt), eq(employees.status, 'ACTIVE')))
+        .where(and(eq(campaigns.organizationId, organizationId), sql`${campaignRecipients.sentAt} is not null`, inScope(campaignRecipients.employeeId, within), gte(campaignRecipients.sentAt, aligned.from), sql`${campaignRecipients.sentAt} < ${aligned.to.toISOString()}::timestamp`));
+      const [trainingsBefore] = await db
+        .select({ assigned: sql<number>`count(*)::int`, completed: sql<number>`(count(*) filter (where ${trainingAssignments.status} = 'COMPLETED'))::int` })
+        .from(trainingAssignments)
+        .innerJoin(employees, and(eq(employees.id, trainingAssignments.employeeId), isNull(employees.deletedAt), eq(employees.status, 'ACTIVE')))
+        .where(and(eq(trainingAssignments.organizationId, organizationId), inScope(trainingAssignments.employeeId, within), gte(trainingAssignments.createdAt, aligned.from), sql`${trainingAssignments.createdAt} < ${aligned.to.toISOString()}::timestamp`));
+      comparison = {
+        from: aligned.from.toISOString(), to: aligned.to.toISOString(), elapsedDays: Math.round((aligned.elapsedMs / 86_400_000) * 10) / 10,
+        // The people of the previous window are measured against TODAY's active population (membership of the past is not kept).
+        participation: { value: pct(before.people, active.n), participants: before.people, population: active.n },
+        reportRate: { value: pct(before.reports, exposedBefore.n), reports: before.reports, exposed: exposedBefore.n },
+        trainingCompletion: { value: pct(trainingsBefore.completed, trainingsBefore.assigned), completed: trainingsBefore.completed, assigned: trainingsBefore.assigned },
+        // Same rule as the whole-period growth: no percentage on a base too small to mean anything.
+        xp: { total: before.total, growthPercent: before.total >= GAMIFICATION_V1.progressionMinBase ? Math.round(((current.total - before.total) / before.total) * 100) : null },
+      };
+    }
     const growth = previous && previous.total >= GAMIFICATION_V1.progressionMinBase ? Math.round(((current.total - previous.total) / previous.total) * 100) : null;
     return {
       enabled: true as const,
       settings,
       period,
+      /** The window the figures cover (`from` null: since the launch). */
+      window: { from: from ? from.toISOString() : null, to: now.toISOString() },
+      /** The previous period cut to the same elapsed time — null since the launch. */
+      comparison,
       restrictedToGroups: within?.groupNames ?? null,
       /** The organisation's confidentiality threshold applied to the aggregates below (level distribution…). */
       minGroupSize,
       kpis: {
         participation: { value: pct(current.people, active.n), participants: current.people, population: active.n },
-        reportRate: { value: pct(current.reports, exposed.n) },
+        reportRate: { value: pct(current.reports, exposed.n), reports: current.reports, exposed: exposed.n },
         trainingCompletion: { value: pct(trainings.completed, trainings.assigned), completed: trainings.completed, assigned: trainings.assigned },
         xp: { total: current.total, previousTotal: previous?.total ?? null, growthPercent: growth },
       },

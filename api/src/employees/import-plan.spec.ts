@@ -38,9 +38,9 @@ describe('parseImportFile', () => {
     const parsed = parseImportFile(csv('email,first_name,last_name', 'ok@x.fr,A,B', 'pas-un-mail,C,D', 'OK@x.fr,E,F', `z@x.fr,${'n'.repeat(121)},G`));
     expect(parsed.entries.map((e) => e.email)).toEqual(['ok@x.fr']);
     expect(parsed.issues).toEqual([
-      { row: 3, kind: 'invalid', message: expect.stringContaining('pas-un-mail') },
-      { row: 4, kind: 'skipped', message: expect.stringContaining('ligne 2') },
-      { row: 5, kind: 'invalid', message: expect.stringContaining('trop long') },
+      { row: 3, kind: 'invalid', code: 'EMAIL_INVALID', email: 'pas-un-mail', message: expect.stringContaining('pas-un-mail') },
+      { row: 4, kind: 'skipped', code: 'DUPLICATE_IN_FILE', email: 'ok@x.fr', ref: 2, message: expect.stringContaining('ligne 2') },
+      { row: 5, kind: 'invalid', code: 'NAME_TOO_LONG', email: 'z@x.fr', message: expect.stringContaining('trop long') },
     ]);
     expect(parsed.totalRows).toBe(4);
   });
@@ -109,5 +109,38 @@ describe('classifyImport', () => {
     const plan = classifyImport(parseImportFile(csv('email', 'bad', 'a@x.fr', 'a@x.fr')), [], noGroups);
     expect(plan.rows.map((r) => [r.row, r.action])).toEqual([[2, 'invalid'], [3, 'create'], [4, 'skip']]);
     expect(plan.counts).toMatchObject({ invalid: 1, create: 1, skip: 1 });
+  });
+});
+
+describe('what the preview tells beyond the outcome', () => {
+  it('says a missing address is missing, not « invalid : «  » »', () => {
+    const parsed = parseImportFile(csv('email,first_name', ',Anne', '   ,Bob'));
+    expect(parsed.issues.map((i) => [i.row, i.code, i.message])).toEqual([[2, 'EMAIL_MISSING', 'Adresse e-mail manquante'], [3, 'EMAIL_MISSING', 'Adresse e-mail manquante']]);
+  });
+
+  it('lists the columns it does not know and the separator it used', () => {
+    const parsed = parseImportFile('email;first_name;Téléphone;service;\na@x.fr;A;0102;Finance;');
+    expect(parsed.ignoredColumns).toEqual(['Téléphone']);
+    expect(parsed.delimiter).toBe(';');
+    expect(parseImportFile('email,nom\na@x.fr,B').delimiter).toBe(',');
+  });
+
+  it('keeps the address typed on a refused line and a reason code on every line', () => {
+    const plan = classifyImport(parseImportFile(csv('email', 'bad', 'a@x.fr', 'a@x.fr')), [person({ email: 'z@x.fr' })], noGroups);
+    expect(plan.rows.map((r) => [r.row, r.email, r.code])).toEqual([[2, 'bad', 'EMAIL_INVALID'], [3, 'a@x.fr', 'NEW'], [4, 'a@x.fr', 'DUPLICATE_IN_FILE']]);
+  });
+
+  it('structures the warnings and gives the table what the file says about each person', () => {
+    const groups: ImportGroups = { manual: new Map([['équipe a', { id: 'g1', name: 'Équipe A' }]]), automaticNames: new Set(['finance']) };
+    const plan = classifyImport(parseImportFile(csv('email,first_name,last_name,department,groups', 'a@x.fr,Anne,,Finance,Équipe A | Finance | Inconnu')), [], groups);
+    const [row] = plan.rows;
+    expect(row.code).toBe('NEW');
+    expect(row.notes).toEqual([{ code: 'NAME_MISSING', fields: ['lastName'] }, { code: 'GROUP_AUTOMATIC', value: 'Finance' }, { code: 'GROUP_UNKNOWN', value: 'Inconnu' }]);
+    expect(row.person).toEqual({ firstName: 'Anne', lastName: '', department: 'Finance', groups: ['Équipe A', 'Finance', 'Inconnu'] });
+  });
+
+  it('marks existing people and gives restored ones their codes', () => {
+    const plan = classifyImport(parseImportFile(csv('email,department', 'here@x.fr,', 'gone@x.fr,Ventes', 'dept@x.fr,Finance')), [person({ email: 'here@x.fr' }), person({ email: 'gone@x.fr', deletedAt: new Date() }), person({ email: 'dept@x.fr', department: 'Ventes' })], noGroups);
+    expect(plan.rows.map((r) => r.code)).toEqual(['ALREADY_PRESENT', 'RESTORED', 'UPDATED']);
   });
 });

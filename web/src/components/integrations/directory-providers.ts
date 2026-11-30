@@ -69,6 +69,8 @@ export const DIRECTORY_PROVIDERS: Record<DirectoryProvider, DirectoryProviderInf
       RATE_LIMITED: tx('Microsoft limite temporairement les demandes. Réessayez dans quelques minutes.'),
       GRAPH_UNAVAILABLE: tx('Microsoft 365 est momentanément indisponible. Réessayez dans quelques minutes.'),
       TIMEOUT: tx('Microsoft 365 n’a pas répondu à temps. Réessayez dans quelques minutes.'),
+      INVALID_TENANT: tx('Microsoft a répondu pour un autre annuaire que celui saisi. Vérifiez l’identifiant, puis relancez la connexion.'),
+      TENANT_UNAVAILABLE: tx('Cet annuaire Microsoft 365 est introuvable ou n’est plus disponible. Vérifiez l’identifiant saisi.'),
     },
   },
   google: {
@@ -112,4 +114,10 @@ export const providerOf = (connection: DirectoryConnection | undefined | null): 
 export function directoryMessage(provider: DirectoryProvider, code: string | null | undefined): string {
   const messages = DIRECTORY_PROVIDERS[provider].messages;
   return tr((code && messages[code]) || messages.SYNC_FAILED);
+}
+
+/** The message of a failed CONNECTION (the return from the provider). An unknown code gets a connection wording, never the synchronisation one. */
+export function connectMessage(provider: DirectoryProvider, code: string | null | undefined): string {
+  const messages = DIRECTORY_PROVIDERS[provider].messages;
+  return tr((code && messages[code]) || tx('La connexion n’a pas abouti. Réessayez, ou consultez le centre d’aide si le problème persiste.'));
 }

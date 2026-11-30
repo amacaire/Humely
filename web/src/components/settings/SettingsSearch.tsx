@@ -1,35 +1,22 @@
 "use client";
 
 import { Search, X } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../lib/auth-context';
-import { SETTINGS_SEARCH_INDEX, type SettingEntry } from './settings-search-index';
-import { useT, type TFunction } from '../../lib/i18n';
-
-const MAX_RESULTS = 8;
-
-const normalize = (value: string) => value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-
-function rank(entry: SettingEntry, needle: string, t: TFunction): number {
-  const label = normalize(t(entry.label));
-  if (label.startsWith(needle)) return 0;
-  if (label.includes(needle)) return 1;
-  if (normalize(t(entry.page)).includes(needle) || normalize(t(entry.group)).includes(needle)) return 2;
-  if (normalize(t(entry.description)).includes(needle)) return 3;
-  return -1;
-}
+import { searchSettings, settingHref, type ResolvedSetting } from './settings-search-index';
+import { focusSetting } from './use-settings-deep-link';
+import { useT } from '../../lib/i18n';
 
 /**
- * Finds a specific setting by name instead of browsing the nav tree — "note de réussite", "SMTP", "cyber
- * league"… Searches a hand-maintained index of individual settings (settings-search-index.ts), each already
- * scoped to the page it lives on; selecting a result just navigates there (no in-page anchor/highlight — most
- * of these pages are short enough that landing on the right one is enough). Permission-filtered the same
- * courtesy way as the nav itself: hidden here, re-checked for real on the server.
+ * Finds a specific setting by name instead of browsing the menu — "SMTP", "double authentification", "fuseau horaire", "cyber league"…
+ * The engine and its index are in settings-search-index.ts; a result leads to the page AND to the setting on it (it is brought into view and
+ * marked for a moment). Filtered by permission like the menu itself: hidden here, re-checked for real by the server.
  */
 export function SettingsSearch({ onNavigate }: { onNavigate?: () => void }) {
   const t = useT();
   const router = useRouter();
+  const pathname = usePathname();
   const { hasPermission } = useAuth();
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
@@ -37,17 +24,7 @@ export function SettingsSearch({ onNavigate }: { onNavigate?: () => void }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const results = useMemo(() => {
-    const needle = normalize(query.trim());
-    if (!needle) return [];
-    return SETTINGS_SEARCH_INDEX
-      .filter((entry) => hasPermission(entry.permission))
-      .map((entry) => ({ entry, score: rank(entry, needle, t) }))
-      .filter((r) => r.score >= 0)
-      .sort((a, b) => a.score - b.score)
-      .slice(0, MAX_RESULTS)
-      .map((r) => r.entry);
-  }, [query, hasPermission, t]);
+  const results = useMemo(() => searchSettings(query, hasPermission, t), [query, hasPermission, t]);
 
   useEffect(() => {
     if (!open) return;
@@ -58,8 +35,10 @@ export function SettingsSearch({ onNavigate }: { onNavigate?: () => void }) {
     return () => document.removeEventListener('mousedown', onClickOutside);
   }, [open]);
 
-  function go(entry: SettingEntry) {
-    router.push(entry.href);
+  function go(entry: ResolvedSetting) {
+    // On the page it points to: bring the setting into view; elsewhere: open the page on it (the destination does the same once it has drawn).
+    if (entry.href.split('#')[0] === pathname && entry.anchor) focusSetting(entry.anchor);
+    else router.push(settingHref(entry));
     setQuery('');
     setOpen(false);
     onNavigate?.();
@@ -77,7 +56,7 @@ export function SettingsSearch({ onNavigate }: { onNavigate?: () => void }) {
     <div ref={rootRef} className="relative mb-4">
       <label htmlFor="settings-search" className="sr-only">{t('Rechercher un paramètre')}</label>
       <div className="relative">
-        <Search size={14} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
+        <Search size={14} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400" />
         <input
           ref={inputRef}
           id="settings-search"
@@ -107,7 +86,7 @@ export function SettingsSearch({ onNavigate }: { onNavigate?: () => void }) {
             <li className="px-3 py-2.5 text-xs text-slate-500 dark:text-slate-400">{t('Aucun paramètre trouvé pour « {query} ».', { query: query.trim() })}</li>
           ) : (
             results.map((entry, i) => (
-              <li key={`${entry.href}-${entry.label}`} id={`settings-search-option-${i}`} role="option" aria-selected={i === activeIndex}>
+              <li key={`${entry.href}-${entry.anchor ?? ''}-${entry.label}`} id={`settings-search-option-${i}`} role="option" aria-selected={i === activeIndex}>
                 <button
                   type="button"
                   onClick={() => go(entry)}
@@ -115,7 +94,7 @@ export function SettingsSearch({ onNavigate }: { onNavigate?: () => void }) {
                   className={`block w-full rounded-lg px-3 py-2 text-left transition ${i === activeIndex ? 'bg-violet-50 dark:bg-violet-500/10' : 'hover:bg-slate-50 dark:hover:bg-slate-800'}`}
                 >
                   <span className="block text-xs font-semibold text-slate-900 dark:text-slate-100">{t(entry.label)}</span>
-                  <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-slate-400">{t(entry.group)} · {t(entry.page)}</span>
+                  <span className="mt-0.5 block truncate text-[11px] text-slate-600 dark:text-slate-400">{t(entry.section)}{entry.page.label !== entry.section ? ` › ${t(entry.page.label)}` : ''}</span>
                 </button>
               </li>
             ))

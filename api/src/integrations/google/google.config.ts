@@ -51,12 +51,27 @@ export function googleWorkspaceConfig(env: NodeJS.ProcessEnv = process.env): Goo
   const clientId = env.GOOGLE_WORKSPACE_CLIENT_ID?.trim();
   const clientSecret = env.GOOGLE_WORKSPACE_CLIENT_SECRET?.trim();
   if (!clientId || !clientSecret) return null;
-  const apiBase = env.API_URL ?? 'http://localhost:3001';
   return {
     clientId,
     clientSecret,
-    redirectUri: env.GOOGLE_WORKSPACE_REDIRECT_URI?.trim() || `${apiBase}/api/v1/integrations/google-workspace/callback`,
+    redirectUri: googleRedirectUri(env),
     webUrl: env.APP_URL ?? 'http://localhost:3000',
     endpoints: googleEndpoints(env),
+  };
+}
+
+/** The callback the server really sends to Google: the value the OAuth client's "Authorized redirect URIs" must contain. */
+export function googleRedirectUri(env: NodeJS.ProcessEnv = process.env): string {
+  return env.GOOGLE_WORKSPACE_REDIRECT_URI?.trim() || `${env.API_URL ?? 'http://localhost:3001'}/api/v1/integrations/google-workspace/callback`;
+}
+
+/**
+ * What the Humely team needs to finish the setup, shown only to platform administrators: the callback to declare and which variables are still
+ * empty. Variable NAMES only: a value (above all the secret) never leaves the server.
+ */
+export function googleOperatorSetup(env: NodeJS.ProcessEnv = process.env): { redirectUri: string; missingVariables: string[] } {
+  return {
+    redirectUri: googleRedirectUri(env),
+    missingVariables: ['GOOGLE_WORKSPACE_CLIENT_ID', 'GOOGLE_WORKSPACE_CLIENT_SECRET'].filter((name) => !env[name]?.trim()),
   };
 }

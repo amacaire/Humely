@@ -3,15 +3,15 @@
 import { browserTimeZone } from '../../../lib/geo';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Building2, Eye, EyeOff, LockKeyhole, Mail, Sparkles, UserRound } from 'lucide-react';
-import { AuthShell, fieldClass, fieldIconClass, FieldError, FormError, labelClass, linkClass, revealButtonClass, StepHeader, SubmitButton } from '../../../components/auth/auth-ui';
-import { FormEvent, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Check, Sparkles } from 'lucide-react';
+import { AuthField, AuthShell, fieldClass, FormAlert, linkClass, PasswordInput, StepHeader, SubmitButton } from '../../../components/auth/auth-ui';
+import { FormEvent, Suspense, useEffect, useRef, useState } from 'react';
 import { apiFetch, AuthUser, HttpError, storeSession } from '../../../lib/api';
 import { homePath } from '../../../lib/home-path';
 import { useT } from '../../../lib/i18n';
 import { trackMarketingEvent } from '../../../lib/marketing-analytics';
 import { PRICING_PLANS, type PlanId } from '../../../lib/pricing';
-import { MIN_PASSWORD_LENGTH, SIGNUP_FIELD_ORDER, validateSignup, type SignupErrors, type SignupFields } from '../../../lib/signup-validation';
+import { MIN_PASSWORD_LENGTH, SIGNUP_FIELD_ORDER, validateSignup, validateSignupOnLeave, type SignupErrors, type SignupFields } from '../../../lib/signup-validation';
 
 type PlanIntent = { plan: PlanId; employees?: number; billing?: 'monthly' | 'annual' };
 
@@ -54,32 +54,18 @@ function ConfiguredPlanBanner({ onIntent }: { onIntent: (intent: PlanIntent | nu
   );
 }
 
-/** One labelled field with its icon, its hint (always visible) and its error (announced, and tied to the input). */
-function Field({ field, label, icon, hint, error, children }: { field: keyof SignupFields; label: string; icon: ReactNode; hint?: string; error?: string; children: (describedBy: string | undefined) => ReactNode }) {
-  const id = FIELD_IDS[field];
-  const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
-  return (
-    <div>
-      <label htmlFor={id} className={labelClass}>{label}</label>
-      <div className="relative">
-        {children(describedBy)}
-        {icon}
-      </div>
-      {error ? <FieldError id={`${id}-error`}>{error}</FieldError> : hint ? <p id={`${id}-hint`} className="mt-2 text-[13px] leading-snug text-slate-500 dark:text-slate-400">{hint}</p> : null}
-    </div>
-  );
-}
-
 export default function SignupPage() {
   const t = useT();
   const router = useRouter();
   const [values, setValues] = useState<SignupFields>({ name: '', email: '', password: '', organizationName: '' });
-  const [showPassword, setShowPassword] = useState(false);
   // Errors appear on submit, then each one clears as soon as its field is edited: nobody is told off while still typing.
   const [errors, setErrors] = useState<SignupErrors>({});
   const [emailTaken, setEmailTaken] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  // Set only once the server has created the space: the button then says so while the page changes (never before).
+  const [done, setDone] = useState(false);
+  const submitting = useRef(false);
   const [planIntent, setPlanIntent] = useState<PlanIntent | null>(null);
 
   const set = (field: keyof SignupFields) => (value: string) => {
@@ -87,6 +73,7 @@ export default function SignupPage() {
     if (errors[field]) setErrors((e) => ({ ...e, [field]: undefined }));
     if (field === 'email') setEmailTaken(false);
   };
+  const leave = (field: keyof SignupFields) => () => { const message = validateSignupOnLeave(field, values); if (message) setErrors((e) => ({ ...e, [field]: message })); };
 
   function focusFirst(found: SignupErrors) {
     const first = SIGNUP_FIELD_ORDER.find((f) => found[f]);
@@ -95,13 +82,14 @@ export default function SignupPage() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (loading) return;
+    if (loading || done || submitting.current) return;
     setError('');
     setEmailTaken(false);
     const found = validateSignup(values);
     setErrors(found);
     if (Object.keys(found).length > 0) { focusFirst(found); return; }
 
+    submitting.current = true;
     setLoading(true);
     trackMarketingEvent('signup_submitted');
     try {
@@ -113,6 +101,7 @@ export default function SignupPage() {
       });
       trackMarketingEvent('signup_succeeded');
       storeSession(result);
+      setDone(true);
       router.push(homePath(result.user.permissions));
     } catch (cause) {
       trackMarketingEvent('signup_failed');
@@ -129,50 +118,60 @@ export default function SignupPage() {
         setError(cause instanceof Error ? cause.message : t('La création de votre espace n’a pas abouti. Réessayez.'));
       }
     } finally {
+      submitting.current = false;
       setLoading(false);
     }
   }
 
+  const passwordLongEnough = values.password.length >= MIN_PASSWORD_LENGTH;
+
   return (
-    <AuthShell headerAside={<p className="hidden text-sm text-slate-500 sm:block dark:text-slate-400">{t('Déjà un compte ?')} <Link href="/login" className={linkClass}>{t('Se connecter')}</Link></p>}>
+    <AuthShell footer={<>{t('Déjà un compte ?')} <Link href="/login" className={linkClass}>{t('Se connecter')}</Link></>}>
       <StepHeader title={t('Créez votre espace')}>{t('Votre compte administrateur et l’espace de votre organisation. Vous ajouterez vos collaborateurs juste après.')}</StepHeader>
 
       <Suspense fallback={null}>
         <ConfiguredPlanBanner onIntent={setPlanIntent} />
       </Suspense>
 
-      <form onSubmit={submit} noValidate className="mt-9 space-y-5">
-        <Field field="name" label={t('Votre nom')} error={errors.name} icon={<UserRound size={17} aria-hidden className={fieldIconClass} />}>
-          {(describedBy) => <input id={FIELD_IDS.name} autoComplete="name" value={values.name} onChange={(e) => set('name')(e.target.value)} placeholder={t('Jeanne Martin')} aria-invalid={Boolean(errors.name)} aria-describedby={describedBy} className={fieldClass} />}
-        </Field>
-        <Field
-          field="email"
-          label={t('Adresse e-mail professionnelle')}
-          error={errors.email ?? (emailTaken ? t('Un compte existe déjà avec cette adresse.') : undefined)}
-          icon={<Mail size={17} aria-hidden className={fieldIconClass} />}
-        >
-          {(describedBy) => <input id={FIELD_IDS.email} type="email" autoComplete="email" inputMode="email" value={values.email} onChange={(e) => set('email')(e.target.value)} placeholder={t('vous@entreprise.com')} aria-invalid={Boolean(errors.email) || emailTaken} aria-describedby={describedBy} className={fieldClass} />}
-        </Field>
-        {emailTaken && <p className="-mt-3 pl-5 text-[13px] text-slate-600 dark:text-slate-400"><Link href="/login" className={linkClass}>{t('Se connecter')}</Link> {t('ou')} <Link href="/forgot-password" className={linkClass}>{t('réinitialiser le mot de passe')}</Link>.</p>}
-        <Field field="password" label={t('Mot de passe')} hint={t('{min} caractères minimum.', { min: MIN_PASSWORD_LENGTH })} error={errors.password} icon={<LockKeyhole size={17} aria-hidden className={fieldIconClass} />}>
-          {(describedBy) => (
-            <>
-              <input id={FIELD_IDS.password} type={showPassword ? 'text' : 'password'} autoComplete="new-password" value={values.password} onChange={(e) => set('password')(e.target.value)} aria-invalid={Boolean(errors.password)} aria-describedby={describedBy} className={`${fieldClass} pr-12`} />
-              <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? t('Masquer le mot de passe') : t('Afficher le mot de passe')} aria-pressed={showPassword} className={revealButtonClass}>{showPassword ? <EyeOff size={17} aria-hidden /> : <Eye size={17} aria-hidden />}</button>
-            </>
-          )}
-        </Field>
-        <Field field="organizationName" label={t('Nom de votre entreprise')} hint={t('Il apparaît dans votre espace et les e-mails envoyés à vos collaborateurs. Modifiable ensuite.')} error={errors.organizationName} icon={<Building2 size={17} aria-hidden className={fieldIconClass} />}>
-          {(describedBy) => <input id={FIELD_IDS.organizationName} autoComplete="organization" value={values.organizationName} onChange={(e) => set('organizationName')(e.target.value)} placeholder={t('Acme SAS')} aria-invalid={Boolean(errors.organizationName)} aria-describedby={describedBy} className={fieldClass} />}
-        </Field>
-        {error && <FormError>{error}</FormError>}
-        <div className="pt-1"><SubmitButton loading={loading} idle={t('Créer mon espace')} busy={t('Création de votre espace…')} /></div>
-        <p className="text-center text-xs leading-5 text-slate-500 dark:text-slate-400">
-          {t('En créant votre espace, vous acceptez les')} <Link href="/cgu" className="underline underline-offset-2 hover:text-slate-700 dark:hover:text-slate-200">{t('CGU/CGV')}</Link> {t('et la')} <Link href="/rgpd" className="underline underline-offset-2 hover:text-slate-700 dark:hover:text-slate-200">{t('politique RGPD')}</Link> {t('de Humely.')}
-        </p>
+      <form onSubmit={submit} noValidate className="mt-7">
+        {/* Two groups, so it is clear what is being created: first the person, then the organisation. */}
+        <fieldset className="space-y-4">
+          <legend className="mb-3.5 text-xs font-semibold uppercase tracking-[0.12em] text-slate-600 dark:text-slate-400">{t('Votre compte administrateur')}</legend>
+          <AuthField id={FIELD_IDS.name} label={t('Votre nom')} error={errors.name}>
+            {(describedBy) => <input id={FIELD_IDS.name} autoComplete="name" value={values.name} onChange={(e) => set('name')(e.target.value)} onBlur={leave('name')} placeholder={t('Jeanne Martin')} aria-invalid={Boolean(errors.name) || undefined} aria-describedby={describedBy} className={fieldClass} />}
+          </AuthField>
+          <div>
+            <AuthField id={FIELD_IDS.email} label={t('Adresse e-mail professionnelle')} error={errors.email ?? (emailTaken ? t('Un compte existe déjà avec cette adresse.') : undefined)}>
+              {(describedBy) => <input id={FIELD_IDS.email} type="email" autoComplete="email" inputMode="email" autoCapitalize="off" spellCheck={false} value={values.email} onChange={(e) => set('email')(e.target.value)} onBlur={leave('email')} placeholder={t('vous@entreprise.com')} aria-invalid={Boolean(errors.email) || emailTaken || undefined} aria-describedby={describedBy} className={fieldClass} />}
+            </AuthField>
+            {emailTaken && <p className="pt-1.5 text-[13px] text-slate-700 dark:text-slate-300"><Link href="/login" className={linkClass}>{t('Se connecter')}</Link> {t('ou')} <Link href="/forgot-password" className={linkClass}>{t('réinitialiser le mot de passe')}</Link>.</p>}
+          </div>
+          <AuthField
+            id={FIELD_IDS.password}
+            label={t('Mot de passe')}
+            error={errors.password}
+            hint={<span className="inline-flex items-center gap-1.5">{passwordLongEnough && <Check size={14} aria-hidden className="text-emerald-600 dark:text-emerald-400" />}<span className={passwordLongEnough ? 'text-emerald-700 dark:text-emerald-300' : ''}>{t('{min} caractères minimum.', { min: MIN_PASSWORD_LENGTH })}</span></span>}
+          >
+            {(describedBy) => <PasswordInput id={FIELD_IDS.password} autoComplete="new-password" value={values.password} onChange={set('password')} onBlur={leave('password')} invalid={Boolean(errors.password)} describedBy={describedBy} />}
+          </AuthField>
+        </fieldset>
+
+        <fieldset className="mt-7 space-y-4">
+          <legend className="mb-3.5 text-xs font-semibold uppercase tracking-[0.12em] text-slate-600 dark:text-slate-400">{t('Votre organisation')}</legend>
+          <AuthField id={FIELD_IDS.organizationName} label={t('Nom de votre entreprise')} error={errors.organizationName} hint={t('Il apparaît dans votre espace et les e-mails envoyés à vos collaborateurs. Modifiable ensuite.')}>
+            {(describedBy) => <input id={FIELD_IDS.organizationName} autoComplete="organization" value={values.organizationName} onChange={(e) => set('organizationName')(e.target.value)} onBlur={leave('organizationName')} placeholder={t('Acme SAS')} aria-invalid={Boolean(errors.organizationName) || undefined} aria-describedby={describedBy} className={fieldClass} />}
+          </AuthField>
+        </fieldset>
+
+        <div className="mt-5 space-y-4">
+          <FormAlert message={error} />
+          <SubmitButton loading={loading} done={done} idle={t('Créer mon espace')} busy={t('Création de votre espace…')} success={t('Espace créé')} />
+          <p className="text-center text-xs leading-5 text-slate-600 dark:text-slate-400">
+            {t('En créant votre espace, vous acceptez les')} <Link href="/cgu" className="rounded underline underline-offset-2 outline-none hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-violet-500 dark:hover:text-slate-100">{t('CGU/CGV')}</Link> {t('et la')} <Link href="/rgpd" className="rounded underline underline-offset-2 outline-none hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-violet-500 dark:hover:text-slate-100">{t('politique RGPD')}</Link> {t('de Humely.')}
+          </p>
+        </div>
       </form>
 
-      <p className="mt-8 text-center text-sm text-slate-500 sm:hidden dark:text-slate-400">{t('Déjà un compte ?')} <Link href="/login" className={linkClass}>{t('Se connecter')}</Link></p>
     </AuthShell>
   );
 }

@@ -1,38 +1,60 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Bell, GraduationCap, Timer, Trophy } from 'lucide-react';
-import { useState } from 'react';
-import { useAuth } from '../../../../lib/auth-context';
-import { useT } from '../../../../lib/i18n';
+import { ArrowRight, BellRing, CheckCircle2, Info, Send, Target, Timer } from 'lucide-react';
+import Link from 'next/link';
+import { Fragment, useState, type ReactNode } from 'react';
 import { apiFetch } from '../../../../lib/api';
+import { useAuth } from '../../../../lib/auth-context';
+import { useLocale, useT } from '../../../../lib/i18n';
+import { asCatalog } from '../../../../lib/mandatory-courses';
+import { changedRuleParts, clamp, DWELL_MAX, DWELL_MIN, DWELL_PRESETS, dwellConsequence, oneOffReminderState, PASS_MARK_MAX, PASS_MARK_MIN, passMarkConsequence, REMINDER_MIN_AGE_DAYS, rulesSummary } from '../../../../lib/training-rules';
 import { REMINDER_FREQUENCY_OPTIONS, trainingSettingsApi, type TrainingSettings } from '../../../../lib/training-settings';
+import { unavailableIds } from '../../../../lib/mandatory-courses';
 import { useToast } from '../../../../lib/toast-context';
-import { HelpLink } from '../../../../components/help/HelpLink';
+import { SaveBar } from '../../../../components/settings/SaveBar';
+import { SectionHead } from '../../../../components/settings/SectionHead';
+import { FormPanel } from '../../../../components/simulations/FormBlocks';
+import { MandatoryCourses } from '../../../../components/training-settings/MandatoryCourses';
+import { NumberStepper, RuleRow } from '../../../../components/settings/rule-controls';
+import { ConfirmDialog } from '../../../../components/ui/ConfirmDialog';
+import { focusRing, quietButton } from '../../../../components/ui/button-styles';
 
-type Course = { id: string; title: string; status: string; publishedVersionId: string | null };
-function asCourseList(value: unknown): Course[] {
-  return Array.isArray(value) ? (value as Course[]) : [];
+/** Puts a link where a sentence says {link}: the whole sentence stays one translatable text. */
+function rich(text: string, nodes: Record<string, ReactNode>): ReactNode[] {
+  return text.split(/(\{\w+\})/).map((part, i) => {
+    const marker = /^\{(\w+)\}$/.exec(part);
+    return marker && marker[1] in nodes ? <Fragment key={i}>{nodes[marker[1]]}</Fragment> : part;
+  });
 }
 
-const inputCls = 'min-h-10 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 text-sm outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-100 disabled:opacity-60';
+const link = `inline-flex items-center gap-1 rounded text-sm font-semibold text-violet-700 underline-offset-2 hover:underline dark:text-violet-300 ${focusRing}`;
+const chip = (active: boolean) => `inline-flex min-h-9 items-center justify-center rounded-lg border px-3 text-sm font-medium tabular-nums transition-colors motion-reduce:transition-none ${focusRing} ${active ? 'border-violet-500 bg-violet-50 text-violet-900 dark:bg-violet-500/15 dark:text-violet-100' : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'}`;
 
+/**
+ * Configuration › Formation › Règles de formation: the rules common to every course. Four things, in the order a collaborator meets them — how a course is validated and how
+ * it is read, how people are reminded, and which courses every new employee must follow. Every rule says what it does in the state it is in; the values are the API's, unchanged.
+ */
 export default function TrainingSettingsPage() {
   const t = useT();
+  const locale = useLocale();
   const { hasPermission } = useAuth();
   const canManage = hasPermission('organization.settings.manage');
   const toast = useToast();
   const queryClient = useQueryClient();
   const { data } = useQuery({ queryKey: ['training-settings'], queryFn: trainingSettingsApi.get });
-  const { data: courseRaw } = useQuery<unknown>({ queryKey: ['training', 'mandatory-picker'], queryFn: () => apiFetch('/training?limit=200') });
-  const courses = asCourseList(courseRaw).filter((c) => c.status === 'PUBLISHED' && c.publishedVersionId);
+  const catalogue = useQuery<unknown>({ queryKey: ['training', 'mandatory-picker'], queryFn: () => apiFetch('/training?limit=200'), retry: false });
+  const catalog = asCatalog(catalogue.data);
   const [draft, setDraft] = useState<TrainingSettings | null>(null);
+  const [confirmRemind, setConfirmRemind] = useState(false);
+  const [lastSend, setLastSend] = useState<{ sent: number; optedOut: number; at: Date } | null>(null);
   const form = draft ?? data;
 
   const save = useMutation({
     mutationFn: (settings: TrainingSettings) => trainingSettingsApi.save(settings),
     onSuccess: (saved) => {
       queryClient.setQueryData(['training-settings'], saved);
+      void queryClient.invalidateQueries({ queryKey: ['training', 'reminder-reach'] });
       setDraft(null);
       toast.success(t('Réglages enregistrés.'));
     },
@@ -42,104 +64,167 @@ export default function TrainingSettingsPage() {
   const reach = useQuery<{ optedOut: number }>({ queryKey: ['training', 'reminder-reach'], queryFn: () => trainingSettingsApi.reminderReach(), enabled: canManage });
   const remindNow = useMutation({
     mutationFn: () => trainingSettingsApi.remindNow(),
-    onSuccess: ({ sent, optedOut }) => toast.success(`${sent > 0 ? t('{count, plural, one {Rappel envoyé à # personne.} other {Rappel envoyé à # personnes.}}', { count: sent }) : t('Personne n’a de formation à relancer pour le moment (au moins 7 jours d’ancienneté, assignation manuelle).')}${optedOut > 0 ? ` ${t('{count, plural, one {# personne a désactivé ses rappels et n’en reçoit pas.} other {# personnes ont désactivé ses rappels et n’en reçoit pas.}}', { count: optedOut })}` : ''}`),
-    onError: (cause) => toast.error(cause instanceof Error ? cause.message : t('Envoi impossible')),
+    onSuccess: ({ sent, optedOut }) => setLastSend({ sent, optedOut, at: new Date() }),
+    onError: (cause) => { setLastSend(null); toast.error(cause instanceof Error ? cause.message : t('Envoi impossible')); },
   });
 
-  if (!form) return <div role="status" className="h-64 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800 motion-reduce:animate-none"><span className="sr-only">{t('Chargement…')}</span></div>;
+  if (!form || !data) return <div role="status" className="h-64 animate-pulse rounded-2xl bg-slate-100 motion-reduce:animate-none dark:bg-slate-800"><span className="sr-only">{t('Chargement…')}</span></div>;
   const set = (patch: Partial<TrainingSettings>) => setDraft({ ...form, ...patch });
+  const changed = draft ? changedRuleParts(data, draft) : [];
+  const gone = catalogue.isSuccess ? unavailableIds(form.mandatoryCourseIds, catalog) : [];
+  const oneOff = oneOffReminderState(data, form);
+  const optedOut = reach.data?.optedOut ?? 0;
+  const timeOf = (d: Date) => d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+  const slider = 'h-2 w-full max-w-xs cursor-pointer accent-violet-600 disabled:cursor-not-allowed';
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-slate-100">{t('Paramètres de formation')}</h2>
-        <p className="mt-2 text-sm leading-6 text-slate-500 dark:text-slate-400">{t('Note de réussite minimale, délai de lecture, rappels et formations obligatoires à l’embauche.')}</p>
-        <p className="mt-2"><HelpLink slug="assigner-formation" label={t('Guide : assigner une formation')} /></p>
-      </div>
+    <div className="space-y-10">
+      <nav aria-label={t('Règles en vigueur')} className="border-b border-slate-200 pb-6 dark:border-slate-800">
+        <p className="mb-3 text-xs font-semibold text-slate-600 dark:text-slate-400">{t('En vigueur aujourd’hui')}</p>
+        <ul className="grid grid-cols-2 gap-x-6 gap-y-4 lg:grid-cols-4">
+          {rulesSummary(data, data.mandatoryCourseIds.length).map((item) => (
+            <li key={item.key}>
+              <a href={`#${item.anchor}`} className={`group block rounded-lg ${focusRing}`}>
+                <span className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400"><span aria-hidden className={`h-1.5 w-1.5 rounded-full ${item.on ? 'bg-emerald-500' : 'bg-slate-400'}`} />{item.label}</span>
+                <span className={`mt-0.5 block text-sm font-semibold group-hover:underline ${item.on ? 'text-slate-950 dark:text-slate-100' : 'text-slate-600 dark:text-slate-400'}`}>{item.value}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
 
-      <section className="space-y-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
-        <p className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100"><Trophy size={15} className="text-violet-600" aria-hidden />{t('Note de réussite minimale')}</p>
-        <p className="text-xs leading-5 text-slate-500 dark:text-slate-400">{t('Si une personne obtient un score inférieur au pourcentage choisi, elle doit recommencer le cours — sans limite de tentatives.')}</p>
-        <label className="flex items-center justify-between gap-4">
-          <span className="text-sm font-medium text-slate-700 dark:text-slate-300">{t('Activer un pourcentage minimum de réussite')}</span>
-          <input type="checkbox" role="switch" checked={form.minPassingScoreEnabled} disabled={!canManage} onChange={(e) => set({ minPassingScoreEnabled: e.target.checked })} className="h-5 w-9 shrink-0 accent-violet-600" />
-        </label>
-        {form.minPassingScoreEnabled && (
-          <label className="block">
-            <span className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-400">{t('Pourcentage minimum de réussite')}</span>
-            <div className="flex items-center gap-2">
-              <input type="number" min={1} max={100} value={form.minPassingScore} disabled={!canManage} onChange={(e) => set({ minPassingScore: Math.min(100, Math.max(1, Number(e.target.value) || 1)) })} className={`${inputCls} max-w-[120px]`} />
-              <span className="text-sm text-slate-500 dark:text-slate-400">%</span>
+      <section id="training-validation" aria-labelledby="training-validation-title" className="scroll-mt-28">
+        <SectionHead id="training-validation-title" title={t('Validation et lecture')} description={t('Deux règles indépendantes : ce qu’il faut savoir pour valider un cours, et le temps minimum passé sur chaque diapositive.')} />
+        <FormPanel>
+          <RuleRow
+            id="training-pass-mark"
+            icon={Target}
+            title={t('Note minimale de réussite')}
+            description={t('Un cours n’est validé qu’à partir du pourcentage choisi au quiz.')}
+            checked={form.minPassingScoreEnabled}
+            onChange={(next) => set({ minPassingScoreEnabled: next })}
+            disabled={!canManage}
+            consequence={passMarkConsequence(form.minPassingScore, form.minPassingScoreEnabled)}
+          >
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-end gap-x-8 gap-y-4">
+                <NumberStepper id="training-pass-mark-value" label={t('Pourcentage minimum de réussite')} value={form.minPassingScore} min={PASS_MARK_MIN} max={PASS_MARK_MAX} unit="%" disabled={!canManage} onChange={(minPassingScore) => set({ minPassingScore })} />
+                <input type="range" min={PASS_MARK_MIN} max={PASS_MARK_MAX} value={form.minPassingScore} disabled={!canManage} onChange={(e) => set({ minPassingScore: clamp(Number(e.target.value), PASS_MARK_MIN, PASS_MARK_MAX) })} aria-label={t('Pourcentage minimum de réussite')} className={`${slider} mb-3`} />
+              </div>
+              <div className="flex flex-wrap gap-2" role="group" aria-label={t('Valeurs courantes')}>
+                {[60, 70, 80, 90].map((mark) => <button key={mark} type="button" disabled={!canManage} onClick={() => set({ minPassingScore: mark })} aria-pressed={form.minPassingScore === mark} className={chip(form.minPassingScore === mark)}>{mark} %</button>)}
+              </div>
             </div>
-          </label>
-        )}
-      </section>
+          </RuleRow>
 
-      <section className="space-y-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
-        <p className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100"><Timer size={15} className="text-violet-600" aria-hidden />{t('Délai d’attente pour les diapositives de cours')}</p>
-        <p className="text-xs leading-5 text-slate-500 dark:text-slate-400">{t('Délai minimum avant que le bouton « Suivant » ne s’active sur une diapositive — un plancher appliqué à tous les cours ; une diapositive dont l’auteur a déjà fixé un délai plus long garde son propre délai.')}</p>
-        <label className="flex items-center justify-between gap-4">
-          <span className="text-sm font-medium text-slate-700 dark:text-slate-300">{t('Exiger un délai minimum pour lire le matériel de cours')}</span>
-          <input type="checkbox" role="switch" checked={form.minSlideDwellEnabled} disabled={!canManage} onChange={(e) => set({ minSlideDwellEnabled: e.target.checked })} className="h-5 w-9 shrink-0 accent-violet-600" />
-        </label>
-        {form.minSlideDwellEnabled && (
-          <label className="block">
-            <span className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-400">{t('Délai minimum (secondes)')}</span>
-            <div className="flex items-center gap-2">
-              <input type="number" min={1} max={600} value={form.minSlideDwellSeconds} disabled={!canManage} onChange={(e) => set({ minSlideDwellSeconds: Math.min(600, Math.max(1, Number(e.target.value) || 1)) })} className={`${inputCls} max-w-[120px]`} />
-              <span className="text-sm text-slate-500 dark:text-slate-400">{t('secondes')}</span>
+          <RuleRow
+            id="training-slide-delay"
+            icon={Timer}
+            title={t('Temps minimum de lecture')}
+            description={t('Le bouton « Suivant » reste inactif pendant ce délai, sur chaque diapositive.')}
+            checked={form.minSlideDwellEnabled}
+            onChange={(next) => set({ minSlideDwellEnabled: next })}
+            disabled={!canManage}
+            consequence={dwellConsequence(form.minSlideDwellSeconds, form.minSlideDwellEnabled)}
+          >
+            <div className="space-y-4">
+              <NumberStepper id="training-slide-delay-value" label={t('Délai minimum')} value={form.minSlideDwellSeconds} min={DWELL_MIN} max={DWELL_MAX} unit={t('secondes')} disabled={!canManage} onChange={(minSlideDwellSeconds) => set({ minSlideDwellSeconds })} />
+              <div className="flex flex-wrap gap-2" role="group" aria-label={t('Valeurs courantes')}>
+                {DWELL_PRESETS.map((seconds) => <button key={seconds} type="button" disabled={!canManage} onClick={() => set({ minSlideDwellSeconds: seconds })} aria-pressed={form.minSlideDwellSeconds === seconds} className={chip(form.minSlideDwellSeconds === seconds)}>{seconds} s</button>)}
+              </div>
             </div>
-          </label>
-        )}
+          </RuleRow>
+        </FormPanel>
       </section>
 
-      <section className="space-y-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
-        <p className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100"><Bell size={15} className="text-violet-600" aria-hidden />{t('Rappels de cours')}</p>
-        <p className="text-xs leading-5 text-slate-500 dark:text-slate-400">{t('Ne concerne que les formations assignées manuellement (celles gérées par un programme de sensibilisation ont déjà leur propre rappel). Les rappels, automatiques ou ponctuels, ne sont envoyés qu’aux personnes inscrites depuis 7 jours ou plus.')}</p>
-        <label className="flex items-center justify-between gap-4">
-          <span className="text-sm font-medium text-slate-700 dark:text-slate-300">{t('Envoyer des rappels automatiques')}</span>
-          <input type="checkbox" role="switch" checked={form.reminderEnabled} disabled={!canManage} onChange={(e) => set({ reminderEnabled: e.target.checked })} className="h-5 w-9 shrink-0 accent-violet-600" />
-        </label>
-        {form.reminderEnabled && (
-          <label className="block max-w-xs">
-            <span className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-400">{t('Fréquence')}</span>
-            <select value={form.reminderFrequencyDays} disabled={!canManage} onChange={(e) => set({ reminderFrequencyDays: Number(e.target.value) })} className={inputCls}>
-              {REMINDER_FREQUENCY_OPTIONS.map((days) => <option key={days} value={days}>{t('{days, plural, one {Tous les # jour} other {Tous les # jours}}', { days })}</option>)}
-            </select>
-          </label>
-        )}
-        {(reach.data?.optedOut ?? 0) > 0 && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">{t('{count, plural, one {# personne a désactivé ses rappels depuis Mon espace : les relances ne lui parviennent pas.} other {# personnes ont désactivé ses rappels depuis Mon espace : les relances ne lui parviennent pas.}} La fiche de chaque personne l’indique.', { count: reach.data!.optedOut })}</p>}
-        <div>
-          <button type="button" disabled={!canManage || remindNow.isPending} onClick={() => remindNow.mutate()} className="min-h-10 rounded-xl border border-slate-200 dark:border-slate-800 px-4 text-sm font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50">{remindNow.isPending ? t('Envoi…') : t('Envoyer un rappel unique maintenant')}</button>
-        </div>
-      </section>
+      <section id="training-reminders-section" aria-labelledby="training-reminders-title" className="scroll-mt-28">
+        <SectionHead id="training-reminders-title" title={t('Rappels')} description={t('Relancer les personnes qui n’ont pas terminé une formation. L’envoi automatique et l’envoi ponctuel sont deux choses distinctes.')} />
+        <FormPanel>
+          <RuleRow
+            id="training-reminders"
+            icon={BellRing}
+            title={t('Rappels automatiques')}
+            description={(
+              <dl className="mt-1 space-y-1.5">
+                <div className="flex gap-2"><dt className="w-24 shrink-0 font-semibold text-slate-800 dark:text-slate-200">{t('Formations')}</dt><dd>{rich(t('Celles assignées manuellement. Celles d’un programme de sensibilisation ont déjà leur propre rappel : {link}'), { link: <Link href="/programs" className={link}>{t('voir les programmes')}<ArrowRight size={13} aria-hidden /></Link> })}</dd></div>
+                <div className="flex gap-2"><dt className="w-24 shrink-0 font-semibold text-slate-800 dark:text-slate-200">{t('Condition')}</dt><dd>{t('Inscrit depuis {days} jours ou plus, formation non terminée.', { days: REMINDER_MIN_AGE_DAYS })}</dd></div>
+                <div className="flex gap-2"><dt className="w-24 shrink-0 font-semibold text-slate-800 dark:text-slate-200">{t('Exclus')}</dt><dd>{optedOut > 0 ? t('{count, plural, one {# personne a désactivé ses rappels depuis Mon espace et n’en reçoit pas.} other {# personnes ont désactivé leurs rappels depuis Mon espace et n’en reçoivent pas.}}', { count: optedOut }) : t('Les personnes qui désactivent leurs rappels depuis Mon espace.')}</dd></div>
+              </dl>
+            )}
+            checked={form.reminderEnabled}
+            onChange={(next) => set({ reminderEnabled: next })}
+            disabled={!canManage}
+            consequence={form.reminderEnabled ? t('{days, plural, one {Une relance est envoyée chaque jour aux personnes concernées.} other {Une relance est envoyée tous les # jours aux personnes concernées.}}', { days: form.reminderFrequencyDays }) : t('Aucune relance automatique : une formation oubliée reste en attente.')}
+          >
+            <fieldset disabled={!canManage}>
+              <legend className="mb-1.5 text-[13px] font-medium text-slate-700 dark:text-slate-200">{t('Fréquence')}</legend>
+              <div className="flex flex-wrap gap-2">
+                {REMINDER_FREQUENCY_OPTIONS.map((days) => (
+                  <label key={days} className={`${chip(form.reminderFrequencyDays === days)} cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-violet-400`}>
+                    <input type="radio" name="training-reminder-frequency" value={days} checked={form.reminderFrequencyDays === days} onChange={() => set({ reminderFrequencyDays: days })} className="sr-only" />
+                    {days === 1 ? t('Chaque jour') : t('{days} jours', { days })}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          </RuleRow>
 
-      <section className="space-y-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
-        <p className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100"><GraduationCap size={15} className="text-violet-600" aria-hidden />{t('Cours obligatoires')}</p>
-        <p className="text-xs leading-5 text-slate-500 dark:text-slate-400">{t('Ces cours sont assignés instantanément à tout nouvel employé ajouté à votre compte (création manuelle ou import CSV).')}</p>
-        {courses.length === 0 ? (
-          <p className="flex items-center gap-1.5 text-xs font-medium text-amber-600"><AlertTriangle size={12} aria-hidden />{t('Aucun cours publié pour le moment.')}</p>
-        ) : (
-          <div className="grid gap-2 sm:grid-cols-2">
-            {courses.map((c) => {
-              const selected = form.mandatoryCourseIds.includes(c.id);
-              return (
-                <button key={c.id} type="button" aria-pressed={selected} disabled={!canManage} onClick={() => set({ mandatoryCourseIds: selected ? form.mandatoryCourseIds.filter((id) => id !== c.id) : [...form.mandatoryCourseIds, c.id] })} className={`flex items-center gap-2.5 rounded-xl border p-3 text-left text-xs font-semibold transition disabled:cursor-not-allowed ${selected ? 'border-violet-300 bg-violet-50/60 text-violet-800' : 'border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'}`}>
-                  <input type="checkbox" checked={selected} readOnly tabIndex={-1} className="accent-violet-600" />
-                  {c.title}
-                </button>
-              );
-            })}
+          <div id="training-remind-now" className="scroll-mt-28 px-5 py-6 sm:px-6">
+            <div className="flex items-start gap-4">
+              <span aria-hidden className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"><Send size={20} /></span>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-[15px] font-semibold text-slate-950 dark:text-slate-100">{t('Rappel ponctuel')}</h3>
+                <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600 dark:text-slate-400">{t('Envoie le rappel tout de suite, une seule fois, aux mêmes personnes que l’envoi automatique — sans attendre sa prochaine échéance. Rien n’est planifié.')}</p>
+                <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <button type="button" disabled={!canManage || !oneOff.allowed || remindNow.isPending} onClick={() => setConfirmRemind(true)} aria-describedby={oneOff.reason ? 'training-remind-now-reason' : undefined} className={quietButton}>
+                    <Send size={16} aria-hidden />{remindNow.isPending ? t('Envoi en cours…') : t('Envoyer le rappel maintenant')}
+                  </button>
+                  <Link href="/settings/training/emails?tab=reminder" className={link}>{t('Personnaliser l’e-mail de rappel')}<ArrowRight size={13} aria-hidden /></Link>
+                </div>
+                {oneOff.reason && <p id="training-remind-now-reason" className="mt-3 flex max-w-2xl items-start gap-2 text-[13px] leading-5 text-slate-700 dark:text-slate-300"><Info size={14} aria-hidden className="mt-0.5 shrink-0 text-slate-500" />{oneOff.reason}</p>}
+                {lastSend && (
+                  <p role="status" className="hub-reveal mt-4 flex max-w-2xl items-start gap-2 rounded-xl bg-emerald-50 px-3.5 py-2.5 text-sm leading-6 text-emerald-900 dark:bg-emerald-500/10 dark:text-emerald-200">
+                    <CheckCircle2 size={16} aria-hidden className="mt-1 shrink-0" />
+                    <span>
+                      {lastSend.sent > 0 ? t('{count, plural, one {Rappel envoyé à # personne} other {Rappel envoyé à # personnes}} à {time}.', { count: lastSend.sent, time: timeOf(lastSend.at) }) : t('Personne n’a de formation à relancer pour le moment : il faut au moins {days} jours d’ancienneté et une assignation manuelle.', { days: REMINDER_MIN_AGE_DAYS })}
+                      {lastSend.optedOut > 0 && <> {t('{count, plural, one {# personne a désactivé ses rappels et n’en reçoit pas.} other {# personnes ont désactivé leurs rappels et n’en reçoivent pas.}}', { count: lastSend.optedOut })}</>}
+                    </span>
+                  </p>
+                )}
+              </div>
+            </div>
           </div>
-        )}
+        </FormPanel>
       </section>
 
-      {canManage ? (
-        <div className="flex items-center gap-3">
-          <button type="button" disabled={!draft || save.isPending} onClick={() => draft && save.mutate(draft)} className="min-h-11 rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white outline-offset-2 hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-violet-500 disabled:opacity-40">{save.isPending ? t('Enregistrement…') : t('Enregistrer')}</button>
-          {draft && <button type="button" onClick={() => setDraft(null)} className="min-h-11 rounded-xl px-4 text-sm font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800">{t('Annuler')}</button>}
-        </div>
-      ) : <p className="text-xs text-slate-500 dark:text-slate-400">{t('Vous n’avez pas la permission de modifier ces réglages.')}</p>}
+      <section id="training-mandatory" aria-labelledby="training-mandatory-title" className="scroll-mt-28">
+        <SectionHead id="training-mandatory-title" title={t('Cours obligatoires')} description={t('Assignés instantanément à tout nouvel employé de l’organisation, qu’il soit ajouté à la main ou par import CSV.')} />
+        <FormPanel className="px-5 py-6 sm:px-6">
+          <MandatoryCourses
+            ids={form.mandatoryCourseIds}
+            catalog={catalog}
+            onChange={(mandatoryCourseIds) => set({ mandatoryCourseIds })}
+            disabled={!canManage}
+            loading={catalogue.isLoading}
+            loadError={catalogue.isError ? t('La liste des cours n’a pas pu être chargée : vous devez disposer de l’accès aux formations pour choisir les cours obligatoires.') : null}
+          />
+        </FormPanel>
+      </section>
+
+      {canManage
+        ? <SaveBar dirty={changed.length > 0} saving={save.isPending} summary={changed} error={gone.length > 0 ? t('Un cours obligatoire n’est plus publié : retirez-le pour enregistrer.') : null} onSave={() => draft && save.mutate(draft)} onCancel={() => setDraft(null)} />
+        : <p className="text-xs text-slate-600 dark:text-slate-400">{t('Vous n’avez pas la permission de modifier ces réglages.')}</p>}
+
+      <ConfirmDialog
+        open={confirmRemind}
+        onClose={() => setConfirmRemind(false)}
+        onConfirm={() => { setConfirmRemind(false); remindNow.mutate(); }}
+        title={t('Envoyer le rappel maintenant ?')}
+        consequences={[t('Les personnes inscrites depuis {days} jours ou plus, avec une formation assignée manuellement non terminée, reçoivent un e-mail tout de suite.', { days: REMINDER_MIN_AGE_DAYS }), t('Celles qui ont désactivé leurs rappels n’en reçoivent pas.'), t('Cet envoi ne peut pas être annulé.')]}
+        confirmLabel={t('Envoyer le rappel')}
+        tone="warning"
+        pending={remindNow.isPending}
+      />
     </div>
   );
 }

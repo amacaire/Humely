@@ -163,7 +163,7 @@ export default function ProfilePage() {
             </p>
           </div>
         </div>
-        <p className="mt-4 text-xs text-slate-400 dark:text-slate-500">{t('Compte créé le {date}.', { date: new Date(me.createdAt).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' }) })}</p>
+        <p className="mt-4 text-xs text-slate-500 dark:text-slate-400">{t('Compte créé le {date}.', { date: new Date(me.createdAt).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' }) })}</p>
       </section>
 
       <ProfilePhoto name={me.name} current={me.avatarDataUrl} draft={avatarDraft} onDraft={setAvatarDraft} />

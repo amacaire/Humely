@@ -61,6 +61,7 @@ import { CourseLearningController } from './training/course-learning.controller'
 import { CourseInviteService } from './training/course-invite.service';
 import { CourseLearningService } from './training/course-learning.service';
 import { TrainingImpactService } from './training/training-impact.service';
+import { TrainingPostureService } from './training/training-posture.service';
 import { CertificatePdfService } from './training/certificate-pdf.service';
 import { ModulesService } from './modules/modules.service';
 import { ModuleGuard } from './modules/module.guard';
@@ -158,6 +159,7 @@ import { PublicSimulationController } from './public/public-simulation.controlle
 import { OrganizationsController } from './organizations/organizations.controller';
 import { OrganizationsService } from './organizations/organizations.service';
 import { OrganizationDeletionService } from './organizations/organization-deletion.service';
+import { OrganizationDeletionSchedulerService } from './organizations/organization-deletion-scheduler.service';
 import { OrganizationExportService } from './organizations/organization-export.service';
 import { AdminOrganizationDeletionController } from './organizations/admin-organization-deletion.controller';
 
@@ -180,6 +182,7 @@ import { ReportSettingsController } from './reports/report-settings.controller';
 import { ReportSnapshotsService } from './reports/report-snapshots.service';
 import { CampaignReportMailerService } from './reports/campaign-report-mailer.service';
 import { ReportSchedulerService } from './reports/report-scheduler.service';
+import { ReportDeliveryService } from './reports/report-delivery.service';
 import { CampaignReportSchedulerService } from './reports/campaign-report-scheduler.service';
 
 import { AwarenessProgramsController } from './awareness-programs/awareness-programs.controller';
@@ -378,6 +381,7 @@ import { TrainingSignalProvider } from './risk/providers/training-signal.provide
     HelpCenterSyncService,
     OrganizationsService,
     OrganizationDeletionService,
+    OrganizationDeletionSchedulerService,
     OrganizationExportService,
     UsersService,
     InvitationsService,
@@ -393,6 +397,7 @@ import { TrainingSignalProvider } from './risk/providers/training-signal.provide
     CourseActivityService,
     CourseLearningService,
     TrainingImpactService,
+    TrainingPostureService,
     CertificatePdfService,
     ModulesService,
     ModuleGuard,
@@ -424,6 +429,7 @@ import { TrainingSignalProvider } from './risk/providers/training-signal.provide
     ReportSnapshotsService,
     CampaignReportMailerService,
     ReportSchedulerService,
+    ReportDeliveryService,
     CampaignReportSchedulerService,
     AwarenessProgramsService,
     ReportButtonService,

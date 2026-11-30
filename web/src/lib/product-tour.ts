@@ -172,8 +172,8 @@ const SENTINEL = step({
 const REPORTS = step({
   id: 'reports', chapter: 'measure', title: tx('Les rapports'), icon: FileBarChart, sparks: [BarChart3, MousePointerClick, ListChecks],
   route: '/reports', targets: nav('/reports', 'insights'), focusGroup: 'insights',
-  purpose: tx('Le détail de ce que vos simulations ont mesuré : ouvertures, clics, saisies d’identifiants et signalements.'),
-  points: [tx('Choisir la période et le périmètre à analyser.'), tx('Comparer des campagnes entre elles.'), tx('Partager un rapport par lien ou l’exporter.')],
+  purpose: tx('La posture de sécurité humaine de toute l’organisation : maturité, évolution, effet de la sensibilisation et actions à prioriser.'),
+  points: [tx('Choisir la période et le groupe à analyser.'), tx('Relier simulations, formations et risque humain sans les mélanger.'), tx('Exporter le rapport direction en PDF.')],
   benefit: tx('Vous disposez de preuves chiffrées à présenter à votre direction ou à vos auditeurs.'),
 });
 

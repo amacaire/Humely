@@ -1,9 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { count, desc, eq, inArray } from 'drizzle-orm';
+import { and, count, desc, eq, gte, ilike, inArray, lt, notLike, or, sql, type SQL } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service';
 import { auditLogs, users } from '../db/schema';
 import { toCsv } from '../training/course-report';
 import { auditRetentionDays } from './audit-retention';
+import { AUTOMATIC_ACTOR_PREFIX, isFiltered, type AuditFilters } from './audit-filters';
 
 /** The most entries one export carries: the log is kept 12 months by default, this is far above any honest volume and bounds the memory of a single request. */
 export const AUDIT_EXPORT_MAX_ROWS = 50_000;
@@ -40,14 +41,42 @@ export class AuditService {
     });
   }
 
+  /**
+   * The WHERE of the log for one organisation and the filters read from the query string — shared by the list and the export, so that what is exported is
+   * exactly what the screen shows. The free text looks at the actor, at the actions whose label contains it (named by the interface), at the kind and the
+   * identifier of the target, and at the name or address of a member who is the target ("what happened to Marie").
+   */
+  private whereOf(organizationId: string, f?: AuditFilters): SQL | undefined {
+    const conditions: Array<SQL | undefined> = [eq(auditLogs.organizationId, organizationId)];
+    if (f?.actor) conditions.push(ilike(auditLogs.actorEmail, f.actor));
+    if (f?.actions.length) conditions.push(inArray(auditLogs.action, f.actions));
+    if (f?.text) {
+      const pattern = f.text.pattern;
+      const targetMembers = this.database.client.select({ id: sql<string>`${users.id}::text` }).from(users).where(or(ilike(users.name, pattern), ilike(users.email, pattern)));
+      conditions.push(or(
+        ilike(auditLogs.actorEmail, pattern),
+        f.text.actions.length ? inArray(auditLogs.action, f.text.actions) : undefined,
+        ilike(sql<string>`coalesce(${auditLogs.resourceType}, '')`, pattern),
+        ilike(sql<string>`coalesce(${auditLogs.resourceId}::text, '')`, pattern),
+        inArray(sql<string>`${auditLogs.resourceId}::text`, targetMembers),
+      ));
+    }
+    if (f?.from) conditions.push(gte(auditLogs.createdAt, f.from));
+    if (f?.to) conditions.push(lt(auditLogs.createdAt, f.to));
+    if (f && !f.automatic) conditions.push(notLike(auditLogs.actorEmail, `${AUTOMATIC_ACTOR_PREFIX}%`));
+    return and(...conditions);
+  }
+
   /** Always scoped to one organization — never accepts or looks at another tenant's rows, and
    * never returns the platform-scope entries (organizationId null), which belong to Humely staff
    * only (docs/audits/permissions-audit.md §G, action #6: "qui a changé quoi, pour qui, quand"). */
-  async list(organizationId: string, options: { page?: number; limit?: number } = {}) {
+  async list(organizationId: string, options: { page?: number; limit?: number; filters?: AuditFilters } = {}) {
     const page = Math.max(1, options.page ?? 1);
     const limit = Math.min(100, Math.max(1, options.limit ?? 50));
+    const scope = eq(auditLogs.organizationId, organizationId);
+    const where = this.whereOf(organizationId, options.filters);
 
-    const [rows, totalRow] = await Promise.all([
+    const [rows, totalRow, actionFacet, actorFacet] = await Promise.all([
       this.database.client
         .select({
           id: auditLogs.id,
@@ -59,11 +88,14 @@ export class AuditService {
           createdAt: auditLogs.createdAt,
         })
         .from(auditLogs)
-        .where(eq(auditLogs.organizationId, organizationId))
+        .where(where)
         .orderBy(desc(auditLogs.createdAt))
         .limit(limit)
         .offset((page - 1) * limit),
-      this.database.client.select({ value: count() }).from(auditLogs).where(eq(auditLogs.organizationId, organizationId)),
+      this.database.client.select({ value: count() }).from(auditLogs).where(where),
+      // What can be filtered on, counted over the whole log of the organisation (not the current filters): the options never shrink to nothing.
+      this.database.client.select({ action: auditLogs.action, count: count() }).from(auditLogs).where(scope).groupBy(auditLogs.action).orderBy(desc(count())).limit(200),
+      this.database.client.select({ actor: auditLogs.actorEmail, count: count(), automatic: sql<boolean>`bool_and(${auditLogs.actorEmail} like ${`${AUTOMATIC_ACTOR_PREFIX}%`})` }).from(auditLogs).where(scope).groupBy(auditLogs.actorEmail).orderBy(desc(count())).limit(100),
     ]);
 
     // Best-effort: a "user" target resolves to a readable name/email instead of a bare id — the
@@ -81,18 +113,22 @@ export class AuditService {
       total: Number(totalRow[0]?.value ?? 0),
       page,
       limit,
+      facets: {
+        actions: actionFacet.map((r) => ({ action: r.action, count: Number(r.count) })),
+        actors: actorFacet.map((r) => ({ actor: r.actor, count: Number(r.count), automatic: Boolean(r.automatic) })),
+      },
     };
   }
 
   /**
-   * The whole log of ONE organisation as CSV, newest first (a feature of Entreprise: the route is behind FeatureGuard). Same scoping rule as `list`: the organisation comes from
+   * The log of ONE organisation as CSV, newest first — the whole of it, or only what the same filters as the screen select (a feature of Entreprise: the route is behind FeatureGuard). Same scoping rule as `list`: the organisation comes from
    * the caller's token, never from the request. A cell that starts like a formula is neutralised by `toCsv`. The metadata is exported as JSON so nothing recorded is lost.
    */
-  async exportCsv(organizationId: string): Promise<{ csv: string; rows: number; truncated: boolean }> {
+  async exportCsv(organizationId: string, filters?: AuditFilters): Promise<{ csv: string; rows: number; truncated: boolean; filtered: boolean }> {
     const rows = await this.database.client
       .select({ createdAt: auditLogs.createdAt, actorEmail: auditLogs.actorEmail, action: auditLogs.action, resourceType: auditLogs.resourceType, resourceId: auditLogs.resourceId, metadata: auditLogs.metadata })
       .from(auditLogs)
-      .where(eq(auditLogs.organizationId, organizationId))
+      .where(this.whereOf(organizationId, filters))
       .orderBy(desc(auditLogs.createdAt))
       .limit(AUDIT_EXPORT_MAX_ROWS + 1);
     const truncated = rows.length > AUDIT_EXPORT_MAX_ROWS;
@@ -101,6 +137,6 @@ export class AuditService {
       ['Date (UTC)', 'Acteur', 'Action', 'Type de cible', 'Identifiant de la cible', 'Détails (JSON)'],
       kept.map((r) => [r.createdAt.toISOString(), r.actorEmail, r.action, r.resourceType ?? null, r.resourceId ?? null, Object.keys(r.metadata ?? {}).length ? JSON.stringify(r.metadata) : null]),
     );
-    return { csv, rows: kept.length, truncated };
+    return { csv, rows: kept.length, truncated, filtered: filters ? isFiltered(filters) : false };
   }
 }

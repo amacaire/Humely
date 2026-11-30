@@ -1,14 +1,14 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { and, count, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, ilike, inArray, isNotNull, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service';
 import { customRoles, notifications, organizationMembers, organizations, userNotificationPreferences, users } from '../db/schema';
 import { effectivePermissions, type Role } from '../auth/permissions';
-import { CRITICAL_TYPES, NOTIFICATION_TYPES, PREFERENCE_COLUMN, retentionCutoffs, severityOf, SEVERITY_BY_TYPE, type ListFilter, type NotificationType } from './notification-rules';
+import { containsPattern, CRITICAL_TYPES, NOTIFICATION_TYPES, PREFERENCE_COLUMN, retentionCutoffs, severityOf, SEVERITY_BY_TYPE, type ListFilter, type NotificationType } from './notification-rules';
 
 export type { NotificationType } from './notification-rules';
 
 const DEFAULT_PAGE_SIZE = 20;
-const MAX_PAGE_SIZE = 50;
+const MAX_PAGE_SIZE = 100;
 /** The notification panel (the bell) shows what needs handling first, then the latest information: a few of each, the page has the rest. */
 const PANEL_TODO = 8;
 const PANEL_RECENT = 6;
@@ -146,29 +146,50 @@ export class NotificationsService {
     return and(eq(notifications.organizationId, organizationId), eq(notifications.userId, userId));
   }
 
-  async list(organizationId: string, userId: string, options: { page?: number; limit?: number; filter?: ListFilter; type?: NotificationType } = {}) {
+  /**
+   * One page of the inbox, and what the page around it needs to be honest: how many there are in each status and of each type, counted in
+   * the database (never from the rows loaded). `counts` follow the type and the search (not the status), so that the three tabs always add up
+   * for what is being looked at; `totals` ignore both (they are what "mark all as read" and "archive the read" really act on); `types` follow
+   * the status and the search (not the type), so that each type says how much it would show.
+   */
+  async list(organizationId: string, userId: string, options: { page?: number; limit?: number; filter?: ListFilter; type?: NotificationType; q?: string } = {}) {
     const page = Math.max(1, options.page ?? 1);
     const limit = Math.min(MAX_PAGE_SIZE, Math.max(1, options.limit ?? DEFAULT_PAGE_SIZE));
     const filter = options.filter ?? 'open';
-    const conditions: (SQL | undefined)[] = [this.scope(organizationId, userId)];
-    if (filter === 'archived') conditions.push(isNotNull(notifications.archivedAt));
-    else {
-      conditions.push(isNull(notifications.archivedAt));
-      if (filter === 'unread') conditions.push(isNull(notifications.readAt));
-    }
-    if (options.type) conditions.push(eq(notifications.type, options.type));
-    const where = and(...conditions);
+    const scope = this.scope(organizationId, userId);
+    const pattern = containsPattern(options.q);
+    const search = pattern ? or(ilike(notifications.title, pattern), ilike(notifications.body, pattern)) : undefined;
+    const typeIs = options.type ? eq(notifications.type, options.type) : undefined;
+    const statusOf = (f: ListFilter) => (f === 'archived' ? isNotNull(notifications.archivedAt) : f === 'unread' ? and(isNull(notifications.archivedAt), isNull(notifications.readAt)) : isNull(notifications.archivedAt));
+    const where = and(scope, statusOf(filter), typeIs, search);
+    const buckets = {
+      open: sql<number>`count(*) filter (where ${notifications.archivedAt} is null)`,
+      unread: sql<number>`count(*) filter (where ${notifications.archivedAt} is null and ${notifications.readAt} is null)`,
+      archived: sql<number>`count(*) filter (where ${notifications.archivedAt} is not null)`,
+    };
 
-    const rows = await this.db
-      .select({ ...COLUMNS, total: sql<number>`count(*) over()` })
-      .from(notifications)
-      .where(where)
-      .orderBy(desc(notifications.updatedAt), desc(notifications.id))
-      .limit(limit)
-      .offset((page - 1) * limit);
+    const [rows, [filtered], [overall], byType] = await Promise.all([
+      this.db
+        .select({ ...COLUMNS, total: sql<number>`count(*) over()` })
+        .from(notifications)
+        .where(where)
+        .orderBy(desc(notifications.updatedAt), desc(notifications.id))
+        .limit(limit)
+        .offset((page - 1) * limit),
+      this.db.select(buckets).from(notifications).where(and(scope, typeIs, search)),
+      this.db.select(buckets).from(notifications).where(scope),
+      this.db.select({ type: notifications.type, count: count() }).from(notifications).where(and(scope, statusOf(filter), search)).groupBy(notifications.type),
+    ]);
     // A page beyond the last one has no row to carry the total.
     const total = rows.length > 0 ? Number(rows[0].total) : page > 1 ? Number((await this.db.select({ value: count() }).from(notifications).where(where))[0]?.value ?? 0) : 0;
-    return { items: rows.map(({ total: _total, ...row }) => present(row as Row)), total };
+    const asCounts = (row: { open: number; unread: number; archived: number } | undefined) => ({ open: Number(row?.open ?? 0), unread: Number(row?.unread ?? 0), archived: Number(row?.archived ?? 0) });
+    return {
+      items: rows.map(({ total: _total, ...row }) => present(row as Row)),
+      total,
+      counts: asCounts(filtered),
+      totals: asCounts(overall),
+      types: byType.map((r) => ({ type: r.type, count: Number(r.count) })).sort((x, y) => y.count - x.count || x.type.localeCompare(y.type)),
+    };
   }
 
   /** The bell's panel in one request: what needs handling (critical first, then the most recent actions; read or not), then the latest information. */

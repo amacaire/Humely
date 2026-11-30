@@ -3,6 +3,7 @@
 import { ChevronDown, Lock } from 'lucide-react';
 import { useState } from 'react';
 import { applyLevel, levelOf, levelsFor, type Level, type PermissionCategory } from '../../lib/access';
+import { categoryIcon } from './kit/category-icons';
 import { tx, useT } from '../../lib/i18n';
 
 const LEVEL_LABEL: Record<Level, string> = { none: tx('Aucun'), view: tx('Consulter'), manage: tx('Gérer'), custom: tx('Sur mesure') };
@@ -35,8 +36,8 @@ export function AccessLevelMatrix({ catalog, effective, onChange, editable, base
           <div key={category.key} className="bg-white dark:bg-slate-900">
             <div className="flex flex-wrap items-center gap-3 px-4 py-2.5">
               <button type="button" onClick={() => setOpen(expanded ? null : category.key)} aria-expanded={expanded} className="flex min-w-0 flex-1 items-center gap-2 text-left">
-                <span aria-hidden className="text-base">{category.icon}</span>
-                <span className="truncate text-sm font-medium text-slate-800 dark:text-slate-200">{t(category.label)}</span>
+                {(() => { const Icon = categoryIcon(category.key); return <Icon size={16} aria-hidden className="shrink-0 text-slate-500 dark:text-slate-400" />; })()}
+                <span className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">{t(category.label)}</span>
                 {changed && <span className="rounded-full bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">{t('Ajusté')}</span>}
                 {locked && onChange && <Lock size={12} className="text-slate-400" aria-label={t('Hors de votre propre périmètre')} />}
                 <ChevronDown size={14} className={`ml-auto shrink-0 text-slate-400 transition-transform ${expanded ? 'rotate-180' : ''}`} aria-hidden />
@@ -50,7 +51,7 @@ export function AccessLevelMatrix({ catalog, effective, onChange, editable, base
                       role="radio"
                       aria-checked={level === l}
                       onClick={() => onChange(applyLevel(category, l as Exclude<Level, 'custom'>, effective, editable))}
-                      className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${level === l ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-950 dark:text-slate-100' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'}`}
+                      className={`rounded-md px-3 py-1.5 text-[13px] font-semibold transition ${level === l ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-950 dark:text-slate-100' : 'text-slate-700 hover:text-slate-950 dark:text-slate-300 dark:hover:text-slate-200'}`}
                     >
                       {t(LEVEL_LABEL[l])}
                     </button>

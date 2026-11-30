@@ -10,5 +10,5 @@ export default function OrganizationBillingRedirect() {
   const router = useRouter();
   const t = useT();
   useEffect(() => { router.replace('/settings/organization/subscription'); }, [router]);
-  return <p className="text-sm text-slate-400 dark:text-slate-500">{t('Redirection vers Abonnement & facturation…')}</p>;
+  return <p className="text-sm text-slate-500 dark:text-slate-400">{t('Redirection vers Abonnement & facturation…')}</p>;
 }

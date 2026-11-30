@@ -13,7 +13,7 @@ import { GoogleSyncQueueService } from './google-sync.queue';
 import { MAX_IMPORT_SELECTION, GoogleWorkspaceService } from './google-workspace.service';
 import { googleWorkspaceConfig } from './google.config';
 
-type Req_ = Request & { user?: AuthenticatedUser };
+type Req_ = Request & { user?: AuthenticatedUser; activeSession?: { isPlatformAdmin: boolean } };
 
 class ConnectBody {
   @IsString() @MaxLength(260) domain!: string;
@@ -71,7 +71,8 @@ export class GoogleWorkspaceController {
   @UseGuards(JwtAuthGuard, PermissionsGuard)
   @RequirePermissions('organization.settings.manage')
   async status(@Req() req: Req_) {
-    return this.integration.status(this.tenant.requireTenantId(req.user));
+    // `isPlatformAdmin` is the session's, re-read from the database by the guards: only the Humely team gets the setup details.
+    return this.integration.status(this.tenant.requireTenantId(req.user), { operator: req.activeSession?.isPlatformAdmin === true });
   }
 
   @Post('connect')

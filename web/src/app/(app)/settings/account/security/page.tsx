@@ -63,7 +63,7 @@ function PasswordField({ label, value, onChange, placeholder, autoComplete }: { 
       <span className={fieldLabelClass}>{label}</span>
       <div className="relative">
         <input type={show ? 'text' : 'password'} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} autoComplete={autoComplete} className={`${inputClass} pr-11`} />
-        <button type="button" onClick={() => setShow((v) => !v)} aria-label={show ? t('Masquer le mot de passe') : t('Afficher le mot de passe')} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300">
+        <button type="button" onClick={() => setShow((v) => !v)} aria-label={show ? t('Masquer le mot de passe') : t('Afficher le mot de passe')} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400 hover:text-slate-600 dark:hover:text-slate-300">
           {show ? <EyeOff size={16} /> : <Eye size={16} />}
         </button>
       </div>
@@ -235,7 +235,7 @@ export default function AccountSecurityPage() {
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
             <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${me?.mfaEnabled ? 'bg-emerald-50 dark:bg-emerald-500/15' : 'bg-slate-100 dark:bg-slate-800'}`}>
-              {me?.mfaEnabled ? <ShieldCheck size={17} className="text-emerald-600 dark:text-emerald-300" /> : <ShieldOff size={17} className="text-slate-400 dark:text-slate-500" />}
+              {me?.mfaEnabled ? <ShieldCheck size={17} className="text-emerald-600 dark:text-emerald-300" /> : <ShieldOff size={17} className="text-slate-500 dark:text-slate-400" />}
             </span>
             <div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">{t('Authentification à deux facteurs')}</h3>
@@ -256,7 +256,7 @@ export default function AccountSecurityPage() {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={enrollment.qrCodeDataUrl} alt={t('QR code MFA')} width={180} height={180} />
             </div>
-            <p className="mt-3 text-center text-[11px] text-slate-400 dark:text-slate-500">{t('Impossible de scanner ? Saisissez cette clé manuellement :')}<br /><code className="text-slate-600 dark:text-slate-400">{enrollment.secret}</code></p>
+            <p className="mt-3 text-center text-[11px] text-slate-500 dark:text-slate-400">{t('Impossible de scanner ? Saisissez cette clé manuellement :')}<br /><code className="text-slate-600 dark:text-slate-400">{enrollment.secret}</code></p>
             <form onSubmit={submitEnroll} className="mt-5 flex items-center gap-2">
               <input autoFocus value={code} onChange={(e) => setCode(e.target.value)} placeholder={t('Code à 6 chiffres')} className={`${inputClass} flex-1 text-center tracking-[0.2em]`} />
               <button disabled={confirmEnroll.isPending || !code} className={primaryButtonClass}>{confirmEnroll.isPending ? '…' : t('Confirmer')}</button>

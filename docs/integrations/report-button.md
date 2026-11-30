@@ -77,3 +77,7 @@ uniquement les métadonnées du message actuellement ouvert (portée OAuth
   réinstaller avec l'URL du manifeste (ou la clé Gmail) affichée dans les paramètres.
 - Un signalement réel notifie dans l'application les membres ayant `reports.view` (regroupé par
   message) ; aucune notification e-mail ou Slack.
+
+## Module Gmail prêt à coller (`GET /api/v1/report-button/gmail-addon`)
+
+Réservé à `organization.settings.manage`. Renvoie `{ files: [{ name, content }] }` (`appsscript.json`, `Code.gs`) avec l'URL d'API et la clé de l'organisation déjà inscrites (`api/src/report-button/gmail-addon.ts`). 404 si `integrations/gmail-addon/` est absent du serveur : la page Configuration › Simulations › Bouton « Signaler » affiche alors les étapes manuelles. Après une rotation de clé, les fichiers sont à recopier.

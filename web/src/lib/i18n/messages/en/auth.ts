@@ -4,18 +4,7 @@ export const AUTH: Record<string, string> = {
   'Humely, accueil': 'Humely, home',
   'Votre espace est isolé et protégé.': 'Your workspace is isolated and protected.',
   'Confidentialité': 'Privacy',
-  'Domaine imité': 'Lookalike domain',
-  'Urgence artificielle': 'Artificial urgency',
-  'Lien trompeur': 'Deceptive link',
-  'Boîte de réception': 'Inbox',
-  'SP': 'PD',
-  'Service Paie': 'Payroll Department',
-  'Action requise sous 24 h : mise à jour de vos coordonnées bancaires': 'Action required within 24 h: update your bank details',
   'Mettre à jour': 'Update now',
-  'Signalé à l’équipe sécurité': 'Reported to the security team',
-  'Repérer le piège avant de cliquer.': 'Spot the trap before you click.',
-  'Simulations réalistes, formations ciblées et suivi des réflexes de vos équipes, au même endroit.': 'Realistic simulations, targeted training and tracking of your teams’ reflexes, all in one place.',
-  'Exemple fictif, à des fins de sensibilisation.': 'Fictional example, for awareness purposes.',
 
   // Login
   'Connexion impossible': 'Unable to sign in',
@@ -135,4 +124,11 @@ export const AUTH: Record<string, string> = {
   'Rejoindre l’organisation': 'Join the organization',
   'Créer mon compte et rejoindre': 'Create my account and join',
   'Invitation valable jusqu’au {date}.': 'Invitation valid until {date}.',
+  // Account pages redesign
+  "Votre compte administrateur": "Your administrator account",
+  "Votre organisation": "Your organization",
+  "Espace créé": "Space created",
+  "La touche Verr. Maj. est activée.": "Caps Lock is on.",
+  "Indiquez votre adresse e-mail.": "Enter your email address.",
+  "Saisissez votre mot de passe.": "Enter your password.",
 };

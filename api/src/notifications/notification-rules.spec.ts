@@ -1,4 +1,4 @@
-import { alwaysSent, CRITICAL_TYPES, groupKeys, NOTIFICATION_TYPES, PREFERENCE_COLUMN, realReportTitle, reportReadyBody, retentionCutoffs, RETENTION, severityOf, SEVERITY_BY_TYPE, truncate } from './notification-rules';
+import { alwaysSent, containsPattern, SEARCH_MAX_LENGTH, CRITICAL_TYPES, groupKeys, NOTIFICATION_TYPES, PREFERENCE_COLUMN, realReportTitle, reportReadyBody, retentionCutoffs, RETENTION, severityOf, SEVERITY_BY_TYPE, truncate } from './notification-rules';
 
 describe('severity', () => {
   it('gives every type a severity, so none can be added without deciding how serious it is', () => {
@@ -76,5 +76,23 @@ describe('wording', () => {
     expect(reportReadyBody({ clickRatePercent: 12, reportRatePercent: 40, recipients: 25 })).toBe('12 % ont cliqué, 40 % ont signalé (25 destinataires).');
     expect(reportReadyBody({ clickRatePercent: 0, reportRatePercent: 0, recipients: 1 })).toBe('0 % ont cliqué, 0 % ont signalé (1 destinataire).');
     expect(reportReadyBody(null)).toBe('Les résultats définitifs de cette campagne sont disponibles.');
+  });
+});
+
+describe('containsPattern', () => {
+  it('turns a text into a "contains" pattern', () => {
+    expect(containsPattern('Dropbox')).toBe('%Dropbox%');
+    expect(containsPattern('  Secret   Santa ')).toBe('%Secret Santa%');
+  });
+  it('searches the text literally: % and _ are escaped', () => {
+    expect(containsPattern('100%')).toBe('%100\\%%');
+    expect(containsPattern('a_b')).toBe('%a\\_b%');
+    expect(containsPattern('a\\b')).toBe('%a\\\\b%');
+  });
+  it('has nothing to search for when empty or blank', () => {
+    for (const none of [undefined, null, '', '   ']) expect(containsPattern(none)).toBeNull();
+  });
+  it('keeps a bounded query', () => {
+    expect(containsPattern('x'.repeat(500))).toBe(`%${'x'.repeat(SEARCH_MAX_LENGTH)}%`);
   });
 });

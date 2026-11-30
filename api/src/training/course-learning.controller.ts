@@ -13,6 +13,9 @@ import { AssignTrainingDto, EmailPreviewDto, RemindEmployeesDto } from './course
 import { CourseLearningService } from './course-learning.service';
 import { CertificatePdfService } from './certificate-pdf.service';
 import { TrainingImpactService } from './training-impact.service';
+import { TrainingPostureService } from './training-posture.service';
+import { parsePosturePeriod } from './training-posture';
+import { LooseUuidPipe } from '../risk/loose-uuid.pipe';
 
 type AuthedRequest = Request & { user?: AuthenticatedUser };
 
@@ -27,6 +30,7 @@ export class CourseLearningController {
     private readonly audit: AuditService,
     private readonly certificatePdf: CertificatePdfService,
     private readonly trainingImpact: TrainingImpactService,
+    private readonly posture: TrainingPostureService,
     private readonly database: DatabaseService,
   ) {}
 
@@ -122,6 +126,15 @@ export class CourseLearningController {
   @RequirePermissions('training.view')
   impact(@Req() req: AuthedRequest) {
     return this.trainingImpact.getImpact(this.tenantService.requireTenantId(req.user));
+  }
+
+  /** The Academy figures of the global report (Rapports), over the period and group the whole report is filtered on: activity, coverage, delay, per group. */
+  @Get('training-reports/posture')
+  @RequirePermissions('training.view')
+  async postureReport(@Req() req: AuthedRequest, @Query('period') period?: string, @Query('groupId', new LooseUuidPipe(true)) groupId?: string) {
+    const organizationId = this.tenantService.requireTenantId(req.user);
+    const scopedIds = await loadScopedEmployeeIds(this.database, req.user!.sub, organizationId);
+    return this.posture.getPosture(organizationId, parsePosturePeriod(period), groupId, scopedIds);
   }
 
   @Get('training-reports/users')
