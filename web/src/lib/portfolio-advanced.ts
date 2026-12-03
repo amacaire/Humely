@@ -88,34 +88,6 @@ export function thresholdProblem(kind: AlertKind, value: number | null): string 
 }
 export const SEVERITY_LABEL: Record<OpenAlert['severity'], string> = { critical: 'Critique', warning: 'À surveiller', info: 'Information' };
 
-// ── Journal ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-export type ActivityItem = { id: string; action: string; createdAt: string; clientId: string; clientName: string; resourceType: string | null; batchId: string | null; detail: Record<string, unknown> };
-export type ActivityResponse = { items: ActivityItem[]; total: number; page: number; pageSize: number; pages: number };
-export const ACTIVITY_KINDS: Array<{ value: string; label: string }> = [{ value: '', label: 'Toutes mes actions' }, { value: 'BULK', label: 'Actions groupées' }, { value: 'MEMBERS', label: 'Membres' }, { value: 'STATUS', label: 'Suspensions et réactivations' }];
-
-/** Consecutive lines of the same batch, folded into one group: "Invitation groupée — 12 clients". Other lines stay alone. */
-export function groupByBatch(items: ActivityItem[]): Array<{ key: string; batchId: string | null; items: ActivityItem[] }> {
-  const out: Array<{ key: string; batchId: string | null; items: ActivityItem[] }> = [];
-  for (const item of items) {
-    const last = out[out.length - 1];
-    if (item.batchId && last && last.batchId === item.batchId) last.items.push(item);
-    else out.push({ key: item.batchId ? `${item.batchId}-${item.id}` : item.id, batchId: item.batchId, items: [item] });
-  }
-  return out;
-}
-
-// ── Comparison and assistant ──────────────────────────────────────────────────────────────────────────────────────────────────────────
-export type BenchmarkAggregate = { key: string; label: string; unit: string; lowerIsBetter: boolean; n: number; suppressed: boolean; p25: number | null; median: number | null; p75: number | null };
-export type BenchmarkResponse = { minPeers: number; clients: number; aggregates: BenchmarkAggregate[]; positions: Array<{ id: string; name: string; score: number | null; bands: Record<string, { band: string; label: string } | null> }> };
-export const BAND_TONE: Record<string, 'good' | 'ok' | 'weak' | 'bad'> = { BEST_QUARTILE: 'good', ABOVE_MEDIAN: 'ok', BELOW_MEDIAN: 'weak', WORST_QUARTILE: 'bad' };
-export const BAND_SHORT: Record<string, string> = { BEST_QUARTILE: 'Meilleur quart', ABOVE_MEDIAN: 'Au-dessus de la médiane', BELOW_MEDIAN: 'Sous la médiane', WORST_QUARTILE: 'Quart le moins bon' };
-export type AssistantAnswer = { question: string; intent: string; title: string; summary: string; rows: Array<{ id: string; name: string; detail: string }>; total: number; suggestions: string[]; note: string };
-
-// ── Distribution ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-export type DistributorLink = { id: string; email: string; name: string | null; status: 'PENDING' | 'ACTIVE'; createdAt: string; respondedAt: string | null; counters: { total: number; active: number; suspended: number; archived: number; attention: number; trial: number; paymentLate: number } | null };
-export type DistributorView = { links: DistributorLink[]; totals: { resellers: number; clients: number } };
-export type ResellerView = { links: Array<{ id: string; status: 'PENDING' | 'ACTIVE'; distributorName: string; distributorEmail: string; createdAt: string }>; shared: string[]; neverShared: string[] };
-
 // ── The client's read-only space ──────────────────────────────────────────────────────────────────────────────────────────────────────
 export type ShareRow = { id: string; label: string; state: 'ACTIVE' | 'EXPIRED' | 'REVOKED'; createdAt: string; expiresAt: string; lastViewedAt: string | null; viewCount: number; includeBenchmark: boolean };
 export const SHARE_STATE_LABEL: Record<ShareRow['state'], string> = { ACTIVE: 'Actif', EXPIRED: 'Expiré', REVOKED: 'Retiré' };

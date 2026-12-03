@@ -64,6 +64,11 @@ export function utcOffsetLabel(timeZone: string, at = new Date()): string {
   }
 }
 
+/** Whether the zone changes its offset during the year (summer time): its "UTC+01:00" is then true for part of the year only. */
+export function zoneObservesDst(timeZone: string, year = new Date().getFullYear()): boolean {
+  return utcOffsetLabel(timeZone, new Date(Date.UTC(year, 0, 15))) !== utcOffsetLabel(timeZone, new Date(Date.UTC(year, 6, 15)));
+}
+
 /** The browser's own zone (what a new administrator most likely means). */
 export function browserTimeZone(): string | null {
   try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch { return null; }

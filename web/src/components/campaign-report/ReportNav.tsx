@@ -54,7 +54,7 @@ export function ReportNav({ items, variant = 'app' }: { items: NavItem[]; varian
     );
   }
   return (
-    <nav aria-label={t('Sections du rapport')} className="sticky top-[72px] z-10 -mx-4 border-b border-slate-200/70 bg-[#f7f8fc]/90 px-4 backdrop-blur md:-mx-8 md:px-8 dark:border-slate-800 dark:bg-slate-950/90">
+    <nav aria-label={t('Sections du rapport')} className="sticky top-16 z-10 -mx-4 border-b border-slate-200/70 bg-[#f7f8fc]/90 px-4 backdrop-blur md:-mx-8 md:px-8 dark:border-slate-800 dark:bg-slate-950/90">
       {list}
     </nav>
   );

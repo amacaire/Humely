@@ -171,10 +171,6 @@ export class DailyDto {
   @IsBoolean() enabled!: boolean;
 }
 
-export class AssistantDto {
-  @IsString() @MinLength(1, { message: 'Posez une question.' }) @MaxLength(300) question!: string;
-}
-
 export class ShareDto {
   @IsOptional() @IsString() @MaxLength(300) label?: string;
   @IsOptional() @IsInt() @Min(1) @Max(180) days?: number;

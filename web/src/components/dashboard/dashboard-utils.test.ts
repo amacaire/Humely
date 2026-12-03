@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildAttention, type AttentionFacts } from './dashboard-utils';
+import { behaviorFacts, buildAttention, buildRecommendations, coverageGap, judgeChange, type AttentionFacts } from './dashboard-utils';
 
 const now = new Date('2026-09-21T10:00:00Z');
 type Campaigns = NonNullable<AttentionFacts['campaigns']>;
@@ -123,4 +123,43 @@ describe('dashboard wording', () => {
     expect(percent(0.756)).toBe('76 %');
     expect(percent(null)).toBe('—');
   });
+});
+
+describe('reading a change as good or bad news', () => {
+  it('judges by the polarity of the figure, not by the direction of the arrow', () => {
+    expect(judgeChange(21, true)).toBe('better'); // vigilance score up
+    expect(judgeChange(-33, false)).toBe('better'); // click rate down
+    expect(judgeChange(5, false)).toBe('worse'); // password entries up
+    expect(judgeChange(-1, true)).toBe('worse'); // reporting down
+    expect(judgeChange(0.4, true)).toBe('same'); // rounds to zero
+  });
+  it('turns the period rates into the three behaviours with their judged change', () => {
+    const facts = behaviorFacts({ sent: 18, submissionRate: 0.17, clickRate: 0.17, reportRate: 0, deltas: { submissionRate: -0.01, clickRate: -0.33, reportRate: 0 } });
+    expect(facts.map((f) => [f.id, f.percent, f.points, f.judgement])).toEqual([['submitted', 17, -1, 'better'], ['clicked', 17, -33, 'better'], ['reported', 0, 0, 'same']]);
+    expect(behaviorFacts({ sent: 5, submissionRate: 0.2, clickRate: 0.4, reportRate: 0.1 }).every((f) => f.points === null && f.judgement === null)).toBe(true);
+    expect(behaviorFacts({ sent: 0, submissionRate: 0, clickRate: 0, reportRate: 0 })).toEqual([]);
+    expect(behaviorFacts(null)).toEqual([]);
+  });
+});
+
+describe('recommendations', () => {
+  const report = 'Peu d’employés signalent les emails suspects. Rappelez la procédure de signalement lors de votre prochaine formation.';
+  const covered = { population: 23, tested: 20, rate: 20 / 23 };
+  it('splits the API advice into what is observed and what to do, with the page it leads to', () => {
+    const [r] = buildRecommendations([report], covered);
+    expect(r).toMatchObject({ id: 'report', headline: 'Peu d’employés signalent les emails suspects.', action: 'Rappelez la procédure de signalement lors de votre prochaine formation.', href: '/formations' });
+  });
+  it('adds coverage only when most people were never tested, and keeps at most two', () => {
+    expect(coverageGap({ population: 23, tested: 7, rate: 7 / 23 })).toBe(16);
+    expect(coverageGap({ population: 23, tested: 12, rate: 12 / 23 })).toBe(0);
+    expect(coverageGap({ population: 0, tested: 0, rate: null })).toBe(0);
+    const both = buildRecommendations([report, 'Votre taux de clic reste élevé. Lancez une campagne.'], { population: 23, tested: 7, rate: 7 / 23 });
+    expect(both.map((r) => r.id)).toEqual(['report', 'coverage']);
+    expect(both[1].headline).toContain('16 collaborateurs sur 23');
+  });
+  it('does not let "your indicators are healthy" hide a real coverage gap', () => {
+    expect(buildRecommendations(['Vos indicateurs sont sains. Continuez.'], { population: 10, tested: 2, rate: 0.2 }).map((r) => r.id)).toEqual(['coverage']);
+    expect(buildRecommendations(['Vos indicateurs sont sains. Continuez.'], covered).map((r) => r.id)).toEqual(['healthy']);
+  });
+  it('invents nothing without advice and without a gap', () => { expect(buildRecommendations([], covered)).toEqual([]); expect(buildRecommendations(undefined, covered)).toEqual([]); });
 });

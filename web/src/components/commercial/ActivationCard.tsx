@@ -60,7 +60,7 @@ export function ActivationCard() {
 
       {!collapsed && (
         <div id="activation-steps">
-          {next && <p className="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400"><strong className="font-semibold text-slate-900 dark:text-slate-100">{t('Prochaine étape : {title}.', { title: next.title })}</strong> {next.why} <span className="whitespace-nowrap text-xs text-slate-500">{t('Environ {minutes} min.', { minutes: next.minutes })}</span></p>}
+          {next && <p className="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400"><strong className="font-semibold text-slate-900 dark:text-slate-100">{t('Prochaine étape : {title}.', { title: next.title })}</strong> {next.why} <span className="whitespace-nowrap text-xs text-slate-500 dark:text-slate-400">{t('Environ {minutes} min.', { minutes: next.minutes })}</span></p>}
           <button type="button" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)} className="mt-3 text-xs font-semibold text-violet-700 hover:underline dark:text-violet-300">{showAll ? t('Masquer le détail') : t('Voir toutes les étapes')}</button>
           {showAll && (
             <ol className="mt-3 divide-y divide-slate-100 rounded-xl border border-slate-100 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">

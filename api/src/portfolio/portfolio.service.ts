@@ -5,6 +5,8 @@ import { hiddenBy, minGroupSizes } from './risk-privacy-floor';
 import { auditLogs, campaigns, customRoles, employees, googleWorkspaceConnections, microsoftConnections, organizationInvitations, organizationMembers, organizationPrivateMeta, organizations, realPhishingReports, riskAggregateSnapshots, users } from '../db/schema';
 import { AuditService } from '../audit/audit.service';
 import { loadEffectivePermissions } from '../auth/permissions.guard';
+import { CURRENT_MODEL } from '../risk/engine/config';
+import { loadAccess } from './portfolio-access';
 import { hasProductAccess } from '../modules/subscription-access';
 import { logoPathFromVersion } from '../organizations/branding';
 import { computeScheduledDeletionAt } from '../organizations/deletion-schedule';
@@ -110,6 +112,17 @@ export class PortfolioService {
         .where(and(inArray(auditLogs.organizationId, managed), notLike(auditLogs.actorEmail, 'system@%'))).groupBy(auditLogs.organizationId) : Promise.resolve([] as Array<{ organizationId: string | null; last: Date | null }>),
     ]);
 
+    // Risk: the latest organisation-level snapshot of each client the caller may read the risk of, one query — hidden by the client's own threshold like the report.
+    const { byId: access } = await loadAccess(this.database, userId);
+    const riskIds = rows.filter((r) => r.status === 'ACTIVE' && access.get(r.id)?.permissions.has('risk.view')).map((r) => r.id);
+    const snapshots = riskIds.length === 0 ? [] : await this.database.client
+      .selectDistinctOn([riskAggregateSnapshots.organizationId], { organizationId: riskAggregateSnapshots.organizationId, score: riskAggregateSnapshots.score, riskLevel: riskAggregateSnapshots.riskLevel, trend: riskAggregateSnapshots.trend, change30d: riskAggregateSnapshots.change30d, suppressed: riskAggregateSnapshots.suppressed, userCount: riskAggregateSnapshots.userCount, measuredCount: riskAggregateSnapshots.measuredCount, calculatedOn: riskAggregateSnapshots.calculatedOn })
+      .from(riskAggregateSnapshots)
+      .where(and(inArray(riskAggregateSnapshots.organizationId, riskIds), eq(riskAggregateSnapshots.calculationVersion, CURRENT_MODEL.version), isNull(riskAggregateSnapshots.groupId)))
+      .orderBy(riskAggregateSnapshots.organizationId, desc(riskAggregateSnapshots.calculatedOn));
+    const floors = await minGroupSizes(this.database, snapshots.map((x) => x.organizationId));
+    const riskOf = new Map(snapshots.filter((x) => !x.suppressed && !hiddenBy(x, floors.get(x.organizationId)) && x.score !== null).map((x) => [x.organizationId, { score: x.score as number, level: x.riskLevel ?? null, trend: x.trend ?? null, change30d: x.change30d ?? null, calculatedOn: String(x.calculatedOn) }]));
+
     const tally = (list: Array<{ organizationId: string | null; value: number }>) => new Map(list.map((r) => [r.organizationId as string, Number(r.value)]));
     const memberCount = tally(members);
     const employeeCount = tally(employeeCounts);
@@ -145,8 +158,9 @@ export class PortfolioService {
         deletionScheduledAt: isManager && row.deletionRequestedAt ? computeScheduledDeletionAt(row.deletionRequestedAt).toISOString() : null,
         employeeCount: isManager ? employeeCount.get(row.id) ?? 0 : null,
         lastActivityAt: last ? last.toISOString() : null,
+        risk: riskOf.get(row.id) ?? null,
         attention: isManager
-          ? attentionSignals({ status, deletionRequested: Boolean(row.deletionRequestedAt), subscription: state, trialEndsAt: row.trialEndsAt, failedCampaigns: failedCount.get(row.id) ?? 0, directoryErrors: directoryCount.get(row.id) ?? 0, pendingReports: reportCount.get(row.id) ?? 0, employeeCount: employeeCount.get(row.id) ?? 0, lastActivityAt: last, createdAt: row.createdAt, now })
+          ? attentionSignals({ status, deletionRequested: Boolean(row.deletionRequestedAt), subscription: state, trialEndsAt: row.trialEndsAt, failedCampaigns: failedCount.get(row.id) ?? 0, directoryErrors: directoryCount.get(row.id) ?? 0, pendingReports: reportCount.get(row.id) ?? 0, employeeCount: employeeCount.get(row.id) ?? 0, lastActivityAt: last, createdAt: row.createdAt, riskTrend: riskOf.get(row.id)?.trend ?? null, riskChange30d: riskOf.get(row.id)?.change30d ?? null, now })
           : [],
         tags: tagsOf.get(row.id) ?? [],
         commercialStatus: normalizeCommercialStatus(metaOf.get(row.id)?.commercialStatus),
@@ -281,32 +295,6 @@ export class PortfolioService {
       favorites: rows.filter((r) => r.favorite).slice(0, 8).map(toItem),
       recent: rows.filter((r) => r.lastAccessedAt).sort((a, b) => b.lastAccessedAt!.getTime() - a.lastAccessedAt!.getTime()).slice(0, 5).map(toItem),
       results: search ? rows.filter((r) => norm(r.name).includes(norm(search))).slice(0, 8).map(toItem) : [],
-    };
-  }
-
-  // ── Subscriptions and renewals (read-only: the money stays in Stripe) ────────────────────────────────────────────────────────────
-
-  /** Where each client stands commercially, for the clients the caller manages (OWNER, ADMIN): state, plan, next date. Nothing here can be changed. */
-  async subscriptions(userId: string, scope: Scope = ALL_CLIENTS, now: Date = new Date()) {
-    const items = applyScope((await this.items(userId, now)).filter((i) => i.subscription && i.status !== 'ARCHIVED'), scope);
-    const rows = items.map((i) => {
-      const sub = i.subscription!;
-      // The date that matters: the renewal of a paying client, the end of a trial.
-      const nextDate = sub.state === 'SUBSCRIBED' || sub.state === 'PAYMENT_LATE' ? sub.currentPeriodEnd : sub.trialEndsAt;
-      const days = nextDate ? Math.ceil((new Date(nextDate).getTime() - now.getTime()) / DAY) : null;
-      return { id: i.id, name: i.name, status: i.status, role: i.role, state: sub.state, plan: sub.plan, billing: sub.billing, nextDate, daysLeft: days, canManageBilling: i.role === 'OWNER', tags: i.tags, commercialStatus: i.commercialStatus, employees: i.employeeCount, members: i.memberCount };
-    }).sort((a, b) => (a.nextDate ?? '9999').localeCompare(b.nextDate ?? '9999') || a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }));
-    const within = (n: number) => rows.filter((r) => (r.state === 'SUBSCRIBED') && r.daysLeft !== null && r.daysLeft >= 0 && r.daysLeft <= n).length;
-    return {
-      items: rows,
-      counters: {
-        total: rows.length,
-        subscribed: rows.filter((r) => r.state === 'SUBSCRIBED').length,
-        renewing30: within(30),
-        trial: rows.filter((r) => r.state === 'TRIAL' || r.state === 'TRIAL_ENDING').length,
-        trialEnded: rows.filter((r) => r.state === 'TRIAL_ENDED').length,
-        paymentLate: rows.filter((r) => r.state === 'PAYMENT_LATE').length,
-      },
     };
   }
 

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   DATA_STATE_TEXT, STALE_AFTER_DAYS, filterByState, itemPresence, levelSegments, rateBasis, staleDays,
-  addIds, canApply, cellText, changeText, dueText, filterSubscriptions, groupLibrary, isPaletteShortcut, itemKey, moveActive, outcomeLabel, overLimit, paletteEntries, pushLineText, reachLine,
+  addIds, canApply, cellText, changeText, groupLibrary, isPaletteShortcut, itemKey, moveActive, outcomeLabel, overLimit, paletteEntries, pushLineText, reachLine,
   removeIds, selectionLabel, selectionState, sortReportRows, sortResults, toggleId,
-  type BulkRun, type QuickClient, type QuickResponse, type ReportRow, type SubscriptionRow,
+  type BulkRun, type QuickClient, type QuickResponse, type ReportRow,
 } from './portfolio-tools';
 
 const result = (outcome: 'OK' | 'SKIPPED' | 'REFUSED' | 'FAILED', name: string) => ({ organizationId: name, organizationName: name, outcome, message: '' });
@@ -84,27 +84,6 @@ describe('consolidated report', () => {
   });
 });
 
-const sub = (over: Partial<SubscriptionRow>): SubscriptionRow => ({ id: 'x', name: 'X', status: 'ACTIVE', role: 'OWNER', state: 'SUBSCRIBED', plan: 'pro', billing: 'monthly', nextDate: null, daysLeft: null, canManageBilling: true, tags: [], commercialStatus: null, employees: 10, members: 2, ...over });
-
-describe('subscriptions', () => {
-  it('tells when the next date falls', () => {
-    expect(dueText(0)).toBe('aujourd’hui');
-    expect(dueText(1)).toBe('demain');
-    expect(dueText(10)).toBe('dans 10 jours');
-    expect(dueText(-1)).toBe('hier');
-    expect(dueText(-5)).toBe('il y a 5 jours');
-    expect(dueText(null)).toBe('—');
-  });
-  it('filters renewals within 30 days, trials, late payments and ended trials', () => {
-    const rows = [sub({ id: 'a', daysLeft: 10 }), sub({ id: 'b', daysLeft: 45 }), sub({ id: 'c', state: 'TRIAL' }), sub({ id: 'd', state: 'TRIAL_ENDING' }), sub({ id: 'e', state: 'PAYMENT_LATE', daysLeft: -2 }), sub({ id: 'f', state: 'TRIAL_ENDED' })];
-    expect(filterSubscriptions(rows, 'RENEWING').map((r) => r.id)).toEqual(['a']);
-    expect(filterSubscriptions(rows, 'TRIAL').map((r) => r.id)).toEqual(['c', 'd']);
-    expect(filterSubscriptions(rows, 'LATE').map((r) => r.id)).toEqual(['e']);
-    expect(filterSubscriptions(rows, 'ENDED').map((r) => r.id)).toEqual(['f']);
-    expect(filterSubscriptions(rows, 'ALL')).toHaveLength(6);
-  });
-});
-
 describe('library', () => {
   const items = [
     { type: 'COURSE', id: '1', name: 'Zeta', category: 'x', available: true, pushedTo: 0 },
@@ -140,6 +119,36 @@ describe('command palette', () => {
   });
   it('matches a page on its keywords, accents and case aside', () => expect(paletteEntries('COLLABORATEURS', undefined, PAGES).map((e) => e.label)).toEqual(['Équipe du cabinet']));
   it('is safe without any answer yet', () => expect(paletteEntries('', undefined, PAGES)).toHaveLength(2));
+  describe('ranking and families of pages', () => {
+    const SOURCES = [
+      { label: 'Campagnes', href: '/campaigns', area: 'Simulateur' },
+      { label: 'Modèles de campagnes', href: '/campaigns/library', area: 'Simulateur' },
+      { label: 'Rapport de campagne', href: '/formations/reports', area: 'Académie', keywords: 'formation' },
+      { label: 'Notifications', href: '/settings/account/notifications', section: 'account' as const },
+      { label: 'Campagnes par défaut', href: '/settings/organization/simulations', section: 'configuration' as const, area: 'Simulations' },
+    ];
+    it('needs every word typed, in any order', () => {
+      expect(paletteEntries('campagne modele', undefined, SOURCES).map((e) => e.label)).toEqual(['Modèles de campagnes']);
+      expect(paletteEntries('simulateur camp', undefined, SOURCES).map((e) => e.label)).toEqual(['Campagnes', 'Modèles de campagnes']);
+    });
+    it('keeps a family together and puts the family with the best answer first', () => {
+      const entries = paletteEntries('notif', undefined, SOURCES);
+      expect(entries.map((e) => e.kind === 'page' && e.section)).toEqual(['account']);
+      const camp = paletteEntries('camp', undefined, SOURCES);
+      const sections = camp.map((e) => (e.kind === 'page' ? e.section : 'client'));
+      expect(sections).toEqual(['pages', 'pages', 'pages', 'configuration']);
+      // inside a family, the best title first, then the menu's own order
+      expect(camp.slice(0, 3).map((e) => e.label)).toEqual(['Campagnes', 'Modèles de campagnes', 'Rapport de campagne']);
+    });
+    it('carries the area to the entry and leaves the clients first', () => {
+      const entries = paletteEntries('camp', { total: 9, favorites: [], recent: [], results: [qc('3', 'Campus')] }, SOURCES);
+      expect(entries[0].kind).toBe('client');
+      expect(entries.find((e) => e.kind === 'page' && e.href === '/campaigns')).toMatchObject({ area: 'Simulateur', section: 'pages' });
+    });
+    it('keeps the menus\' order with nothing typed', () => {
+      expect(paletteEntries('', undefined, SOURCES).map((e) => e.label)).toEqual(SOURCES.map((s) => s.label));
+    });
+  });
   it('moves the active entry around the list, safely', () => {
     expect(moveActive(0, -1, 3)).toBe(2);
     expect(moveActive(2, 1, 3)).toBe(0);
@@ -207,5 +216,43 @@ describe('library distribution', () => {
   });
   it('does not confuse two items of different types sharing an id', () => {
     expect(itemPresence({ type: 'SCENARIO', id: 'x' }, distribution)!.present).toEqual([]);
+  });
+});
+
+import { accompaniments, coverageParts, measuredLevelSegments, trendParts } from './portfolio-tools';
+
+describe('report, read for decisions', () => {
+  const r = (name: string, over: Partial<ReportRow>): ReportRow => ({ organizationId: name, name, status: 'ACTIVE', commercialStatus: null, subscription: null, employees: 10, score: 40, level: 'MODERATE', trend: 'STABLE', change30d: 0, change90d: null, clickRate: 10, reportRate: 20, trainingRate: 70, coverage: 80, calculatedOn: '2026-11-29', dataState: 'MEASURED', counts: null, population: 10, measured: 9, ...over });
+  const rows = [
+    r('Calme', {}), r('Élevé', { level: 'HIGH', score: 67, trend: 'DETERIORATING', change30d: 8 }), r('Très élevé', { level: 'VERY_HIGH', score: 80, trend: 'STABLE' }),
+    r('Qui monte', { trend: 'DETERIORATING', change30d: 12 }), r('Mieux', { trend: 'IMPROVING', change30d: -9 }),
+    r('Masqué', { dataState: 'MASKED', score: null, level: null, trend: null }), r('Jamais', { dataState: 'NONE', score: null, level: 'VERY_HIGH' as string, trend: 'DETERIORATING' }),
+  ];
+  it('lists the clients to talk to, the most pressing first, with the reasons', () => {
+    const { items, total } = accompaniments(rows);
+    expect(items.map((i) => i.name)).toEqual(['Très élevé', 'Élevé', 'Qui monte']);
+    expect(total).toBe(3);
+    expect(items[1].reasons).toEqual(['Risque élevé (67)', 'En dégradation (+8 pts en 30 j)']);
+  });
+  it('never lists a client without a score, whatever its leftover fields say', () => {
+    expect(accompaniments(rows).items.map((i) => i.name)).not.toContain('Jamais');
+    expect(accompaniments(rows).items.map((i) => i.name)).not.toContain('Masqué');
+  });
+  it('caps the list and says how many there are', () => {
+    const many = Array.from({ length: 9 }, (_, i) => r(`C${i}`, { level: 'HIGH' }));
+    const out = accompaniments(many, 5);
+    expect(out.items).toHaveLength(5);
+    expect(out.total).toBe(9);
+  });
+  it('counts trends among the measured only', () => {
+    expect(trendParts(rows)).toEqual({ improving: 1, stable: 2, deteriorating: 2, unknown: 0, measured: 5 });
+  });
+  it('keeps the four data states apart in the coverage', () => {
+    expect(coverageParts({ measured: 6, masked: 3, insufficient: 1, none: 5 }).map((p) => [p.key, p.count])).toEqual([['MEASURED', 6], ['MASKED', 3], ['INSUFFICIENT', 1], ['NONE', 5]]);
+  });
+  it('shows five levels, no « unmeasured » bucket', () => {
+    const seg = measuredLevelSegments({ byLevel: { LOW: 1, HIGH: 2 } });
+    expect(seg.map((s) => s.count)).toEqual([0, 1, 0, 2, 0]);
+    expect(seg.some((s) => /mesur/i.test(s.label))).toBe(false);
   });
 });

@@ -10,7 +10,7 @@ import { AuditService } from '../audit/audit.service';
 import { DatabaseService } from '../db/database.service';
 import { UsersService } from './users.service';
 import { LooseUuidPipe } from '../risk/loose-uuid.pipe';
-import { AcceptInvitationDto, CreateInvitationsDto, UpdateUserDto, SetDistributorAccessDto, SetMultiTenantAccessDto, ChangeUserEmailDto } from './dto';
+import { AcceptInvitationDto, CreateInvitationsDto, UpdateUserDto, SetMultiTenantAccessDto, ChangeUserEmailDto } from './dto';
 import { InvitationsService } from './invitations.service';
 
 @Controller('api/v1/users')
@@ -140,14 +140,6 @@ export class AdminUsersController {
   @Get(':id/multi-tenant-history')
   history(@Param('id', new LooseUuidPipe()) id: string) {
     return this.usersService.adminResellerHistory(id);
-  }
-
-  /** The distributor status (sees the AGGREGATE counters of resellers who accept the link): like the reseller offer, only the platform grants it. */
-  @Patch(':id/distributor-access')
-  async setDistributorAccess(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string, @Body() body: SetDistributorAccessDto) {
-    const updated = await this.usersService.adminSetCanDistribute(id, body.canDistribute);
-    await this.audit.record({ organizationId: null, actorEmail: req.user!.email, action: body.canDistribute ? 'DISTRIBUTOR_ACCESS_GRANTED' : 'DISTRIBUTOR_ACCESS_REVOKED', resourceType: 'user', resourceId: id });
-    return updated;
   }
 
   @Patch(':id/multi-tenant-access')

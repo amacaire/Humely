@@ -85,7 +85,7 @@ export class UsersService {
   async adminListResellers(search?: string) {
     const term = (search ?? '').trim().toLowerCase().slice(0, 100);
     const rows = await this.database.client
-      .select({ id: users.id, email: users.email, name: users.name, isActive: users.isActive, createdAt: users.createdAt, isPlatformAdmin: users.isPlatformAdmin, canDistribute: users.canDistribute, selfService: users.resellerActivatedAt })
+      .select({ id: users.id, email: users.email, name: users.name, isActive: users.isActive, createdAt: users.createdAt, isPlatformAdmin: users.isPlatformAdmin, selfService: users.resellerActivatedAt })
       .from(users)
       .where(and(eq(users.canCreateOrganizations, true), term ? or(ilike(users.email, `%${escapeLike(term)}%`), ilike(users.name, `%${escapeLike(term)}%`)) : undefined))
       .orderBy(users.email)
@@ -123,12 +123,6 @@ export class UsersService {
       .orderBy(desc(auditLogs.createdAt))
       .limit(50);
     return rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() }));
-  }
-
-  async adminSetCanDistribute(userId: string, canDistribute: boolean) {
-    const [updated] = await this.database.client.update(users).set({ canDistribute }).where(eq(users.id, userId)).returning({ id: users.id, email: users.email, canDistribute: users.canDistribute });
-    if (!updated) throw new NotFoundException('Utilisateur introuvable.');
-    return updated;
   }
 
   async adminSetCanCreateOrganizations(userId: string, canCreateOrganizations: boolean) {

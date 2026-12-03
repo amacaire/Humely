@@ -13,6 +13,7 @@ import { badgeText, bellLabel, isUnread, safeLink, type Notification, type Notif
 import { NotificationPanelView } from './notifications/NotificationPanel';
 import { useNotificationActions, useNotificationsSync } from './notifications/use-notification-actions';
 import type { MyOrganization } from './OrgSwitcher';
+import { TOOL_BUTTON, TOOL_ICON } from './nav/topbar-styles';
 
 const PANEL_KEY = ['notifications', 'panel'] as const;
 const PHONE = '(max-width: 639px)';
@@ -139,11 +140,12 @@ export function NotificationBell() {
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         aria-label={bellLabel(count, critical)}
-        className={`relative flex h-10 w-10 items-center justify-center rounded-full border text-slate-500 outline-none transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-700 focus-visible:ring-2 focus-visible:ring-violet-400 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200 ${open ? 'border-violet-300 bg-violet-50 text-violet-700 dark:border-violet-500/50 dark:bg-violet-500/10 dark:text-violet-300' : 'border-slate-200 dark:border-slate-700'}`}
+        className={TOOL_BUTTON}
       >
-        {critical > 0 ? <BellRing size={17} aria-hidden /> : <Bell size={17} aria-hidden />}
+        {critical > 0 ? <BellRing {...TOOL_ICON} aria-hidden /> : <Bell {...TOOL_ICON} aria-hidden />}
+        {/* The count, small and in the corner of the bell: violet, rose only when part of it is critical; a ring in the bar's colour separates it from the icon. */}
         {count > 0 && (
-          <span key={popKey} aria-hidden className={`absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] font-bold tabular-nums text-white ${critical > 0 ? 'bg-rose-600' : 'bg-violet-600'} ${popKey > 0 ? 'lx-badge-pop' : ''}`}>{badgeText(count)}</span>
+          <span key={popKey} aria-hidden className={`absolute right-[3px] top-[3px] flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold leading-none tabular-nums text-white ring-2 ring-white dark:ring-slate-900 ${critical > 0 ? 'bg-rose-600' : 'bg-violet-600'} ${popKey > 0 ? 'lx-badge-pop' : ''}`}>{badgeText(count)}</span>
         )}
       </button>
       {/* Said when the count changes while the page is open (the button's own name is read when it is focused). */}

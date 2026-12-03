@@ -4,14 +4,13 @@ import type { Request, Response } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { LooseUuidPipe } from '../risk/loose-uuid.pipe';
 import type { AuthenticatedUser } from '../tenant/tenant.service';
-import { BrandCabinetDto, BrandDefaultDto, BulkBrandDto, ActivateOfferDto, AlertRuleDto, AlertRuleToggleDto, AssistantDto, DailyDto, ShareDto, BulkInviteDto, BulkRemoveDto, BulkSettingsDto, BulkStatusDto, DigestDto, LibraryPushDto, OffboardDto, PrivateMetaDto, ReportScopeDto, StatusDto } from './dto';
+import { BrandCabinetDto, BrandDefaultDto, BulkBrandDto, ActivateOfferDto, AlertRuleDto, AlertRuleToggleDto, DailyDto, ShareDto, BulkInviteDto, BulkRemoveDto, BulkSettingsDto, BulkStatusDto, DigestDto, LibraryPushDto, OffboardDto, PrivateMetaDto, ReportScopeDto, StatusDto } from './dto';
 import { cleanSections } from '../organizations/organization-template';
 import { PortfolioBulkService } from './portfolio-bulk.service';
 import { parseScope } from './portfolio-scope';
 import { BrandService } from './brand.service';
 import { ClientShareService } from './client-share.service';
 import { PartnerOfferService } from './partner-offer.service';
-import { PortfolioActivityService } from './portfolio-activity.service';
 import { PortfolioAlertsService } from './portfolio-alerts.service';
 import { PortfolioInsightsService } from './portfolio-insights.service';
 import { PortfolioLibraryService } from './portfolio-library.service';
@@ -45,7 +44,6 @@ export class PortfolioController {
     private readonly brand: BrandService,
     private readonly offer: PartnerOfferService,
     private readonly alerts: PortfolioAlertsService,
-    private readonly activity: PortfolioActivityService,
     private readonly insights: PortfolioInsightsService,
     private readonly shares: ClientShareService,
   ) {}
@@ -65,11 +63,6 @@ export class PortfolioController {
   @Get('quick')
   quick(@Req() req: Req_, @Query('search') search?: string) {
     return this.portfolio.quick(req.user!.sub, search);
-  }
-
-  @Get('subscriptions')
-  subscriptions(@Req() req: Req_, @Query() query: Record<string, string | undefined>) {
-    return this.portfolio.subscriptions(req.user!.sub, parseScope({ ids: query.ids, tag: query.tag }));
   }
 
   // ── The cabinet's team ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -253,23 +246,6 @@ export class PortfolioController {
   @HttpCode(200)
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   alertsDailyNow(@Req() req: Req_) { return this.alerts.sendDaily(req.user!.sub); }
-
-  // ── My actions, across my clients ───────────────────────────────────────────────────────────────────────────────────────────────
-
-  @Get('activity')
-  activityGet(@Req() req: Req_, @Query() q: Record<string, string | undefined>) {
-    return this.activity.list(req.user!.sub, req.user!.email, { page: q.page && /^\d{1,6}$/.test(q.page) ? Number(q.page) : 1, pageSize: q.pageSize && /^\d{1,3}$/.test(q.pageSize) ? Number(q.pageSize) : 25, kind: q.kind, search: q.search });
-  }
-
-  // ── Comparison and the analysis assistant ───────────────────────────────────────────────────────────────────────────────────────
-
-  @Get('benchmark')
-  benchmark(@Req() req: Req_) { return this.insights.benchmark(req.user!.sub); }
-
-  @Post('assistant')
-  @HttpCode(200)
-  @Throttle({ default: { limit: 30, ttl: 60_000 } })
-  assistant(@Req() req: Req_, @Body() body: AssistantDto) { return this.insights.ask(req.user!.sub, body.question); }
 
   // ── One client ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 

@@ -18,6 +18,17 @@ describe('the two product areas', () => {
       ['Cyber League', ['Cyber League']],
     ]);
   });
+  it('puts the four products first, in their own zone, and what cuts across them after', () => {
+    const zones = visibleGroups(everything).map((g) => [g.group.id, g.group.zone]);
+    expect(zones).toEqual([['simulator', 'modules'], ['academy', 'modules'], ['risk', 'modules'], ['sentinel', 'modules'], ['people', 'workspace'], ['insights', 'workspace'], ['league', 'workspace']]);
+    // the order of the zones is the order of the list: a zone never comes back after the next one started
+    const order = zones.map(([, zone]) => zone);
+    expect(order.join(',')).toBe([...order].sort((a, b) => (a === 'modules' ? -1 : 1) - (b === 'modules' ? -1 : 1)).join(','));
+  });
+  it('gives every area a distinct icon (two look-alikes in one list are how people click the wrong one)', () => {
+    const icons = NAV_GROUPS.map((g) => g.icon);
+    expect(new Set(icons).size).toBe(icons.length);
+  });
   it('puts the Cyber League last, after every other area', () => {
     expect(visibleGroups(everything).map((g) => g.group.id).at(-1)).toBe('league');
   });

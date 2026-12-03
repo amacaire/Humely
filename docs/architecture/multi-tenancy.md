@@ -370,3 +370,11 @@ principe de fraîcheur que le reste du RBAC) ; un compte single-org classique n'
 - **Cache (§6)** : clés `risk:organization:{org}:overview:{période}:{groupe|all}`, `risk:employee:{org}:{id}`, `risk:group:{org}:{id}` (TTL 300 s). Invalidation par préfixe tenant (`CacheService.delByPrefix`, `SCAN`), jamais de clé sans organisation.
 - **Files (§7)** : file BullMQ `risk-calculation` ; le job ne porte que `organizationId` + déclencheur ; le worker relit tout depuis la base, chaque requête est filtrée par organisation. `jobId` = `risk-{org}-pending` (rafales regroupées) ou `risk-{org}-daily-{date}`.
 - Les endpoints `/risk/*` n'acceptent jamais d'`organizationId` : il vient de la session. Un identifiant d'une autre organisation renvoie 404.
+
+## Bibliothèque du cabinet (refonte 2026-12-01)
+
+Cinq pages partagent un cadre (`PortfolioShell`, `PortfolioNav`, `ScopeBar`, `components/portfolio/kit.tsx`) et un périmètre porté par l'adresse (`?tag=` / `?clients=`) : un filtre d'affichage qui n'ouvre aucun client, ne modifie rien et n'accorde rien (l'API l'intersecte avec les clients dont la personne est membre). Les chiffres commerciaux ne sont communiqués qu'aux propriétaires/administrateurs du client ; le risque exige `risk.view` chez le client, les exports `reports.export`. Vérifié avec un analyste limité à 5 clients : aucun nom ni lien étranger dans les listes, les rapports, l'équipe, la bibliothèque, ni dans le CSV.
+
+## Navigation du Cabinet (2026-12-01)
+
+La visibilité d'un onglet dans `lib/portfolio-nav.ts` (`reseller: true`) est une aide d'affichage, jamais une autorisation : les routes et l'API refusent ou expliquent comme avant, et l'`organization_id` vient toujours du JWT. Le périmètre (`?tag=` / `?clients=`) ne suit que les pages qui regardent des clients (`scoped: true`).

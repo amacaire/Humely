@@ -1,4 +1,4 @@
-import { AlertTriangle, BarChart3, BookOpen, CreditCard, Database, GraduationCap, HelpCircle, LayoutDashboard, Lock, Mail, MessageSquare, MonitorSmartphone, Repeat, ShieldHalf, SlidersHorizontal, Zap, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, BarChart3, BookOpen, CreditCard, Database, GraduationCap, CircleHelp, LayoutDashboard, Lock, Mail, MessageSquare, MonitorSmartphone, Repeat, ShieldHalf, SlidersHorizontal, Zap, type LucideIcon } from 'lucide-react';
 import { CONFIGURATION_ACCESS } from '../settings/settings-nav';
 import { tx } from '../../lib/i18n';
 
@@ -25,7 +25,7 @@ const HOME: NavItem = { label: tx('Tableau de bord'), href: '/dashboard', icon: 
 // The platform-administration console is no longer part of the SaaS: it is its own build and origin (lib/app-surface.ts).
 export const FOOTER_ITEMS: NavItem[] = [
   { label: tx('Configuration'), href: '/settings/organization', icon: SlidersHorizontal, anyPermission: CONFIGURATION_ACCESS },
-  { label: tx('Aide'), href: '/help', icon: HelpCircle },
+  { label: tx('Aide'), href: '/help', icon: CircleHelp },
 ];
 
 /** The admin console's sidebar: its home and the very sections of its home page (app/(app)/admin/page.tsx), same labels and icons. */

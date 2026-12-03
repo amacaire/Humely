@@ -1,9 +1,10 @@
-// Pure (Vitest-testable): what the reseller's tools (team matrix, grouped actions, consolidated report, subscriptions, library, palette) show —
+// Pure (Vitest-testable): what the reseller's tools (team, grouped actions, consolidated report, library, palette) show —
 // the shapes the API answers, how a selection of clients is kept, how a verdict or a figure is worded. What is ALLOWED is the API's: each
 // organisation decides for itself (rights, hierarchy, last owner, MFA, module…), and these helpers only read the verdicts back.
 
 import type { OrgStatus, Role, SubscriptionState } from './portfolio-view';
 import { tx } from './i18n';
+import { pageScore, tokensOf } from './palette-match';
 
 // ── Grouped actions ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -159,34 +160,6 @@ export function sortReportRows(rows: ReportRow[], key: ReportSortKey, direction:
   });
 }
 
-// ── Subscriptions and renewals ────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-export type SubscriptionRow = { id: string; name: string; status: OrgStatus; role: Role; state: SubscriptionState; plan: string | null; billing: string | null; nextDate: string | null; daysLeft: number | null; canManageBilling: boolean; tags: string[]; commercialStatus: string | null; employees: number | null; members: number };
-export type SubscriptionsResponse = { items: SubscriptionRow[]; counters: { total: number; subscribed: number; renewing30: number; trial: number; trialEnded: number; paymentLate: number } };
-const PLAN_LABEL: Record<string, string> = { essentiel: 'Essentiel', pro: 'Pro', academie: 'Académie' };
-export const planLabel = (plan: string | null): string => (plan ? PLAN_LABEL[plan] ?? plan : '—');
-export const billingLabel = (billing: string | null): string => (billing === 'monthly' ? 'Mensuel' : billing === 'yearly' || billing === 'annual' ? 'Annuel' : '—');
-
-/** "dans 10 jours", "demain", "aujourd'hui", "il y a 2 jours" — when the next date falls. */
-export function dueText(daysLeft: number | null): string {
-  if (daysLeft === null) return '—';
-  if (daysLeft === 0) return 'aujourd’hui';
-  if (daysLeft === 1) return 'demain';
-  if (daysLeft === -1) return 'hier';
-  return daysLeft > 0 ? `dans ${daysLeft} jours` : `il y a ${Math.abs(daysLeft)} jours`;
-}
-
-export type SubscriptionFilter = 'ALL' | 'RENEWING' | 'TRIAL' | 'LATE' | 'ENDED';
-export function filterSubscriptions(rows: SubscriptionRow[], filter: SubscriptionFilter): SubscriptionRow[] {
-  switch (filter) {
-    case 'RENEWING': return rows.filter((r) => r.state === 'SUBSCRIBED' && r.daysLeft !== null && r.daysLeft >= 0 && r.daysLeft <= 30);
-    case 'TRIAL': return rows.filter((r) => r.state === 'TRIAL' || r.state === 'TRIAL_ENDING');
-    case 'LATE': return rows.filter((r) => r.state === 'PAYMENT_LATE');
-    case 'ENDED': return rows.filter((r) => r.state === 'TRIAL_ENDED');
-    default: return rows;
-  }
-}
-
 // ── The library ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export type LibraryType = 'PAGE_TEMPLATE' | 'EMAIL_TEMPLATE' | 'COURSE' | 'SCENARIO';
@@ -235,24 +208,39 @@ export function pushLineText(line: PushLine): string {
 export type QuickClient = { id: string; name: string; logoUrl: string | null; status: OrgStatus; role: Role; favorite: boolean; lastAccessedAt: string | null };
 export type QuickResponse = { total: number; favorites: QuickClient[]; recent: QuickClient[]; results: QuickClient[] };
 
+/** The families of pages the search knows (the product's, the organisation's configuration, the person's account); the clients are their own family. */
+export type PageSection = 'pages' | 'configuration' | 'account';
 export type PaletteEntry =
   | { kind: 'client'; key: string; label: string; hint: string; client: QuickClient }
-  | { kind: 'page'; key: string; label: string; hint: string; href: string };
+  | { kind: 'page'; key: string; label: string; hint: string; href: string; section: PageSection; /** The area the page belongs to (its place in the sidebar or in Configuration), when it adds something to the title. */ area?: string };
+export type PaletteSource = { label: string; href: string; keywords?: string; area?: string; section?: PageSection };
+
+const SECTION_RANK: Record<PageSection, number> = { pages: 0, configuration: 1, account: 2 };
 
 /**
- * The entries of the palette in the order they are offered: what is typed first, then — with nothing typed — the pinned clients, the recent ones
- * and the pages. A client already shown as a pin does not appear again as a recent one. A page matches on its label or its keywords, accents and
- * case aside.
+ * The entries of the palette in the order they are offered — which is the order they are drawn in and the order the arrow keys walk: what is typed first
+ * (the clients the server found), then the pages that answer EVERY word typed, best first within each family and the family with the best answer first.
+ * With nothing typed: the pinned clients, the recent ones (a pin is not repeated) and the pages in the order of the menus. A page matches on its title,
+ * its area or its keywords, accents and case aside.
  */
-export function paletteEntries(query: string, quick: QuickResponse | undefined, pages: Array<{ label: string; href: string; keywords?: string }>): PaletteEntry[] {
-  const norm = (v: string) => v.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-  const q = norm(query.trim());
+export function paletteEntries(query: string, quick: QuickResponse | undefined, pages: PaletteSource[]): PaletteEntry[] {
+  const tokens = tokensOf(query);
   const client = (c: QuickClient, hint: string): PaletteEntry => ({ kind: 'client', key: `client:${c.id}`, label: c.name, hint, client: c });
-  const pageEntries = pages.filter((p) => !q || norm(`${p.label} ${p.keywords ?? ''}`).includes(q)).map((p): PaletteEntry => ({ kind: 'page', key: `page:${p.href}`, label: p.label, hint: tx('Page'), href: p.href }));
-  if (q) return [...(quick?.results ?? []).map((c) => client(c, c.status === 'ACTIVE' ? tx('Client') : tx('Client suspendu'))), ...pageEntries];
+  const page = (p: PaletteSource): PaletteEntry => ({ kind: 'page', key: `page:${p.href}`, label: p.label, hint: tx('Page'), href: p.href, section: p.section ?? 'pages', area: p.area });
+  if (tokens.length > 0) {
+    const scored = pages.map((p, i) => ({ p, i, score: pageScore(tokens, p) })).filter((x): x is { p: PaletteSource; i: number; score: number } => x.score !== null);
+    const best = new Map<PageSection, number>();
+    for (const x of scored) { const section = x.p.section ?? 'pages'; best.set(section, Math.min(best.get(section) ?? Infinity, x.score)); }
+    scored.sort((a, b) => {
+      const sa = a.p.section ?? 'pages', sb = b.p.section ?? 'pages';
+      if (sa !== sb) return (best.get(sa)! - best.get(sb)!) || (SECTION_RANK[sa] - SECTION_RANK[sb]);
+      return (a.score - b.score) || (a.i - b.i);
+    });
+    return [...(quick?.results ?? []).map((c) => client(c, c.status === 'ACTIVE' ? tx('Client') : tx('Client suspendu'))), ...scored.map((x) => page(x.p))];
+  }
   const pinned = quick?.favorites ?? [];
   const pinnedIds = new Set(pinned.map((c) => c.id));
-  return [...pinned.map((c) => client(c, tx('Épinglé'))), ...(quick?.recent ?? []).filter((c) => !pinnedIds.has(c.id)).map((c) => client(c, tx('Récent'))), ...pageEntries];
+  return [...pinned.map((c) => client(c, tx('Épinglé'))), ...(quick?.recent ?? []).filter((c) => !pinnedIds.has(c.id)).map((c) => client(c, tx('Récent'))), ...pages.map(page)];
 }
 
 /** Which entry an arrow key lands on: wraps around, never out of range, safe on an empty list. */
@@ -266,4 +254,45 @@ export const moveActive = (index: number, delta: 1 | -1, length: number): number
  */
 export function isPaletteShortcut(e: { key?: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean }): boolean {
   return typeof e.key === 'string' && e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
+}
+
+// ── The report, read for decisions ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** How much of the scope the figures stand on: four states, never mixed — a client without a score is counted apart, not as "no risk". */
+export function coverageParts(summary: Pick<ReportSummary, 'measured' | 'insufficient' | 'masked' | 'none'>): Array<{ key: DataState; label: string; count: number; tone: string }> {
+  return [
+    { key: 'MEASURED', label: 'Mesurés', count: summary.measured, tone: 'bg-violet-600' },
+    { key: 'MASKED', label: 'Masqués', count: summary.masked, tone: 'bg-slate-400' },
+    { key: 'INSUFFICIENT', label: 'Données insuffisantes', count: summary.insufficient, tone: 'bg-amber-400' },
+    { key: 'NONE', label: 'Jamais calculés', count: summary.none, tone: 'bg-slate-200 dark:bg-slate-600' },
+  ];
+}
+
+/** The five risk levels of the MEASURED clients only (the unmeasured are in the coverage bar, not here). */
+export function measuredLevelSegments(summary: Pick<ReportSummary, 'byLevel'>): Array<{ key: string; label: string; count: number; tone: string }> {
+  const levels: Array<[string, string, string]> = [['VERY_LOW', 'Très faible', 'bg-emerald-500'], ['LOW', 'Faible', 'bg-lime-500'], ['MODERATE', 'Modéré', 'bg-amber-400'], ['HIGH', 'Élevé', 'bg-orange-500'], ['VERY_HIGH', 'Très élevé', 'bg-rose-600']];
+  return levels.map(([key, label, tone]) => ({ key, label, tone, count: summary.byLevel[key] ?? 0 }));
+}
+
+/** Where the measured clients are heading over 30 days — counted from the rows, among the measured only. */
+export function trendParts(rows: ReportRow[]): { improving: number; stable: number; deteriorating: number; unknown: number; measured: number } {
+  const measured = rows.filter((r) => r.dataState === 'MEASURED');
+  const count = (t: ReportRow['trend']) => measured.filter((r) => r.trend === t).length;
+  const improving = count('IMPROVING'), stable = count('STABLE'), deteriorating = count('DETERIORATING');
+  return { improving, stable, deteriorating, unknown: measured.length - improving - stable - deteriorating, measured: measured.length };
+}
+
+export type Accompaniment = { organizationId: string; name: string; reasons: string[]; rank: number };
+/**
+ * The clients worth a conversation: measured, at a high or very high risk level, or getting worse. Not a league table — a short list of reasons, most pressing first
+ * (very high, high, then those whose risk rose most). A client without a score never appears here: it is not "fine", it is unknown, and the table says so.
+ */
+export function accompaniments(rows: ReportRow[], limit = 5): { items: Accompaniment[]; total: number } {
+  const picked = rows.filter((r) => r.dataState === 'MEASURED' && ((r.level === 'HIGH' || r.level === 'VERY_HIGH') || r.trend === 'DETERIORATING')).map((r) => {
+    const reasons: string[] = [];
+    if (r.level === 'VERY_HIGH' || r.level === 'HIGH') reasons.push(`Risque ${LEVEL_TEXT[r.level].toLowerCase()}${r.score !== null ? ` (${r.score})` : ''}`);
+    if (r.trend === 'DETERIORATING') reasons.push(r.change30d !== null && r.change30d > 0 ? `En dégradation (+${r.change30d} pts en 30 j)` : 'En dégradation');
+    return { organizationId: r.organizationId, name: r.name, reasons, rank: r.level === 'VERY_HIGH' ? 0 : r.level === 'HIGH' ? 1 : 2, rise: r.change30d ?? 0 };
+  }).sort((a, b) => a.rank - b.rank || b.rise - a.rise || a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }));
+  return { items: picked.slice(0, limit).map(({ organizationId, name, reasons, rank }) => ({ organizationId, name, reasons, rank })), total: picked.length };
 }

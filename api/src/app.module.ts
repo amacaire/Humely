@@ -100,7 +100,6 @@ import { PortfolioLibraryService } from './portfolio/portfolio-library.service';
 import { BrandService } from './portfolio/brand.service';
 import { ClientShareService } from './portfolio/client-share.service';
 import { PartnerOfferService } from './portfolio/partner-offer.service';
-import { PortfolioActivityService } from './portfolio/portfolio-activity.service';
 import { PortfolioAlertsService } from './portfolio/portfolio-alerts.service';
 import { PortfolioInsightsService } from './portfolio/portfolio-insights.service';
 import { PartnerKeysService } from './partner/partner-keys.service';
@@ -111,8 +110,6 @@ import { PartnerApiController } from './partner/partner-api.controller';
 import { PartnerIntegrationsController } from './partner/partner-integrations.controller';
 import { AdminPartnerOfferController } from './partner/admin-partner-offer.controller';
 import { PublicClientShareController } from './partner/public-client-share.controller';
-import { DistributionService } from './distribution/distribution.service';
-import { DistributionController } from './distribution/distribution.controller';
 
 import { PublicContactController, AdminContactController } from './contact/contact.controller';
 import { ContactService } from './contact/contact.service';
@@ -287,7 +284,6 @@ import { TrainingSignalProvider } from './risk/providers/training-signal.provide
     PartnerIntegrationsController,
     AdminPartnerOfferController,
     PublicClientShareController,
-    DistributionController,
     AuditController,
     CustomRolesController,
     OnboardingController,
@@ -449,14 +445,12 @@ import { TrainingSignalProvider } from './risk/providers/training-signal.provide
     BrandService,
     ClientShareService,
     PartnerOfferService,
-    PortfolioActivityService,
     PortfolioAlertsService,
     PortfolioInsightsService,
     PartnerKeysService,
     PartnerWebhooksService,
     PartnerApiService,
     PartnerApiGuard,
-    DistributionService,
     ContactService,
     DatabaseBackupService,
     BillingService,

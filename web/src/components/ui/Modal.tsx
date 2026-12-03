@@ -52,7 +52,8 @@ export function Modal({
     (panel?.querySelector<HTMLElement>('[data-autofocus]') ?? panel?.querySelector<HTMLElement>('input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled])') ?? panel)?.focus();
     function onKeyDown(event: KeyboardEvent) {
       // The key belongs to the dialog: left to travel on, it would also trigger whatever the page behind it does on Escape.
-      if (event.key === 'Escape') { event.stopPropagation(); onCloseRef.current(); return; }
+      // A control inside that used Escape for itself (a list of countries closing) has said so with preventDefault: the dialog stays.
+      if (event.key === 'Escape') { if (event.defaultPrevented) return; event.stopPropagation(); onCloseRef.current(); return; }
       if (event.key !== 'Tab') return;
       const items = focusables();
       if (items.length === 0) { event.preventDefault(); return; }

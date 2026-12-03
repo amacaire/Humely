@@ -62,8 +62,17 @@ export class PortfolioAlertsService {
 
   /** Reads the portfolio and brings the alerts up to date. Returns what changed. */
   async evaluate(userId: string): Promise<{ created: number; resolved: number; open: number }> {
+    // A rule put on hold watches nothing: what it raised is no longer an alert in progress (and is not told in the daily summary). If it is resumed, the next
+    // evaluation raises what still holds — told again, like any alert that clears and comes back.
+    const paused = await this.database.client.select({ id: portfolioAlertRules.id }).from(portfolioAlertRules).where(and(eq(portfolioAlertRules.userId, userId), eq(portfolioAlertRules.enabled, false)));
+    let pausedResolved = 0;
+    if (paused.length > 0) {
+      const closed = await this.database.client.update(portfolioAlertEvents).set({ resolvedAt: new Date() })
+        .where(and(eq(portfolioAlertEvents.userId, userId), inArray(portfolioAlertEvents.ruleId, paused.map((r) => r.id)), isNull(portfolioAlertEvents.resolvedAt))).returning({ id: portfolioAlertEvents.id });
+      pausedResolved = closed.length;
+    }
     const rules = (await this.database.client.select().from(portfolioAlertRules).where(and(eq(portfolioAlertRules.userId, userId), eq(portfolioAlertRules.enabled, true))));
-    if (rules.length === 0) return { created: 0, resolved: 0, open: 0 };
+    if (rules.length === 0) return { created: 0, resolved: pausedResolved, open: 0 };
     const items = await this.portfolio.items(userId);
     const { rows } = await this.reports.scope(userId, undefined, 'view');
     const rowOf = new Map(rows.map((r) => [r.organizationId, r]));
@@ -94,7 +103,7 @@ export class PortfolioAlertsService {
     }
     for (const m of plan.refresh) await this.database.client.update(portfolioAlertEvents).set({ message: m.message, severity: m.severity, lastSeenAt: now }).where(and(eq(portfolioAlertEvents.ruleId, m.ruleId), eq(portfolioAlertEvents.organizationId, m.organizationId)));
     for (const e of plan.resolve) await this.database.client.update(portfolioAlertEvents).set({ resolvedAt: now }).where(and(eq(portfolioAlertEvents.ruleId, e.ruleId), eq(portfolioAlertEvents.organizationId, e.organizationId)));
-    return { created: plan.create.length, resolved: plan.resolve.length, open: plan.create.length + plan.refresh.length };
+    return { created: plan.create.length, resolved: plan.resolve.length + pausedResolved, open: plan.create.length + plan.refresh.length };
   }
 
   /** The open alerts, the most severe and the newest first. Only for the clients the person still belongs to. */

@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../lib/api';
 import { applyTheme, resolveTheme, type ThemePreference } from '../lib/theme';
 import { useT } from '../lib/i18n';
+import { TOOL_BUTTON, TOOL_ICON } from './nav/topbar-styles';
 
 type Preferences = { theme: ThemePreference };
 
@@ -37,9 +38,9 @@ export function ThemeToggle() {
       disabled={save.isPending}
       aria-label={current === 'dark' ? t('Passer en mode clair') : t('Passer en mode sombre')}
       title={current === 'dark' ? t('Mode clair') : t('Mode sombre')}
-      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 text-slate-500 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-700 disabled:opacity-50 dark:border-slate-700 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+      className={TOOL_BUTTON}
     >
-      {current === 'dark' ? <Sun size={16} aria-hidden /> : <Moon size={16} aria-hidden />}
+      {current === 'dark' ? <Sun {...TOOL_ICON} aria-hidden /> : <Moon {...TOOL_ICON} aria-hidden />}
     </button>
   );
 }

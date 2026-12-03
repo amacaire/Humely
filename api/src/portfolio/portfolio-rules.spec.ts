@@ -5,6 +5,21 @@ const day = (n: number) => new Date(NOW.getTime() + n * 86_400_000);
 const facts = (over: Partial<SignalFacts> = {}): SignalFacts => ({ status: 'ACTIVE', deletionRequested: false, subscription: 'SUBSCRIBED', trialEndsAt: null, failedCampaigns: 0, directoryErrors: 0, pendingReports: 0, employeeCount: 10, lastActivityAt: day(-1), createdAt: day(-90), now: NOW, ...over });
 const codes = (f: SignalFacts) => attentionSignals(f).map((s) => s.code);
 
+describe('risk in the portfolio', () => {
+  it('a client whose risk is deteriorating raises a warning, with the points gained over 30 days when the model says so', () => {
+    expect(codes(facts({ riskTrend: 'DETERIORATING', riskChange30d: 6.4 }))).toEqual(['RISK_DETERIORATING']);
+    const [signal] = attentionSignals(facts({ riskTrend: 'DETERIORATING', riskChange30d: 6.4 }));
+    expect(signal).toMatchObject({ severity: 'warning', label: 'Risque en hausse : +6 pts en 30 j', count: 6 });
+    expect(attentionSignals(facts({ riskTrend: 'DETERIORATING', riskChange30d: null }))[0].label).toBe('Risque en dégradation');
+  });
+  it('says nothing for a stable or improving client, for an unknown trend, or for a client that is switched off', () => {
+    expect(codes(facts({ riskTrend: 'STABLE' }))).toEqual([]);
+    expect(codes(facts({ riskTrend: 'IMPROVING', riskChange30d: -8 }))).toEqual([]);
+    expect(codes(facts({ riskTrend: null }))).toEqual([]);
+    expect(codes(facts({ status: 'SUSPENDED', riskTrend: 'DETERIORATING' }))).toEqual([]);
+  });
+});
+
 describe('subscriptionState', () => {
   it('a Stripe subscription that is active or trialing is subscribed, a late one is late', () => {
     expect(subscriptionState({ subscriptionStatus: 'active', trialEndsAt: null, now: NOW })).toBe('SUBSCRIBED');
@@ -67,7 +82,7 @@ describe('attentionSignals', () => {
 
 const item = (over: Partial<PortfolioItem> & { id: string; name: string }): PortfolioItem => ({
   role: 'OWNER', customRoleName: null, logoUrl: null, memberCount: 1, createdAt: '2026-01-01T00:00:00.000Z', status: 'ACTIVE', subscription: { state: 'SUBSCRIBED', status: 'active', plan: 'pro', trialEndsAt: null, currentPeriodEnd: null },
-  productAccess: true, deletionScheduledAt: null, employeeCount: 5, lastActivityAt: null, attention: [], tags: [], commercialStatus: null, favorite: false, lastAccessedAt: null, ...over,
+  productAccess: true, deletionScheduledAt: null, employeeCount: 5, lastActivityAt: null, risk: null, attention: [], tags: [], commercialStatus: null, favorite: false, lastAccessedAt: null, ...over,
 });
 const late = attentionSignals(facts({ subscription: 'PAYMENT_LATE' }));
 const info = attentionSignals(facts({ employeeCount: 0, createdAt: day(-5) }));
@@ -112,6 +127,18 @@ describe('filterAndSort', () => {
     expect(ids({ subscription: 'PAYMENT_LATE' })).toEqual(['4']);
     expect(ids({ tag: 'sante', status: 'ALL' })).toEqual(['3', '1']);
     expect(ids({ tag: 'Mairie', status: 'ALL' })).toEqual(['3']);
+  });
+  it('"En essai" is every trial still running, the one about to end included; the precise state stays available', () => {
+    const withEnding = [...items, item({ id: '5', name: 'Echo', subscription: { state: 'TRIAL_ENDING', status: null, plan: null, trialEndsAt: null, currentPeriodEnd: null } })];
+    const of = (raw: Record<string, string>) => filterAndSort(withEnding, q(raw)).map((i) => i.id);
+    expect(of({ subscription: 'TRIAL' }).sort()).toEqual(['2', '5']);
+    expect(of({ subscription: 'TRIAL_ENDING' })).toEqual(['5']);
+  });
+  it('sorts by risk: the highest first, the clients without a figure last (unknown is not safe)', () => {
+    const risky = (id: string, name: string, score: number | null) => item({ id, name, risk: score === null ? null : { score, level: null, trend: null, change30d: null, calculatedOn: '2026-11-05' } });
+    const list = [risky('a', 'A', 20), risky('b', 'B', null), risky('c', 'C', 70), risky('d', 'D', 70)];
+    expect(filterAndSort(list, q({ sort: 'risk' })).map((i) => i.id)).toEqual(['c', 'd', 'a', 'b']);
+    expect(q({ sort: 'risk' }).sort).toBe('risk');
   });
   it('"needs attention" keeps only clients that raise a signal', () => {
     expect(ids({ attention: '1' })).toEqual(['4', '1']);

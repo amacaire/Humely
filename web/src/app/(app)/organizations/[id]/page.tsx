@@ -12,16 +12,17 @@ import { useEnterOrganization } from '../../../../lib/use-enter-organization';
 import { auditActionLabel } from '../../../../lib/audit-labels';
 import { roleLabelOf } from '../../../../lib/portfolio';
 import { COMMERCIAL_OPTIONS } from '../../../../lib/portfolio-tools';
-import { STATUS_EFFECT, STATUS_LABEL, activityLabel, campaignStatusLabel, riskText, statusActions, subscriptionLine, type ClientSummary, type OrgStatus } from '../../../../lib/portfolio-view';
+import { STATUS_EFFECT, STATUS_LABEL, activityLabel, campaignStatusLabel, riskText, statusActions, subscriptionCell, type ClientSummary, type OrgStatus } from '../../../../lib/portfolio-view';
 import { OrgAvatar } from '../../../../components/OrgAvatar';
 import { ConfirmActionDialog } from '../../../../components/campaigns/ConfirmActionDialog';
 import { ConfirmDeleteDialog } from '../../../../components/ui/ConfirmDeleteDialog';
 import { SignalLine, StatusBadge } from '../../../../components/portfolio/Signals';
 import { ClientSharePanel } from '../../../../components/portfolio/ClientSharePanel';
+import { MetricStrip, ViewSwitch, focus, panel, type Metric } from '../../../../components/portfolio/kit';
 
-const card = 'rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900';
-const h3Base = 'text-xs font-bold uppercase tracking-wider';
-const h3 = `${h3Base} text-slate-500 dark:text-slate-400`;
+const card = `${panel} p-5`;
+const h2 = 'text-sm font-semibold text-slate-950 dark:text-slate-100';
+type Tab = 'notes' | 'partage' | 'gerer';
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
 
 /**
@@ -41,6 +42,7 @@ export default function ClientPage() {
   const [note, setNote] = useState<string | null>(null);
   const [tags, setTags] = useState<string[] | null>(null);
   const [tagInput, setTagInput] = useState('');
+  const [tab, setTab] = useState<Tab>('notes');
 
   const { data: client, isLoading, error, refetch } = useQuery<ClientSummary>({ queryKey: ['portfolio-detail', id], queryFn: () => apiFetch(`/portfolio/${id}`), retry: false });
   const refresh = () => { void queryClient.invalidateQueries({ queryKey: ['portfolio'] }); void queryClient.invalidateQueries({ queryKey: ['portfolio-detail', id] }); void queryClient.invalidateQueries({ queryKey: ['organizations', 'mine'] }); };
@@ -87,6 +89,14 @@ export default function ClientPage() {
   const dirty = note !== null || tags !== null;
   const hidden = [client.risk === null && 'le risque humain', client.recentCampaigns === null && 'les campagnes', client.team === null && 'l’équipe', client.activity === null && 'l’activité'].filter(Boolean);
 
+  const now = new Date();
+  const sub = subscriptionCell(client.subscription, now);
+  const metrics: Metric[] = [
+    ...(risk ? [{ key: 'risk', label: 'Risque humain', value: risk.headline, detail: risk.detail ?? undefined }] : []),
+    ...(client.employeeCount !== null ? [{ key: 'emp', label: 'Collaborateurs', value: client.employeeCount, detail: client.employeeCount === 0 ? 'Aucun collaborateur importé.' : 'actifs dans l’organisation' }] : []),
+    ...(client.subscription ? [{ key: 'sub', label: 'Abonnement', value: sub?.label ?? 'Aucun requis', tone: sub?.tone, detail: <>{sub?.detail}{client.deletionScheduledAt && <span className="block font-semibold text-rose-700 dark:text-rose-300">Suppression demandée — effective à partir du {fmtDate(client.deletionScheduledAt)}</span>}<span className="block">{client.role === 'OWNER' ? 'La facturation se gère depuis l’espace du client (Configuration → Abonnement).' : 'Seul le propriétaire gère l’abonnement.'}</span></> }] : []),
+  ];
+
   function addTag() {
     const t = tagInput.replace(/\s+/g, ' ').trim().slice(0, 30);
     if (t && !draftTags.some((x) => x.toLowerCase() === t.toLowerCase()) && draftTags.length < 10) setTags([...draftTags, t]);
@@ -102,7 +112,7 @@ export default function ClientPage() {
         <div className="flex min-w-0 items-center gap-4">
           <OrgAvatar id={client.id} name={client.name} size="lg" logoUrl={client.logoUrl} />
           <div className="min-w-0">
-            <h2 className="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xl font-bold tracking-tight text-slate-950 dark:text-slate-100"><span className="break-words">{client.name}</span><StatusBadge status={client.status} /></h2>
+            <h1 className="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xl font-bold tracking-tight text-slate-950 dark:text-slate-100"><span className="break-words">{client.name}</span><StatusBadge status={client.status} /></h1>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{roleLabelOf(client)} · {client.memberCount} membre{client.memberCount > 1 ? 's' : ''} · créée le {fmtDate(client.createdAt)}{isCurrent && <> · <span className="font-semibold text-violet-700 dark:text-violet-300">organisation actuelle</span></>}</p>
           </div>
         </div>
@@ -119,74 +129,63 @@ export default function ClientPage() {
 
       {client.attention.length > 0 && (
         <section aria-labelledby="attention-title" className="rounded-2xl border border-rose-200 bg-rose-50/60 p-5 dark:border-rose-500/30 dark:bg-rose-500/10">
-          <h3 id="attention-title" className={`${h3Base} text-rose-800 dark:text-rose-200`}>À traiter</h3>
+          <h2 id="attention-title" className="text-sm font-semibold text-rose-800 dark:text-rose-200">À traiter</h2>
           <ul className="mt-2 flex flex-col gap-1.5">{client.attention.map((s) => <li key={s.code}><SignalLine signal={s} /></li>)}</ul>
         </section>
       )}
 
-      <div className="grid gap-4 md:grid-cols-2">
-        {risk && (
-          <section className={card} aria-labelledby="risk-title">
-            <h3 id="risk-title" className={h3}>Risque humain</h3>
-            <p className="mt-2 text-lg font-bold text-slate-900 dark:text-slate-100">{risk.headline}</p>
-            {risk.detail && <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">{risk.detail}</p>}
+      {metrics.length > 0 && <MetricStrip label="La situation du client" items={metrics} />}
+
+      <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+        {client.team && (
+          <section className={card} aria-labelledby="team-title">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="team-title" className={h2}>Qui a accès ({client.team.length}){client.pendingInvitations ? ` · ${client.pendingInvitations} invitation${client.pendingInvitations > 1 ? 's' : ''} en attente` : ''}</h2>
+              {manages && <button type="button" onClick={() => enter(client, 'members')} disabled={busyId !== null} className={`min-h-9 rounded-lg px-2 text-sm font-semibold text-violet-700 hover:underline disabled:opacity-50 dark:text-violet-300 ${focus}`}>Gérer les membres</button>}
+            </div>
+            <ul className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
+              {client.team.map((m) => <li key={m.id} className="flex flex-wrap items-baseline justify-between gap-x-3 py-1.5 text-sm"><span className="min-w-0 truncate text-slate-800 dark:text-slate-200">{m.name}{m.isYou && <span className="ml-2 text-xs font-semibold text-violet-700 dark:text-violet-300">Vous</span>} <span className="text-xs text-slate-600 dark:text-slate-400">{m.email}</span></span><span className="shrink-0 text-xs font-semibold text-slate-600 dark:text-slate-300">{roleLabelOf(m)}</span></li>)}
+            </ul>
           </section>
         )}
-        {client.employeeCount !== null && (
-          <section className={card} aria-labelledby="emp-title">
-            <h3 id="emp-title" className={h3}>Collaborateurs</h3>
-            <p className="mt-2 text-lg font-bold text-slate-900 dark:text-slate-100">{client.employeeCount}</p>
-            <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">{client.employeeCount === 0 ? 'Aucun collaborateur importé.' : 'actifs dans l’organisation'}</p>
-          </section>
-        )}
-        {client.subscription && (
-          <section className={card} aria-labelledby="sub-title">
-            <h3 id="sub-title" className={h3}>Abonnement</h3>
-            <p className="mt-2 text-sm font-semibold text-slate-900 dark:text-slate-100">{subscriptionLine(client.subscription) ?? 'Aucun abonnement requis pour le moment'}</p>
-            {client.deletionScheduledAt && <p className="mt-1 text-sm font-semibold text-rose-700 dark:text-rose-300">Suppression demandée — effective à partir du {fmtDate(client.deletionScheduledAt)}</p>}
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{client.role === 'OWNER' ? 'La facturation se gère depuis l’espace du client (Configuration → Abonnement).' : 'Seul le propriétaire gère l’abonnement.'}</p>
-          </section>
-        )}
-        {client.recentCampaigns && (
-          <section className={card} aria-labelledby="camp-title">
-            <h3 id="camp-title" className={h3}>Dernières campagnes</h3>
-            {client.recentCampaigns.length === 0 ? <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">Aucune campagne.</p> : (
-              <ul className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
-                {client.recentCampaigns.map((c) => <li key={c.id} className="flex items-baseline justify-between gap-3 py-1.5 text-sm"><span className="min-w-0 truncate text-slate-800 dark:text-slate-200">{c.name}</span><span className="shrink-0 text-xs text-slate-500 dark:text-slate-400">{campaignStatusLabel(c.status)} · {fmtDate(c.createdAt)}</span></li>)}
-              </ul>
+        {(client.recentCampaigns || client.activity) && (
+          <div className="space-y-6">
+            {client.recentCampaigns && (
+              <section className={card} aria-labelledby="camp-title">
+                <h2 id="camp-title" className={h2}>Dernières campagnes</h2>
+                {client.recentCampaigns.length === 0 ? <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">Aucune campagne.</p> : (
+                  <ul className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
+                    {client.recentCampaigns.map((c) => <li key={c.id} className="flex items-baseline justify-between gap-3 py-1.5 text-sm"><span className="min-w-0 truncate text-slate-800 dark:text-slate-200">{c.name}</span><span className="shrink-0 text-xs text-slate-600 dark:text-slate-400">{campaignStatusLabel(c.status)} · {fmtDate(c.createdAt)}</span></li>)}
+                  </ul>
+                )}
+              </section>
             )}
-          </section>
+            {client.activity && (
+              <section className={card} aria-labelledby="act-title">
+                <h2 id="act-title" className={h2}>Activité récente</h2>
+                {client.activity.length === 0 ? <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">Rien pour l’instant.</p> : (
+                  <ul className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
+                    {client.activity.map((a, i) => <li key={`${a.createdAt}-${i}`} className="flex flex-wrap items-baseline justify-between gap-x-3 py-1.5 text-sm"><span className="text-slate-800 dark:text-slate-200">{auditActionLabel(a.action)} <span className="text-xs text-slate-600 dark:text-slate-400">· {a.actorEmail}</span></span><span className="shrink-0 text-xs text-slate-600 dark:text-slate-400">{activityLabel(a.createdAt)?.replace('actif ', '') ?? ''}</span></li>)}
+                  </ul>
+                )}
+              </section>
+            )}
+          </div>
         )}
       </div>
 
-      {client.team && (
-        <section className={card} aria-labelledby="team-title">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 id="team-title" className={h3}>Qui a accès ({client.team.length}){client.pendingInvitations ? ` · ${client.pendingInvitations} invitation${client.pendingInvitations > 1 ? 's' : ''} en attente` : ''}</h3>
-            {manages && <button type="button" onClick={() => enter(client, 'members')} disabled={busyId !== null} className="min-h-9 rounded-lg px-2 text-xs font-semibold text-violet-700 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-violet-500 disabled:opacity-50 dark:text-violet-300">Gérer les membres</button>}
-          </div>
-          <ul className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
-            {client.team.map((m) => <li key={m.id} className="flex flex-wrap items-baseline justify-between gap-x-3 py-1.5 text-sm"><span className="min-w-0 truncate text-slate-800 dark:text-slate-200">{m.name}{m.isYou && <span className="ml-2 text-xs font-semibold text-violet-700 dark:text-violet-300">Vous</span>} <span className="text-xs text-slate-500 dark:text-slate-400">{m.email}</span></span><span className="shrink-0 text-xs font-semibold text-slate-600 dark:text-slate-300">{roleLabelOf(m)}</span></li>)}
-          </ul>
-        </section>
-      )}
-
-      {client.activity && (
-        <section className={card} aria-labelledby="act-title">
-          <h3 id="act-title" className={h3}>Activité récente</h3>
-          {client.activity.length === 0 ? <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">Rien pour l’instant.</p> : (
-            <ul className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
-              {client.activity.map((a, i) => <li key={`${a.createdAt}-${i}`} className="flex flex-wrap items-baseline justify-between gap-x-3 py-1.5 text-sm"><span className="text-slate-800 dark:text-slate-200">{auditActionLabel(a.action)} <span className="text-xs text-slate-500 dark:text-slate-400">· {a.actorEmail}</span></span><span className="shrink-0 text-xs text-slate-500 dark:text-slate-400">{activityLabel(a.createdAt)?.replace('actif ', '') ?? ''}</span></li>)}
-            </ul>
-          )}
-        </section>
-      )}
-
       {hidden.length > 0 && <p className="text-xs text-slate-600 dark:text-slate-400">Vos droits dans cette organisation ne vous permettent pas de voir : {hidden.join(', ')}.</p>}
 
-      <section className={card} aria-labelledby="private-title">
-        <h3 id="private-title" className={h3}>Vos notes sur ce client</h3>
-        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Privées : personne d’autre dans cette organisation ne les voit.</p>
+      <section aria-labelledby="mine-title" className="space-y-3">
+        <h2 id="mine-title" className={h2}>Vos réglages sur ce client</h2>
+        <ViewSwitch<Tab> label="Réglages sur ce client" value={tab} onChange={setTab} options={[
+          { value: 'notes', label: 'Mes notes' },
+          ...(manages ? [{ value: 'partage' as const, label: 'Lien en lecture seule' }] : []),
+          { value: 'gerer', label: 'Gérer ce client' },
+        ]} />
+        {tab === 'notes' && (
+          <div className={card}>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Privées : personne d’autre dans cette organisation ne les voit.</p>
         <div className="mt-3 flex flex-wrap items-end gap-3">
           <div>
             <label htmlFor="client-stage" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Statut commercial</label>
@@ -212,17 +211,15 @@ export default function ClientPage() {
           <button type="button" disabled={!dirty || privateMutation.isPending} onClick={() => privateMutation.mutate({ ...(note !== null ? { note } : {}), ...(tags !== null ? { tags } : {}) })} className="inline-flex min-h-10 items-center rounded-xl bg-slate-950 px-4 text-xs font-semibold text-white outline-none hover:bg-slate-800 focus-visible:ring-2 focus-visible:ring-violet-500 disabled:opacity-40 dark:bg-violet-600 dark:hover:bg-violet-500">{privateMutation.isPending ? 'Enregistrement…' : 'Enregistrer'}</button>
           {dirty && <button type="button" onClick={() => { setNote(null); setTags(null); setTagInput(''); }} className="min-h-10 rounded-xl px-3 text-xs font-semibold text-slate-600 outline-none hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-violet-500 dark:text-slate-300 dark:hover:bg-slate-800">Annuler</button>}
         </div>
-      </section>
-
-      {(client.role === 'OWNER' || client.role === 'ADMIN') && (
-        <section className={card} aria-labelledby="share-title">
-          <h3 id="share-title" className={h3}>Espace client en lecture seule</h3>
-          <ClientSharePanel clientId={client.id} />
-        </section>
-      )}
-
-      <section className={`${card} space-y-4`} aria-labelledby="manage-title">
-        <h3 id="manage-title" className={h3}>Gérer ce client</h3>
+          </div>
+        )}
+        {tab === 'partage' && manages && (
+          <div className={card}>
+            <ClientSharePanel clientId={client.id} />
+          </div>
+        )}
+        {tab === 'gerer' && (
+          <div className={`${card} space-y-4`}>
         {client.actions.changeStatus && (
           <div>
             <p className="text-sm text-slate-700 dark:text-slate-200">État : <strong className="font-semibold">{STATUS_LABEL[client.status]}</strong>. {STATUS_EFFECT[client.status]}</p>
@@ -236,6 +233,8 @@ export default function ClientPage() {
           <button type="button" onClick={() => setLeaving(true)} disabled={isCurrent} className="mt-2 inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-200 px-4 text-xs font-semibold text-slate-700 outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-violet-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"><LogOut size={13} aria-hidden />Quitter l’organisation</button>
           {isCurrent && <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">C’est l’organisation que vous avez ouverte : ouvrez-en une autre d’abord.</p>}
         </div>
+          </div>
+        )}
       </section>
 
       {pendingStatus && (

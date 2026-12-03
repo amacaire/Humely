@@ -22,9 +22,9 @@ import { ScoreTimeline, type ScorePoint } from '../../../components/dashboard/Sc
 import { RecentCampaigns, type RecentCampaign } from '../../../components/dashboard/RecentCampaigns';
 import { RestrictedDetails } from '../../../components/dashboard/RestrictedDetails';
 import { PilotageTiles, type Coverage, type HumanRisk, type TrainingFigures } from '../../../components/dashboard/PilotageTiles';
-import { PERIODS, buildAttention, buildVerdict, measuringReason, pendingSummary, summarizeReactions, trendPhrase, type AttentionFacts, type BehaviorBreakdown, type PendingCampaign, type PeriodId } from '../../../components/dashboard/dashboard-utils';
+import { PERIODS, behaviorFacts, buildAttention, buildRecommendations, buildVerdict, measuringReason, pendingSummary, summarizeReactions, trendPhrase, type AttentionFacts, type BehaviorBreakdown, type PendingCampaign, type PeriodId } from '../../../components/dashboard/dashboard-utils';
 import type { HeroNotice } from '../../../components/dashboard/VigilanceHero';
-import { QuickStartDialog } from '../../../components/QuickStartDialog';
+import { CAME_BACK_TO_QUICK_START, QuickStartDialog } from '../../../components/QuickStartDialog';
 import { ActivationCard } from '../../../components/commercial/ActivationCard';
 import { useProductTour } from '../../../components/tour/ProductTour';
 import { HelpLink } from '../../../components/help/HelpLink';
@@ -82,7 +82,7 @@ export default function DashboardPage() {
   const [dismissedWelcome, setDismissedWelcome] = useState(() => isQuickStartDismissed(user?.tenantId, user?.id));
   const dismissWelcome = () => { rememberQuickStartDismissed(user?.tenantId, user?.id); setDismissedWelcome(true); };
   // Returning from the quick start's Microsoft consent: the layout reopens the quick start, so this one stays closed.
-  const [returnedToQuickStart] = useState(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('quickstart') === '1');
+  const [returnedToQuickStart] = useState(() => CAME_BACK_TO_QUICK_START || (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('quickstart') === '1'));
   const [period, setPeriod] = useState<PeriodId>('30d');
   const periodMeta = PERIODS.find((p) => p.id === period)!;
   const { data, isLoading, isError, error, isPlaceholderData, refetch } = useQuery<Dashboard>({ queryKey: ['dashboard', period], queryFn: () => apiFetch<Dashboard>(`/dashboard?period=${period}`), placeholderData: (previous) => previous, enabled: canView });
@@ -125,10 +125,15 @@ export default function DashboardPage() {
   const hasData = measured || pending.length > 0;
   const reactions = summarizeReactions(data.behaviorBreakdown);
   const score = measured && !hidden ? data.kpis.awarenessScore.value : null;
-  const verdict = score === null ? null : buildVerdict(score, {
+  const rates = {
     sent: data.kpis.targeted.value, submissionRate: data.kpis.submissionRate.value, clickRate: data.kpis.clickRate.value, reportRate: data.kpis.reportRate.value,
     deltas: { submissionRate: data.kpis.submissionRate.delta, clickRate: data.kpis.clickRate.delta, reportRate: data.kpis.reportRate.delta },
-  });
+  };
+  const verdict = score === null ? null : buildVerdict(score, rates);
+  // The same rates, as three figures with a change judged by what is good news for each (fewer clicks is good, fewer reports is not).
+  const comparable = data.comparison?.available ?? true;
+  const behaviors = score === null ? [] : behaviorFacts(comparable ? rates : { ...rates, deltas: undefined });
+  const recommendations = buildRecommendations(data.recommendations, data.coverage);
   const scoreDelta = data.kpis.awarenessScore.delta;
   const trend = trendPhrase(scoreDelta ?? 0, (data.comparison?.available ?? true) && scoreDelta !== null, t(periodMeta.vs));
   const caption = t('{sent, plural, one {{sent} envoi mesuré} other {{sent} envois mesurés}} · {campaigns, plural, one {{campaigns} campagne} other {{campaigns} campagnes}} aux résultats définitifs sur {period}', { sent: data.kpis.targeted.value, campaigns: data.kpis.campaignCount.value, period: t(periodMeta.label) });
@@ -150,19 +155,22 @@ export default function DashboardPage() {
         onClose={dismissWelcome}
         starting={completeOnboarding.isPending}
       />
-      <header data-tour="dash-header" className="flex flex-wrap items-end justify-between gap-4">
-        <div>
+      <header data-tour="dash-header" className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+        <div className="min-w-0">
           <h2 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-slate-100">{t('Tableau de bord')}</h2>
-          {/* The period every figure below covers, said in words — not only by the selected button. */}
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{t('Vigilance de vos équipes face au phishing, sur les {period} écoulés', { period: t(periodMeta.label) })}{data?.restrictedToGroups ? ` — ${t('résultats limités à vos groupes : {groups}', { groups: data.restrictedToGroups.join(', ') || t('aucun groupe') })}` : ''}.</p>
-          <p className="mt-2"><HelpLink slug="lire-tableau-de-bord" label={t('Guide : lire le tableau de bord')} /></p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div role="group" aria-label={t('Période')} className="flex rounded-xl border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-900">
-            {PERIODS.map((p) => <button key={p.id} type="button" aria-pressed={period === p.id} onClick={() => setPeriod(p.id)} className={`min-h-9 rounded-lg px-3 text-xs font-semibold outline-offset-2 focus-visible:outline-2 focus-visible:outline-violet-500 ${period === p.id ? 'bg-slate-900 text-white dark:bg-violet-600' : 'text-slate-600 hover:bg-slate-50 dark:text-slate-400 dark:hover:bg-slate-800'}`}>{t(p.label)}</button>)}
+          <div className="mt-1">
+            {/* The period every figure below covers, said in words — not only by the selected button. */}
+            <p className="text-sm text-slate-600 dark:text-slate-400">{t('Vigilance de vos équipes face au phishing, sur les {period} écoulés', { period: t(periodMeta.label) })}{data?.restrictedToGroups ? ` — ${t('résultats limités à vos groupes : {groups}', { groups: data.restrictedToGroups.join(', ') || t('aucun groupe') })}` : ''}.</p>
+            <p className="mt-1.5"><HelpLink slug="lire-tableau-de-bord" label={t('Guide : lire le tableau de bord')} /></p>
           </div>
-          {canExport && measured && !hidden && <button type="button" onClick={() => exportPdf.mutate()} disabled={exportPdf.isPending} title={t('Le rapport PDF de la période, pour la direction')} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"><Download size={15} aria-hidden />{exportPdf.isPending ? t('Génération…') : t('Exporter (PDF)')}</button>}
-          {canCreate && !nothingStarted && <Link href="/campaigns?create=1" className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-slate-950 px-4 text-sm font-semibold text-white shadow-lg shadow-slate-900/10 hover:bg-slate-800 dark:bg-violet-600 dark:shadow-violet-950/40 dark:hover:bg-violet-500"><Plus size={16} aria-hidden />{t('Nouvelle campagne')}</Link>}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5">
+          {/* The period comes first: it changes every figure of the page. The two actions follow, the export quieter than the creation. */}
+          <div role="group" aria-label={t('Période')} className="flex rounded-xl border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-900">
+            {PERIODS.map((p) => <button key={p.id} type="button" aria-pressed={period === p.id} onClick={() => setPeriod(p.id)} className={`min-h-9 rounded-lg px-3.5 text-xs font-semibold outline-offset-2 transition-colors focus-visible:outline-2 focus-visible:outline-violet-500 motion-reduce:transition-none ${period === p.id ? 'bg-slate-900 text-white dark:bg-violet-600' : 'text-slate-600 hover:bg-slate-50 dark:text-slate-400 dark:hover:bg-slate-800'}`}>{t(p.label)}</button>)}
+          </div>
+          {canExport && measured && !hidden && <button type="button" onClick={() => exportPdf.mutate()} disabled={exportPdf.isPending} title={t('Le rapport PDF de la période, pour la direction')} className="inline-flex min-h-10 items-center gap-2 rounded-xl px-3.5 text-sm font-semibold text-slate-700 outline-none hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-violet-500 disabled:opacity-60 dark:text-slate-200 dark:hover:bg-slate-800"><Download size={15} aria-hidden />{exportPdf.isPending ? t('Génération…') : t('Exporter (PDF)')}</button>}
+          {canCreate && !nothingStarted && <Link href="/campaigns?create=1" className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-slate-950 px-4 text-sm font-semibold text-white outline-none hover:bg-slate-800 focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 dark:bg-violet-600 dark:hover:bg-violet-500 dark:focus-visible:ring-offset-slate-950"><Plus size={16} aria-hidden />{t('Nouvelle campagne')}</Link>}
         </div>
       </header>
 
@@ -179,11 +187,11 @@ export default function DashboardPage() {
         </>
       ) : (
         <>
-          <VigilanceHero score={score} verdict={verdict} trend={trend} caption={caption} notice={heroNotice} pendingNote={score !== null && pending.length > 0 ? pendingSummary(pending) : null} />
+          <VigilanceHero score={score} verdict={verdict} trend={trend} caption={caption} notice={heroNotice} pendingNote={score !== null && pending.length > 0 ? pendingSummary(pending) : null} behaviors={behaviors} comparedTo={comparable ? t(periodMeta.vs) : undefined} />
 
           {/* What needs doing comes right after the state it follows from — before the indicators that explain it. */}
           <div className={`grid gap-5 ${teams.length > 0 ? 'lg:grid-cols-2' : ''}`}>
-            {nothingStarted ? <GettingStartedCard canCreate={canCreate} /> : <AttentionList items={attention} advice={data.recommendations[0]} />}
+            {nothingStarted ? <GettingStartedCard canCreate={canCreate} /> : <AttentionList items={attention} recommendations={recommendations} />}
             <TeamsToWatch teams={teams} minGroupSize={data.privacy?.minGroupSize} />
           </div>
 

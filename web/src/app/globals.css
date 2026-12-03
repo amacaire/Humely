@@ -110,6 +110,10 @@ body {
 @keyframes lx-badge-pop { 0% { transform: scale(1); } 40% { transform: scale(1.35); } 100% { transform: scale(1); } }
 .lx-panel-in { transform-origin: top right; animation: lx-panel-in 0.14s ease-out both; }
 .lx-badge-pop { animation: lx-badge-pop 0.5s ease-out both; }
+/* A line that has just been added (a new alert rule): a soft violet wash that fades out once, so the eye finds it. */
+@keyframes lx-flash { from { background-color: color-mix(in srgb, #7c3aed 14%, transparent); } to { background-color: transparent; } }
+.lx-flash { animation: lx-flash 1.8s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .lx-flash, .lx-panel-in, .lx-badge-pop { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .lx-panel-in, .lx-badge-pop { animation: none; } }
 .lx-rise { animation: lx-rise 0.35s ease-out both; }
 .lx-halo { animation: lx-halo 1.6s ease-out 2; }

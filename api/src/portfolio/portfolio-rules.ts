@@ -5,7 +5,7 @@ import { parseScope } from './portfolio-scope';
 
 export type OrgStatus = 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
 export type Severity = 'critical' | 'warning' | 'info';
-export type SignalCode = 'DELETION_REQUESTED' | 'PAYMENT_LATE' | 'TRIAL_ENDED' | 'TRIAL_ENDING' | 'CAMPAIGN_FAILED' | 'DIRECTORY_SYNC_ERROR' | 'REAL_REPORTS_PENDING' | 'NO_EMPLOYEES' | 'DORMANT';
+export type SignalCode = 'DELETION_REQUESTED' | 'PAYMENT_LATE' | 'TRIAL_ENDED' | 'TRIAL_ENDING' | 'CAMPAIGN_FAILED' | 'DIRECTORY_SYNC_ERROR' | 'REAL_REPORTS_PENDING' | 'RISK_DETERIORATING' | 'NO_EMPLOYEES' | 'DORMANT';
 export type Signal = { code: SignalCode; severity: Severity; label: string; count?: number };
 export type SubscriptionState = 'SUBSCRIBED' | 'TRIAL' | 'TRIAL_ENDING' | 'TRIAL_ENDED' | 'PAYMENT_LATE' | 'NONE';
 export type Role = 'OWNER' | 'ADMIN' | 'ANALYST';
@@ -49,6 +49,9 @@ export type SignalFacts = {
   employeeCount: number;
   lastActivityAt: Date | null;
   createdAt: Date;
+  /** The client's own latest risk trend and the points gained over 30 days — only when the caller may read its risk and the figure is not hidden. */
+  riskTrend?: string | null;
+  riskChange30d?: number | null;
   now?: Date;
 };
 
@@ -73,6 +76,12 @@ export function attentionSignals(f: SignalFacts): Signal[] {
   if (f.failedCampaigns > 0) out.push({ code: 'CAMPAIGN_FAILED', severity: 'warning', label: f.failedCampaigns > 1 ? `${f.failedCampaigns} campagnes en échec` : 'Une campagne en échec', count: f.failedCampaigns });
   if (f.directoryErrors > 0) out.push({ code: 'DIRECTORY_SYNC_ERROR', severity: 'warning', label: 'Synchronisation de l’annuaire en erreur' });
   if (f.pendingReports > 0) out.push({ code: 'REAL_REPORTS_PENDING', severity: 'warning', label: f.pendingReports > 1 ? `${f.pendingReports} signalements à qualifier` : 'Un signalement à qualifier', count: f.pendingReports });
+
+  // The risk model's own verdict on the trend (never a threshold invented here): a client whose risk is rising is a client to call before it says so itself.
+  if (f.riskTrend === 'DETERIORATING') {
+    const gained = f.riskChange30d !== null && f.riskChange30d !== undefined && f.riskChange30d > 0 ? Math.round(f.riskChange30d) : null;
+    out.push({ code: 'RISK_DETERIORATING', severity: 'warning', label: gained ? `Risque en hausse : +${gained} pts en 30 j` : 'Risque en dégradation', count: gained ?? undefined });
+  }
 
   const ageDays = (now.getTime() - f.createdAt.getTime()) / DAY;
   if (f.employeeCount === 0 && ageDays >= 2) out.push({ code: 'NO_EMPLOYEES', severity: 'info', label: 'Aucun collaborateur importé' });
@@ -101,6 +110,11 @@ export type PortfolioItem = {
   lastActivityAt: string | null;
   attention: Signal[];
   tags: string[];
+  /**
+   * The client's latest risk, from its own snapshot: only where the caller may read its risk figures (`risk.view` there) and the figure is not hidden by the
+   * client's confidentiality threshold. null otherwise — never a zero, which would read as "no risk". A lower score is better.
+   */
+  risk: { score: number; level: string | null; trend: string | null; change30d: number | null; calculatedOn: string } | null;
   /** The reseller's private commercial stage, and whether they pinned the client. */
   commercialStatus: CommercialStatus | null;
   favorite: boolean;
@@ -111,7 +125,7 @@ export type PortfolioItem = {
 };
 
 export type StatusFilter = 'OPEN' | OrgStatus | 'ALL';
-export type SortKey = 'name' | 'role' | 'members' | 'created' | 'attention' | 'activity' | 'recent';
+export type SortKey = 'name' | 'role' | 'members' | 'created' | 'attention' | 'activity' | 'recent' | 'risk';
 export type PortfolioQuery = {
   /** An explicit scope: only these clients (a filter of what is shown; the list is always the caller's own, so an id outside it matches nothing). */
   ids: string[] | null;
@@ -130,7 +144,7 @@ export type PortfolioQuery = {
 export const MAX_PAGE_SIZE = 100;
 export const DEFAULT_PAGE_SIZE = 25;
 const STATUS_FILTERS: StatusFilter[] = ['OPEN', 'ACTIVE', 'SUSPENDED', 'ARCHIVED', 'ALL'];
-const SORTS: SortKey[] = ['name', 'role', 'members', 'created', 'attention', 'activity', 'recent'];
+const SORTS: SortKey[] = ['name', 'role', 'members', 'created', 'attention', 'activity', 'recent', 'risk'];
 const SUBSCRIPTIONS: SubscriptionState[] = ['SUBSCRIBED', 'TRIAL', 'TRIAL_ENDING', 'TRIAL_ENDED', 'PAYMENT_LATE', 'NONE'];
 
 const toInt = (value: string | undefined, fallback: number, min: number, max: number) => {
@@ -164,7 +178,8 @@ function matches(item: PortfolioItem, q: PortfolioQuery): boolean {
   if (q.ids && !q.ids.includes(item.id)) return false;
   if (q.status === 'OPEN' ? item.status === 'ARCHIVED' : q.status !== 'ALL' && item.status !== q.status) return false;
   if (q.search && !norm(item.name).includes(norm(q.search))) return false;
-  if (q.subscription && item.subscription?.state !== q.subscription) return false;
+  // « En essai » is every trial still running, the one about to end included (the list's own tile counts them together).
+  if (q.subscription && !(q.subscription === 'TRIAL' ? item.subscription?.state === 'TRIAL' || item.subscription?.state === 'TRIAL_ENDING' : item.subscription?.state === q.subscription)) return false;
   if (q.tag && !item.tags.some((t) => norm(t) === norm(q.tag!))) return false;
   if (q.commercial && (q.commercial === 'NONE' ? item.commercialStatus !== null : item.commercialStatus !== q.commercial)) return false;
   if (q.favorite && !item.favorite) return false;
@@ -180,6 +195,8 @@ function compare(a: PortfolioItem, b: PortfolioItem, sort: SortKey): number {
     case 'created': return b.createdAt.localeCompare(a.createdAt) || byName;
     case 'recent': return (b.lastAccessedAt ?? '').localeCompare(a.lastAccessedAt ?? '') || byName;
     case 'activity': return (b.lastActivityAt ?? '').localeCompare(a.lastActivityAt ?? '') || byName;
+    // Highest risk first; the clients without a figure last (they are not "safe", they are unknown).
+    case 'risk': return (b.risk?.score ?? -1) - (a.risk?.score ?? -1) || byName;
     case 'attention': {
       const rank = (i: PortfolioItem) => (i.attention.length ? SEVERITY_SCORE[worstSeverity(i.attention)!] : 3);
       return rank(a) - rank(b) || b.attention.length - a.attention.length || byName;

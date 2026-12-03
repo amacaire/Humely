@@ -14,11 +14,11 @@ export function PortfolioShell({ title, description, actions, scoped = true, too
   tools?: boolean; shown?: number | null; width?: string; children: React.ReactNode;
 }) {
   return (
-    <div className={`mx-auto space-y-5 ${width}`}>
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-slate-100">{title}</h2>
-          {description && <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{description}</p>}
+    <div className={`mx-auto space-y-6 ${width}`}>
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0 max-w-3xl">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-slate-100">{title}</h1>
+          {description && <p className="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-400">{description}</p>}
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </div>

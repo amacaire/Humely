@@ -11,7 +11,7 @@ import { STATUS_LABEL, SUBSCRIPTION_STATE_LABEL, type OrgStatus, type Subscripti
 import { ROLE_LABELS } from '../../../../components/RoleBadge';
 import { ConfirmActionDialog } from '../../../../components/campaigns/ConfirmActionDialog';
 
-type Reseller = { id: string; email: string; name: string; isActive: boolean; isPlatformAdmin: boolean; createdAt: string; organizationCount: number; canDistribute?: boolean; activatedBySelf?: boolean };
+type Reseller = { id: string; email: string; name: string; isActive: boolean; isPlatformAdmin: boolean; createdAt: string; organizationCount: number; activatedBySelf?: boolean };
 type Candidate = { id: string; email: string; name: string; canCreateOrganizations: boolean; isActive: boolean };
 type ResellerOrg = { id: string; name: string; status: OrgStatus; role: string; createdAt: string; subscription: SubscriptionState; deletionRequested: boolean };
 type HistoryEntry = { action: string; actorEmail: string; createdAt: string };
@@ -48,11 +48,6 @@ export default function AdminResellersPage() {
     onError: (cause) => { setConfirm(null); toast.error(cause instanceof Error ? cause.message : 'Modification impossible'); },
   });
 
-  const distributor = useMutation({
-    mutationFn: ({ id, grant }: { id: string; grant: boolean }) => apiFetch(`/admin/users/${id}/distributor-access`, { method: 'PATCH', body: JSON.stringify({ canDistribute: grant }) }),
-    onSuccess: (_, v) => { toast.success(v.grant ? 'Statut distributeur accordé.' : 'Statut distributeur retiré.'); void queryClient.invalidateQueries({ queryKey: ['admin-resellers'] }); },
-    onError: (cause) => toast.error(cause instanceof Error ? cause.message : 'Modification impossible'),
-  });
 
   if (!enabled) return <div className="rounded-2xl border border-rose-200 bg-rose-50 p-8 text-sm text-rose-700">Réservé à l’équipe Humely.</div>;
 
@@ -101,7 +96,6 @@ export default function AdminResellersPage() {
                     </button>
                     <div className="flex items-center gap-3">
                       <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">{r.organizationCount} organisation{r.organizationCount > 1 ? 's' : ''}</span>
-                      <label className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300"><input type="checkbox" checked={Boolean(r.canDistribute)} disabled={distributor.isPending} onChange={(e) => distributor.mutate({ id: r.id, grant: e.target.checked })} className="h-4 w-4 rounded border-slate-300 text-amber-600" />Distributeur</label>
                       <button type="button" onClick={() => setConfirm({ id: r.id, label: r.email, grant: false })} className="inline-flex min-h-9 items-center rounded-lg border border-rose-200 px-3 text-xs font-semibold text-rose-700 outline-none hover:bg-rose-50 focus-visible:ring-2 focus-visible:ring-rose-400 dark:border-rose-500/30 dark:text-rose-300 dark:hover:bg-rose-500/10">Retirer l’offre</button>
                     </div>
                   </div>

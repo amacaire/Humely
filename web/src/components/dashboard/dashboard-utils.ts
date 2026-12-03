@@ -215,3 +215,66 @@ export function pendingSummary(pending: PendingCampaign[]): string {
 
 /** Why a campaign's figures wait: every recipient who has not reacted YET would count as having ignored the message. */
 export const measuringReason = (observationDays: number) => tr('Le score attend la fin de la fenêtre d’observation ({days} jours après le dernier envoi) : avant, chaque personne qui n’a pas encore réagi compterait comme ayant ignoré le message, et le score paraîtrait meilleur qu’il ne l’est.', { days: observationDays });
+
+// --- Reading a change: is it good news? The direction of an arrow never says it — the polarity of the figure does. ---
+
+export type Judgement = 'better' | 'worse' | 'same';
+
+/** A rise of the vigilance score, of the reporting rate, of coverage or of training completion is good; a rise of the click rate or of
+ * the password-entry rate is bad. `higherIsBetter` says which one this figure is; `points` is the change in points (any sign). */
+export function judgeChange(points: number, higherIsBetter: boolean): Judgement {
+  const rounded = Math.round(points);
+  if (rounded === 0) return 'same';
+  return (rounded > 0) === higherIsBetter ? 'better' : 'worse';
+}
+
+/** One of the three behaviours behind the vigilance score: the Reports page's own rate (each person counted in every step reached) and its change in
+ * points since the previous period (null without a period to compare with). */
+export type BehaviorFact = { id: 'submitted' | 'clicked' | 'reported'; percent: number; points: number | null; judgement: Judgement | null; higherIsBetter: boolean };
+
+export function behaviorFacts(rates: PeriodRates | null): BehaviorFact[] {
+  if (!rates || rates.sent <= 0) return [];
+  const fact = (id: BehaviorFact['id'], rate: number, delta: number | null | undefined, higherIsBetter: boolean): BehaviorFact => {
+    const points = delta === null || delta === undefined ? null : Math.round(delta * 100);
+    return { id, percent: Math.round(rate * 100), points, judgement: points === null ? null : judgeChange(points, higherIsBetter), higherIsBetter };
+  };
+  return [
+    fact('submitted', rates.submissionRate, rates.deltas?.submissionRate, false),
+    fact('clicked', rates.clickRate, rates.deltas?.clickRate, false),
+    fact('reported', rates.reportRate, rates.deltas?.reportRate, true),
+  ];
+}
+
+// --- What to do next: the API's own advice (never invented), plus coverage when most people were never tested. ---
+
+export type Recommendation = { id: 'click' | 'report' | 'healthy' | 'coverage' | 'other'; headline: string; action: string | null; href: string | null; cta: string | null };
+
+/** Over half of the active collaborators never received a simulation: the one recommendation the page derives itself, from the coverage figures it already shows. */
+export const LOW_COVERAGE = 0.5;
+export function coverageGap(coverage: { population: number; tested: number; rate: number | null }): number {
+  if (coverage.population <= 0 || coverage.rate === null || coverage.rate >= LOW_COVERAGE) return 0;
+  return Math.max(0, coverage.population - coverage.tested);
+}
+
+const ADVICE: Array<{ prefix: string; id: Recommendation['id']; href: string | null; cta: string | null }> = [
+  { prefix: 'Votre taux de clic', id: 'click', href: '/campaigns?create=1', cta: tx('Nouvelle campagne') },
+  { prefix: 'Peu d’employés signalent', id: 'report', href: '/formations', cta: tx('Voir les formations') },
+  { prefix: 'Vos indicateurs sont sains', id: 'healthy', href: null, cta: null },
+];
+
+/** At most two: the API's advice first (it comes from the period's rates), then coverage. A sentence is split into what is observed and what to do. */
+export function buildRecommendations(advice: string[] | undefined, coverage: { population: number; tested: number; rate: number | null }, max = 2): Recommendation[] {
+  const out: Recommendation[] = [];
+  for (const text of advice ?? []) {
+    const known = ADVICE.find((a) => text.startsWith(a.prefix));
+    const cut = text.indexOf('. ');
+    out.push({ id: known?.id ?? 'other', headline: cut > 0 ? text.slice(0, cut + 1) : text, action: cut > 0 ? text.slice(cut + 2) : null, href: known?.href ?? null, cta: known?.cta ? tr(known.cta) : null });
+  }
+  const gap = coverageGap(coverage);
+  // A healthy verdict never crowds out a real gap.
+  const list = gap > 0 ? out.filter((r) => r.id !== 'healthy') : out;
+  if (gap > 0) {
+    return [...list.slice(0, max - 1), { id: 'coverage' as const, headline: tr('{count, plural, one {{count} collaborateur sur {population} n’a reçu aucune simulation sur les {days} derniers jours.} other {{count} collaborateurs sur {population} n’ont reçu aucune simulation sur les {days} derniers jours.}}', { count: gap, population: coverage.population, days: 90 }), action: tr('Incluez-les dans votre prochaine campagne.'), href: '/campaigns?create=1', cta: tr('Planifier une campagne') }];
+  }
+  return list.slice(0, max);
+}

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronsUpDown, Loader2, Plus, Search, Settings2 } from 'lucide-react';
+import { Building2, Check, ChevronsUpDown, Loader2, Plus, Search } from 'lucide-react';
 import { OrgAvatar } from './OrgAvatar';
 import { RoleBadge } from './RoleBadge';
 import { CreateOrganizationModal } from './CreateOrganizationModal';
@@ -89,14 +89,16 @@ export function OrgSwitcher({
         onClick={() => (open ? setOpen(false) : openPanel())}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="flex w-full items-center gap-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800 px-2.5 py-2 text-left transition hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
+        aria-label={`${t('Organisation')} : ${currentOrgName}`}
+        title={currentOrgName}
+        className="group flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left outline-none transition-colors duration-150 hover:bg-slate-100/70 focus-visible:ring-2 focus-visible:ring-violet-400 aria-expanded:bg-slate-100/70 motion-reduce:transition-none dark:hover:bg-slate-800/70 dark:aria-expanded:bg-slate-800/70"
       >
         <OrgAvatar id={currentOrgId} name={currentOrgName} logoUrl={organizations.find((o) => o.id === currentOrgId)?.logoUrl} />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-xs font-semibold text-slate-800 dark:text-slate-200">{currentOrgName}</span>
-          <span className="text-[10px] text-slate-600 dark:text-slate-400">{t('Organisation')}</span>
+          <span className="block truncate text-[13px] font-semibold leading-5 text-slate-900 dark:text-slate-100">{currentOrgName}</span>
+          <span className="block text-xs leading-4 text-slate-500 dark:text-slate-400">{t('Organisation')}</span>
         </span>
-        <ChevronsUpDown size={14} className="shrink-0 text-slate-400 dark:text-slate-500" />
+        <ChevronsUpDown size={15} strokeWidth={1.75} aria-hidden className="shrink-0 text-slate-400 transition-colors group-hover:text-slate-600 motion-reduce:transition-none dark:text-slate-500 dark:group-hover:text-slate-300" />
       </button>
 
       {open && (
@@ -156,16 +158,14 @@ export function OrgSwitcher({
                   {t('Créer une organisation')}
                 </button>
               )}
-              {organizations.length > 1 && (
-                <Link
-                  href="/organizations"
-                  onClick={() => setOpen(false)}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800"
-                >
-                  <span className="flex h-6 w-6 items-center justify-center rounded-md text-slate-400 dark:text-slate-500"><Settings2 size={13} /></span>
-                  {t('Gérer les organisations')}
-                </Link>
-              )}
+              <Link
+                href="/organizations"
+                onClick={() => setOpen(false)}
+                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                <span className="flex h-6 w-6 items-center justify-center rounded-md text-slate-500 dark:text-slate-400"><Building2 size={14} /></span>
+                {t('Mes organisations')}
+              </Link>
             </div>
           )}
         </div>

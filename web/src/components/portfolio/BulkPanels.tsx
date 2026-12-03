@@ -1,14 +1,12 @@
 "use client";
 
 import { useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { apiFetch } from '../../lib/api';
-import { parseEmails } from '../../lib/members';
 import { MAX_SELECTION, overLimit, type BulkRun } from '../../lib/portfolio-tools';
 import { useAllClients } from '../../lib/use-all-clients';
 import { STATUS_EFFECT, type OrgStatus } from '../../lib/portfolio-view';
 import { BulkRunPanel } from './BulkRunPanel';
-import { ClientPicker } from './ClientPicker';
 
 const field = 'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-violet-400 focus:ring-4 focus:ring-violet-500/10 dark:border-slate-800 dark:bg-slate-900';
 const post = (path: string, body: unknown) => apiFetch<BulkRun>(path, { method: 'POST', body: JSON.stringify(body) });
@@ -17,48 +15,6 @@ const post = (path: string, body: unknown) => apiFetch<BulkRun>(path, { method: 
 export function useRefreshPortfolio() {
   const queryClient = useQueryClient();
   return () => { for (const key of ['portfolio', 'portfolio-all-clients', 'portfolio-team', 'portfolio-subscriptions', 'portfolio-report']) void queryClient.invalidateQueries({ queryKey: [key] }); };
-}
-
-const MAX_INVITATIONS = 200;
-
-/** Invite one or several people with ONE level of access to several clients at once. Each client applies its own rules (your rights there, who may hand out which role). */
-export function InvitePanel({ open, onClose, fixedIds }: { open: boolean; onClose: () => void; fixedIds?: string[] }) {
-  const refresh = useRefreshPortfolio();
-  const [raw, setRaw] = useState('');
-  const [role, setRole] = useState<'ANALYST' | 'ADMIN' | 'OWNER'>('ANALYST');
-  const [picked, setPicked] = useState<Set<string>>(new Set());
-  const parsed = useMemo(() => parseEmails(raw), [raw]);
-  const ids = useMemo(() => fixedIds ?? [...picked], [fixedIds, picked]);
-  const volume = parsed.valid.length * ids.length;
-  const ready = parsed.valid.length > 0 && parsed.invalid.length === 0 && ids.length > 0 && !overLimit(ids.length) && volume <= MAX_INVITATIONS;
-  const problem = parsed.invalid.length > 0 ? `Adresse${parsed.invalid.length > 1 ? 's' : ''} illisible${parsed.invalid.length > 1 ? 's' : ''} : ${parsed.invalid.join(', ')}` : volume > MAX_INVITATIONS ? `Au plus ${MAX_INVITATIONS} invitations par envoi (adresses × clients) : ${volume} demandées.` : '';
-  return (
-    <BulkRunPanel
-      open={open} onClose={onClose}
-      title="Inviter des collaborateurs sur plusieurs clients"
-      description="Chaque personne reçoit un e-mail par client, avec un lien personnel valable 7 jours. Aucun e-mail ne part avant votre confirmation."
-      ready={ready} formKey={JSON.stringify([parsed.valid, role, ids])}
-      run={(dryRun) => post('/portfolio/bulk/invite', { organizationIds: ids, emails: parsed.valid, role, dryRun })}
-      applyLabel={`Envoyer ${volume} invitation${volume > 1 ? 's' : ''}`}
-      onApplied={refresh}
-    >
-      <div>
-        <label htmlFor="bulk-invite-emails" className="text-xs font-bold text-slate-900 dark:text-slate-100">Adresses e-mail</label>
-        <p className="text-[11px] text-slate-600 dark:text-slate-400">Une par ligne, ou séparées par des virgules (25 au plus).</p>
-        <textarea id="bulk-invite-emails" rows={3} value={raw} onChange={(e) => setRaw(e.target.value)} aria-invalid={Boolean(problem)} aria-describedby={problem ? 'bulk-invite-problem' : undefined} placeholder={'marie.dupont@cabinet.fr\njean.martin@cabinet.fr'} className={`${field} mt-1`} />
-        {problem && <p id="bulk-invite-problem" className="mt-1 text-xs text-rose-700 dark:text-rose-300">{problem}</p>}
-      </div>
-      <div>
-        <label htmlFor="bulk-invite-role" className="text-xs font-bold text-slate-900 dark:text-slate-100">Niveau d’accès</label>
-        <select id="bulk-invite-role" value={role} onChange={(e) => setRole(e.target.value as typeof role)} className={`${field} mt-1`}>
-          <option value="ANALYST">Analyste — consulte</option>
-          <option value="ADMIN">Administrateur — gère (réservé aux titulaires de « Gérer les rôles »)</option>
-          <option value="OWNER">Propriétaire — tous les droits (réservé aux titulaires de « Gérer les rôles »)</option>
-        </select>
-      </div>
-      {fixedIds ? <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700 dark:bg-slate-800/60 dark:text-slate-300">{fixedIds.length} client{fixedIds.length > 1 ? 's' : ''} sélectionné{fixedIds.length > 1 ? 's' : ''}.</p> : <ClientPicker selected={picked} onChange={setPicked} />}
-    </BulkRunPanel>
-  );
 }
 
 const STATUS_CHOICES: Array<{ to: OrgStatus; label: string }> = [{ to: 'SUSPENDED', label: 'Suspendre' }, { to: 'ARCHIVED', label: 'Archiver' }, { to: 'ACTIVE', label: 'Réactiver' }];

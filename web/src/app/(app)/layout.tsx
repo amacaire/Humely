@@ -16,6 +16,7 @@ import { OrgAvatar } from '../../components/OrgAvatar';
 import { NotificationBell } from '../../components/NotificationBell';
 import { ThemeToggle } from '../../components/ThemeToggle';
 import { QuickStartButton } from '../../components/QuickStartButton';
+import { TOOL_BUTTON, TOOL_ICON } from '../../components/nav/topbar-styles';
 import { QuickStartDialog } from '../../components/QuickStartDialog';
 import { HumelyLogo } from '../../components/brand/HumelyLogo';
 import { AssistantWidget } from '../../components/assistant/AssistantWidget';
@@ -128,28 +129,31 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     if (next) router.push(homePath(next.permissions));
   }
 
+  // The course studio's editor uses the whole width; the top bar follows the page.
+  const wideContent = /^\/formations\/[^/]+\/edit$/.test(pathname);
   // One block, rendered twice: as the permanent desktop sidebar and inside the mobile drawer.
   const sidebar = (onNavigate?: () => void) => (
     <>
-      <div className="flex h-[72px] shrink-0 items-center justify-center border-b border-slate-100 px-6 dark:border-slate-800">
+      <div className="flex h-16 shrink-0 items-center justify-center border-b border-slate-100 px-6 dark:border-slate-800">
         <Link href={homePath(user?.permissions)} onClick={onNavigate} className="flex items-center gap-2.5 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-violet-400">
-          <HumelyLogo height={42} priority className="dark:hidden" />
-          <HumelyLogo height={42} variant="white" className="hidden dark:block" />
+          <HumelyLogo height={38} priority className="dark:hidden" />
+          <HumelyLogo height={38} variant="white" className="hidden dark:block" />
         </Link>
       </div>
       <SidebarNav pathname={pathname} can={hasPermission} isPlatformAdmin={Boolean(user?.isPlatformAdmin)} onNavigate={onNavigate} />
+      {/* Pinned under the navigation, which scrolls on its own above it: the organisation you are working in, and (with several) the way to change. */}
       <div className="shrink-0 border-t border-slate-100 p-3 dark:border-slate-800">
         {admin ? (
-          <div className="flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50/70 px-2.5 py-2 dark:border-amber-900/60 dark:bg-amber-950/30">
-            <ShieldHalf size={18} aria-hidden className="shrink-0 text-amber-600 dark:text-amber-400" />
-            <span className="min-w-0 flex-1"><span className="block truncate text-xs font-semibold text-slate-800 dark:text-slate-200">{t('Console d’administration')}</span><span className="text-[10px] text-slate-500 dark:text-slate-400">{t('Toutes les organisations')}</span></span>
+          <div className="flex items-center gap-3 rounded-lg bg-amber-50/70 px-2 py-2 dark:bg-amber-950/30">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"><ShieldHalf size={18} strokeWidth={1.75} aria-hidden /></span>
+            <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-semibold leading-5 text-slate-900 dark:text-slate-100">{t('Console d’administration')}</span><span className="block text-xs leading-4 text-slate-500 dark:text-slate-400">{t('Toutes les organisations')}</span></span>
           </div>
         ) : showOrgSwitcher ? (
           <OrgSwitcher organizations={myOrganizations ?? []} currentOrgId={orgId} currentOrgName={orgName} canCreate={Boolean(user?.canCreateOrganizations)} onSwitch={handleSwitch} placement="above" />
         ) : (
-          <div className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 py-2 dark:border-slate-700 dark:bg-slate-800/50">
+          <div className="flex items-center gap-3 rounded-lg px-2 py-2" title={orgName}>
             <OrgAvatar id={orgId} name={orgName} logoUrl={organization?.logoUrl} />
-            <span className="min-w-0 flex-1"><span className="block truncate text-xs font-semibold text-slate-800 dark:text-slate-200">{orgName}</span><span className="text-[10px] text-slate-600 dark:text-slate-400">{t('Organisation')}</span></span>
+            <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-semibold leading-5 text-slate-900 dark:text-slate-100">{orgName}</span><span className="block text-xs leading-4 text-slate-500 dark:text-slate-400">{t('Organisation')}</span></span>
           </div>
         )}
       </div>
@@ -160,30 +164,35 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     <ProductTourProvider enabled={!admin}>
     <div className="min-h-screen bg-[#f7f8fc] text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <a href="#contenu" className="sr-only z-[100] rounded-lg bg-white px-4 py-2 text-xs font-semibold text-violet-700 shadow-lg focus:not-sr-only focus:fixed focus:left-4 focus:top-4 dark:bg-slate-900 dark:text-violet-300">{t('Aller au contenu')}</a>
-      <aside className="fixed inset-y-0 left-0 z-30 hidden h-screen w-[250px] flex-col border-r border-slate-200/80 bg-white lg:flex dark:border-slate-800 dark:bg-slate-900">{sidebar()}</aside>
+      <aside className="fixed inset-y-0 left-0 z-30 hidden h-screen w-64 flex-col border-r border-slate-200/80 bg-white lg:flex dark:border-slate-800 dark:bg-slate-900">{sidebar()}</aside>
       <MobileNavDrawer open={menuOpen} onClose={() => setMenuOpen(false)}>{sidebar(() => setMenuOpen(false))}</MobileNavDrawer>
-      <main className="min-w-0 lg:pl-[250px]">
-        <header className="sticky top-0 z-20 flex h-[72px] items-center justify-between gap-3 border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur-xl md:px-8 dark:border-slate-800 dark:bg-slate-900/90">
-          <div className="flex min-w-0 shrink-0 items-center gap-3">
-            <button type="button" onClick={() => setMenuOpen(true)} aria-label={t('Ouvrir le menu')} aria-haspopup="dialog" aria-expanded={menuOpen} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-600 outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-violet-400 lg:hidden dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"><Menu size={18} aria-hidden /></button>
+      <main className="min-w-0 lg:pl-64">
+        {/* One solid bar, 64 px, on the same gutter and the same maximum width as the page under it, so the search starts where the content starts. */}
+        <header className="sticky top-0 z-20 h-16 border-b border-slate-200/70 bg-white dark:border-slate-800 dark:bg-slate-900">
+          <div className={`mx-auto flex h-full items-center gap-3 px-4 md:px-8 ${wideContent ? '' : 'max-w-[1450px]'}`}>
+            <button type="button" onClick={() => setMenuOpen(true)} aria-label={t('Ouvrir le menu')} aria-haspopup="dialog" aria-expanded={menuOpen} className={`${TOOL_BUTTON} lg:hidden`}><Menu {...TOOL_ICON} aria-hidden /></button>
+            {admin ? (
+              <div className="ml-auto flex shrink-0 items-center gap-2">
+                <ThemeToggle />
+                <span className="hidden text-sm text-slate-600 sm:inline dark:text-slate-300">{userLabel}</span>
+                <button type="button" onClick={logout} className="inline-flex h-10 items-center gap-2 rounded-lg px-3 text-sm font-medium text-slate-700 outline-none transition-colors hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-violet-400 dark:text-slate-200 dark:hover:bg-slate-800"><LogOut size={16} strokeWidth={1.75} aria-hidden />{t('Se déconnecter')}</button>
+              </div>
+            ) : (
+              <>
+                {/* The search takes the room the tools leave, up to a comfortable field; on a phone it is a button that unfolds over the bar. */}
+                <TopbarSearch />
+                <div className="ml-auto flex shrink-0 items-center gap-1 md:gap-1.5">
+                  {/* The quick start sets the organisation up: only for those who can (its completion needs organization.settings.manage). */}
+                  {hasPermission('organization.settings.manage') && <QuickStartButton onOpen={() => setWelcomeOpen(true)} />}
+                  <ThemeToggle />
+                  <NotificationBell />
+                  {/* The tools on one side of this line, the account on the other. */}
+                  <span aria-hidden className="mx-1 hidden h-6 w-px bg-slate-200 md:block dark:bg-slate-700" />
+                  <UserMenu name={userLabel} role={user?.role} avatarDataUrl={user ? memberAvatars[user.id] : null} onLogout={logout} />
+                </div>
+              </>
+            )}
           </div>
-          {admin ? (
-            <div className="flex shrink-0 items-center gap-3">
-              <ThemeToggle />
-              <span className="hidden text-sm text-slate-500 sm:inline dark:text-slate-400">{userLabel}</span>
-              <button type="button" onClick={logout} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 px-3 text-sm font-semibold text-slate-700 outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-violet-400 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"><LogOut size={15} aria-hidden />{t('Se déconnecter')}</button>
-            </div>
-          ) : (
-            <div className="flex min-w-0 flex-1 items-center justify-end gap-3">
-              {/* The search takes the room the buttons leave (up to a wide field), right next to the quick start. */}
-              <TopbarSearch />
-              {/* The quick start sets the organisation up: only for those who can (its completion needs organization.settings.manage). */}
-              {hasPermission('organization.settings.manage') && <QuickStartButton onOpen={() => setWelcomeOpen(true)} />}
-              <ThemeToggle />
-              <NotificationBell />
-              <UserMenu name={userLabel} role={user?.role} avatarDataUrl={user ? memberAvatars[user.id] : null} onLogout={logout} />
-            </div>
-          )}
         </header>
         {/* A client switched off by its owner (suspended or archived): told to EVERY member, on every page — they would otherwise meet closed modules without knowing why. */}
         {!admin && organization?.status && organization.status !== 'ACTIVE' && (
@@ -209,7 +218,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           </div>
         )}
         {!admin && <ReadOnlyBanner />}
-        <div id="contenu" tabIndex={-1} className={`mx-auto px-4 py-6 outline-none md:px-8 md:py-9 ${/^\/formations\/[^/]+\/edit$/.test(pathname) ? 'max-w-none' : 'max-w-[1450px]'}`}>{denied ? <AccessDenied /> : children}</div>
+        <div id="contenu" tabIndex={-1} className={`mx-auto px-4 py-6 outline-none md:px-8 md:py-9 ${wideContent ? 'max-w-none' : 'max-w-[1450px]'}`}>{denied ? <AccessDenied /> : children}</div>
       </main>
       {/* Reopened from the quick-start button: closing it only hides the dialog, no setup state is changed. */}
       <QuickStartDialog open={!admin && welcomeOpen && hasPermission('organization.settings.manage')} onStart={() => setWelcomeOpen(false)} onClose={() => setWelcomeOpen(false)} starting={false} notice={returnState.connected ? (returnState.provider === 'google' ? t('Votre annuaire Google Workspace est relié. Vous pouvez maintenant importer vos collaborateurs.') : t('Votre annuaire Microsoft 365 est relié. Vous pouvez maintenant importer vos collaborateurs.')) : undefined} connectError={returnState.error} connectErrorProvider={returnState.provider} />

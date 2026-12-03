@@ -46,11 +46,6 @@ export class UpdateUserDto {
   scopedGroupIds?: string[] | null;
 }
 
-export class SetDistributorAccessDto {
-  @IsBoolean()
-  canDistribute!: boolean;
-}
-
 export class SetMultiTenantAccessDto {
   @IsBoolean()
   canCreateOrganizations!: boolean;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_FILTERS, activityLabel, campaignStatusLabel, createdLabel, riskText, statusActions, hasActiveFilters, subscriptionLine, toQueryString, toneOf, visibleSignals, type Filters, type PortfolioItem } from './portfolio-view';
+import { DEFAULT_FILTERS, riskCell, activityLabel, campaignStatusLabel, createdLabel, riskText, statusActions, hasActiveFilters, subscriptionLine, toQueryString, toneOf, visibleSignals, type Filters, type PortfolioItem } from './portfolio-view';
 
 const f = (over: Partial<Filters> = {}): Filters => ({ ...DEFAULT_FILTERS, ...over });
 
@@ -99,5 +99,58 @@ describe('statusActions and campaignStatusLabel', () => {
   it('words campaign statuses, and leaves an unknown one as it is', () => {
     expect(campaignStatusLabel('FAILED')).toBe('En échec');
     expect(campaignStatusLabel('SOMETHING_NEW')).toBe('SOMETHING_NEW');
+  });
+});
+
+import { needsAttention, situationSignals, subscriptionCell } from './portfolio-view';
+
+describe('subscriptionCell', () => {
+  const now = new Date('2026-12-01T10:00:00Z');
+  const base = { status: null, plan: null, billing: null, trialEndsAt: null, currentPeriodEnd: null };
+  it('says nothing to someone who is not told the subscription', () => {
+    expect(subscriptionCell(null, now)).toBeNull();
+  });
+  it('an ended trial and a late payment do not share a tone', () => {
+    expect(subscriptionCell({ ...base, state: 'TRIAL_ENDED', trialEndsAt: '2026-10-21T00:00:00Z' }, now)).toMatchObject({ label: 'Essai terminé', tone: 'warn' });
+    expect(subscriptionCell({ ...base, state: 'PAYMENT_LATE', currentPeriodEnd: '2026-11-25T00:00:00Z' }, now)).toMatchObject({ label: 'Paiement en retard', tone: 'bad' });
+  });
+  it('no subscription is not an incident', () => {
+    expect(subscriptionCell({ ...base, state: 'NONE' }, now)).toEqual({ label: 'Sans abonnement', detail: null, tone: 'muted' });
+  });
+  it('counts the days of a trial, and says the last one', () => {
+    expect(subscriptionCell({ ...base, state: 'TRIAL', trialEndsAt: '2026-12-20T09:00:00Z' }, now)?.detail).toBe('19 jours restants');
+    expect(subscriptionCell({ ...base, state: 'TRIAL_ENDING', trialEndsAt: '2026-12-01T20:00:00Z' }, now)?.detail).toBe('dernier jour');
+  });
+  it('gives the offer and the renewal of a subscriber', () => {
+    const cell = subscriptionCell({ ...base, state: 'SUBSCRIBED', plan: 'pro', billing: 'monthly', currentPeriodEnd: '2026-12-10T00:00:00Z' }, now);
+    expect(cell?.tone).toBe('good');
+    expect(cell?.detail).toMatch(/^Pro mensuel · renouvellement le 10/);
+  });
+});
+
+describe('situationSignals', () => {
+  const signal = (code: string) => ({ code, severity: 'warning' as const, label: code });
+  it('leaves the subscription to its own cell', () => {
+    expect(situationSignals([signal('PAYMENT_LATE'), signal('CAMPAIGN_FAILED'), signal('TRIAL_ENDED'), signal('DORMANT')]).map((s) => s.code)).toEqual(['CAMPAIGN_FAILED', 'DORMANT']);
+  });
+  it('needsAttention reads the API signals', () => {
+    expect(needsAttention({ attention: [] })).toBe(false);
+    expect(needsAttention({ attention: [signal('DORMANT')] })).toBe(true);
+  });
+});
+
+describe('the risk of a client in the list', () => {
+  const risk = (over: Partial<NonNullable<PortfolioItem['risk']>> = {}): PortfolioItem['risk'] => ({ score: 62.4, level: 'HIGH', trend: 'DETERIORATING', change30d: 9, calculatedOn: '2026-12-03', ...over });
+  it('writes nothing for a client without a figure — never a zero', () => {
+    expect(riskCell(null)).toBeNull();
+  });
+  it('says the score, its level in words, and what moved over 30 days', () => {
+    expect(riskCell(risk())).toEqual({ score: 62, level: 'Élevé', tone: 'bad', move: 'en hausse : +9 pts en 30 j' });
+    expect(riskCell(risk({ score: 30, level: 'LOW', trend: 'IMPROVING', change30d: -6 }))).toMatchObject({ level: 'Faible', tone: 'good', move: 'en baisse : -6 pts en 30 j' });
+  });
+  it('says nothing about a stable or unmeasurable trend, and does not invent points for a move under one', () => {
+    expect(riskCell(risk({ trend: 'STABLE', change30d: 0 }))?.move).toBeNull();
+    expect(riskCell(risk({ trend: 'INSUFFICIENT_DATA', change30d: null }))?.move).toBeNull();
+    expect(riskCell(risk({ trend: 'DETERIORATING', change30d: 0.4 }))?.move).toBe('en dégradation');
   });
 });

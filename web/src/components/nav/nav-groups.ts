@@ -1,4 +1,4 @@
-import { BarChart3, FishingHook, GraduationCap, Radar, ShieldAlert, Trophy, Users, type LucideIcon } from 'lucide-react';
+import { FileChartColumn, FishingHook, Gauge, GraduationCap, ShieldCheck, Trophy, Users, type LucideIcon } from 'lucide-react';
 import { tx } from '../../lib/i18n';
 
 export type NavLeaf = {
@@ -17,10 +17,14 @@ export type NavLeaf = {
 /** The products Humely sells separately; a group belongs to one of them (see GROUP_MODULE). */
 export type ProductModule = 'SIMULATOR' | 'TRAINING' | 'RISK' | 'SENTINEL';
 
+/** The two zones of the sidebar under the dashboard: the four products Humely sells ("Modules"), then what cuts across them (people, reports, the league). */
+export type NavZone = 'modules' | 'workspace';
+
 export type NavGroup = {
   id: 'simulator' | 'academy' | 'league' | 'risk' | 'sentinel' | 'people' | 'insights';
   label: string;
   icon: LucideIcon;
+  zone: NavZone;
   leaves: NavLeaf[];
 };
 
@@ -34,6 +38,7 @@ export type NavGroup = {
 export const NAV_GROUPS: NavGroup[] = [
   {
     id: 'simulator',
+    zone: 'modules',
     label: tx('Simulateur'),
     icon: FishingHook,
     leaves: [
@@ -48,6 +53,7 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     id: 'academy',
+    zone: 'modules',
     label: tx('Académie'),
     icon: GraduationCap,
     leaves: [
@@ -67,8 +73,9 @@ export const NAV_GROUPS: NavGroup[] = [
     // Split by question so that no page carries everything: the state (overview), what to do (actions), who (people, groups), and what
     // comes from outside (breaches). The employee and group profiles live under their list's URL and are owned by it.
     id: 'risk',
+    zone: 'modules',
     label: tx('Risque humain'),
-    icon: ShieldAlert,
+    icon: Gauge,
     leaves: [
       { label: tx('Vue d’ensemble'), href: '/risk', permission: 'risk.view' },
       { label: tx('Actions prioritaires'), href: '/risk/actions', permission: 'risk.view', feature: 'risk.detail' },
@@ -80,8 +87,9 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     // The identity security posture: accounts of the directories themselves (Microsoft 365, Active Directory), read-only. Distinct from the human risk above, which is about behaviours.
     id: 'sentinel',
+    zone: 'modules',
     label: tx('Sentinel'),
-    icon: Radar,
+    icon: ShieldCheck,
     leaves: [
       { label: tx('Vue d’ensemble'), href: '/sentinel', permission: 'sentinel.view' },
       { label: tx('Constats'), href: '/sentinel/findings', permission: 'sentinel.view' },
@@ -94,6 +102,7 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     id: 'people',
+    zone: 'workspace',
     label: tx('Employés'),
     icon: Users,
     leaves: [
@@ -103,8 +112,9 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     id: 'insights',
+    zone: 'workspace',
     label: tx('Rapports'),
-    icon: BarChart3,
+    icon: FileChartColumn,
     leaves: [
       { label: tx('Posture globale'), href: '/reports', permission: 'reports.view' },
     ],
@@ -113,6 +123,7 @@ export const NAV_GROUPS: NavGroup[] = [
     // The competition and progression hub — its own area, independent from the Académie (which it feeds and is fed by). One page:
     // it collapses to a plain link. The badges catalogue is reached from the league itself, so it is not a page of its own.
     id: 'league',
+    zone: 'workspace',
     label: tx('Cyber League'),
     icon: Trophy,
     leaves: [{ label: tx('Cyber League'), href: '/gamification', permission: 'gamification.view', alsoActiveFor: ['/achievements'] }],

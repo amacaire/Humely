@@ -1,7 +1,8 @@
 // Pure (Vitest-testable): the rules of the "Créer une organisation" form — what is a valid name, where a new organisation is by default, how the
 // time zone follows the country. The API validates the same things (api/src/organizations/dto.ts); this only spares a round trip.
 import { COUNTRY_DEFAULT_TIME_ZONE, countryForTimeZone, isTimeZone } from './geo';
-import { tr } from './i18n';
+import { tr, tx } from './i18n';
+import { fold } from './palette-match';
 
 export const ORGANIZATION_NAME_MIN = 2;
 export const ORGANIZATION_NAME_MAX = 120;
@@ -39,3 +40,35 @@ export function timezoneAfterCountry(country: string, current: string, chosenByH
 }
 
 export const timezoneError = (zone: string): string | null => (isTimeZone(zone) ? null : tr('Choisissez un fuseau de la liste (ex. Europe/Paris).'));
+
+/** The owner's address: same shape the invitation accepts (no list, no display name). Empty is fine: the invitation is optional. */
+const OWNER_EMAIL = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]{2,}$/;
+export const ownerEmailValid = (raw: string): boolean => OWNER_EMAIL.test(raw.trim().toLowerCase());
+export const ownerEmailError = (raw: string): string | null => (raw.trim() && !ownerEmailValid(raw) ? tr('Adresse e-mail illisible.') : null);
+
+/** The countries matching what was typed (name, accents and case aside — "cote" finds "Côte d’Ivoire"); the whole list when nothing is typed. */
+export function filterCountries<T extends { label: string }>(options: T[], query: string): T[] {
+  const needle = fold(query.trim());
+  return needle ? options.filter((o) => fold(o.label).includes(needle)) : options;
+}
+
+/**
+ * What "reprendre les réglages d'un client" brings, and what it never does — the two lists the form shows, mirroring the API's allow-list
+ * (api/src/organizations/organization-template.ts: buildTemplatePatch). A setting the model has left at its defaults is not copied either.
+ */
+export const TEMPLATE_COPIED: string[] = [
+  tx('Horaires d’envoi'),
+  tx('Formation (sans les cours obligatoires)'),
+  tx('Confidentialité des chiffres'),
+  tx('Cyber League'),
+  tx('Double authentification'),
+  tx('Assistant Humely'),
+];
+export const TEMPLATE_NEVER: string[] = [
+  tx('Employés'),
+  tx('Accès et membres'),
+  tx('Contacts'),
+  tx('Réglages d’envoi (SMTP)'),
+  tx('Annuaires connectés'),
+  tx('Campagnes et contenus'),
+];

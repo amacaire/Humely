@@ -27,6 +27,12 @@ const TILE: Record<Severity, string> = {
   ACTION: 'bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
   INFO: 'bg-violet-50 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300',
 };
+/** In the bell's panel the icon has no tile: it is a quiet glyph, coloured only when the notification needs someone. */
+const GLYPH: Record<Severity, string> = {
+  CRITICAL: 'text-rose-600 dark:text-rose-400',
+  ACTION: 'text-amber-600 dark:text-amber-400',
+  INFO: 'text-slate-400 dark:text-slate-500',
+};
 const KICKER: Record<Severity, string> = {
   CRITICAL: 'text-rose-700 dark:text-rose-300',
   ACTION: 'text-amber-800 dark:text-amber-300',
@@ -70,15 +76,15 @@ export function NotificationRow({ notification, onOpen, onToggleRead, onArchiveO
   const archiveShort = archived ? t('Remettre') : t('Traitée');
 
   return (
-    <li className="group relative before:absolute before:bottom-0 before:left-[4rem] before:right-4 before:h-px before:bg-slate-100 last:before:hidden dark:before:bg-slate-800">
-      <div className={`relative flex items-start gap-3 py-3 pl-5 pr-4 transition-colors duration-300 motion-reduce:transition-none ${unread ? 'bg-violet-50/60 hover:bg-violet-50 dark:bg-violet-500/[0.08] dark:hover:bg-violet-500/[0.12]' : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'}`}>
+    <li className={`group relative before:absolute before:bottom-0 before:right-4 before:h-px before:bg-slate-100 last:before:hidden dark:before:bg-slate-800 ${compact ? 'before:left-12 before:opacity-60' : 'before:left-[4rem]'}`}>
+      <div className={`relative flex items-start gap-3 py-3 pl-5 pr-4 transition-colors duration-300 motion-reduce:transition-none ${unread && !compact ? 'bg-violet-50/60 hover:bg-violet-50 dark:bg-violet-500/[0.08] dark:hover:bg-violet-500/[0.12]' : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'}`}>
         {/* The unread mark sits in the left margin, out of the text: it is always there to scan down, and fades when the notification is read. */}
-        <span aria-hidden className={`absolute left-2 top-[1.6rem] h-2 w-2 rounded-full bg-violet-600 transition-all duration-300 motion-reduce:transition-none dark:bg-violet-400 ${unread ? 'scale-100 opacity-100' : 'scale-50 opacity-0'}`} />
-        <span aria-hidden className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${TILE[notification.severity]}`}><Icon size={16} /></span>
+        <span aria-hidden className={`absolute left-2 ${compact ? 'top-[1.35rem] h-1.5 w-1.5' : 'top-[1.6rem] h-2 w-2'} rounded-full bg-violet-600 transition-all duration-300 motion-reduce:transition-none dark:bg-violet-400 ${unread ? 'scale-100 opacity-100' : 'scale-50 opacity-0'}`} />
+        <span aria-hidden className={`mt-0.5 flex shrink-0 items-center justify-center ${compact ? `h-6 w-6 ${GLYPH[notification.severity]}` : `h-8 w-8 rounded-lg ${TILE[notification.severity]}`}`}><Icon size={compact ? 17 : 16} strokeWidth={compact ? 1.75 : 2} /></span>
 
         <div className="min-w-0 flex-1">
           <p className="flex items-center justify-between gap-3 text-xs leading-5">
-            <span className={`flex min-w-0 items-center gap-1.5 font-semibold ${KICKER[notification.severity]}`}>
+            <span className={`flex min-w-0 items-center gap-1.5 ${compact && notification.severity === 'INFO' ? 'font-normal' : 'font-semibold'} ${KICKER[notification.severity]}`}>
               <span className="truncate">{kicker}</span>
               {grouped && <span aria-label={t('{count} fois', { count: notification.eventCount })} className="shrink-0 rounded-full bg-slate-200 px-1.5 text-[11px] font-bold leading-4 text-slate-700 dark:bg-slate-700 dark:text-slate-200">{grouped}</span>}
             </span>
@@ -91,11 +97,11 @@ export function NotificationRow({ notification, onOpen, onToggleRead, onArchiveO
               type="button"
               onClick={() => onOpen(notification)}
               aria-describedby={hasDetail ? descId : undefined}
-              className={`flex w-full items-start gap-1.5 text-left outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-violet-400 ${unread ? 'font-semibold text-slate-950 dark:text-white' : 'font-medium text-slate-800 dark:text-slate-200'}`}
+              className={`flex w-full items-start gap-1.5 text-left outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-violet-400 ${unread ? 'font-semibold text-slate-950 dark:text-white' : compact ? 'font-normal text-slate-600 dark:text-slate-400' : 'font-medium text-slate-800 dark:text-slate-200'}`}
             >
               <span className="sr-only">{stateLabel(notification)} </span>
               <span className="line-clamp-2 min-w-0 flex-1 break-words">{title}</span>
-              {leads && <ChevronRight size={15} aria-hidden className="mt-[3px] shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-violet-600 motion-reduce:transition-none dark:text-slate-500 dark:group-hover:text-violet-300" />}
+              {leads && !compact && <ChevronRight size={15} aria-hidden className="mt-[3px] shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-violet-600 motion-reduce:transition-none dark:text-slate-500 dark:group-hover:text-violet-300" />}
             </button>
           </h4>
 

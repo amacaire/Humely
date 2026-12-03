@@ -33,3 +33,13 @@ describe('organisation time zone helpers', () => {
     expect(options.find((o) => o.value === 'BE')?.label).toBe('Belgique');
   });
 });
+
+describe('summer time', () => {
+  it('knows which zones change their offset during the year', async () => {
+    const { zoneObservesDst } = await import('./geo');
+    expect(zoneObservesDst('Europe/Paris', 2026)).toBe(true);
+    expect(zoneObservesDst('America/New_York', 2026)).toBe(true);
+    expect(zoneObservesDst('Asia/Tokyo', 2026)).toBe(false);
+    expect(zoneObservesDst('UTC', 2026)).toBe(false);
+  });
+});

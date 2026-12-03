@@ -53,3 +53,27 @@ describe('timezoneError', () => {
     expect(timezoneError('')).toMatch(/fuseau/);
   });
 });
+
+describe('owner e-mail, countries, and what a model brings', () => {
+  it('accepts an empty owner (the invitation is optional) and one plain address, nothing else', async () => {
+    const { ownerEmailError, ownerEmailValid } = await import('./organization-form');
+    expect(ownerEmailError('')).toBeNull();
+    expect(ownerEmailError('   ')).toBeNull();
+    expect(ownerEmailError('direction@client.fr')).toBeNull();
+    expect(ownerEmailError(' Direction@Client.FR ')).toBeNull();
+    for (const bad of ['direction', 'a@b', 'a@b.c', 'a b@client.fr', 'a@client.fr, b@client.fr', 'Jane <a@client.fr>']) expect(ownerEmailValid(bad)).toBe(false);
+  });
+  it('finds a country by what is typed, accents and case aside', async () => {
+    const { filterCountries } = await import('./organization-form');
+    const list = [{ label: 'France' }, { label: 'Côte d’Ivoire' }, { label: 'États-Unis' }, { label: 'Allemagne' }];
+    expect(filterCountries(list, 'cote').map((c) => c.label)).toEqual(['Côte d’Ivoire']);
+    expect(filterCountries(list, 'ETATS').map((c) => c.label)).toEqual(['États-Unis']);
+    expect(filterCountries(list, '  ')).toHaveLength(4);
+    expect(filterCountries(list, 'zzz')).toEqual([]);
+  });
+  it('never lists an employee, an access or a contact among what is copied', async () => {
+    const { TEMPLATE_COPIED, TEMPLATE_NEVER } = await import('./organization-form');
+    for (const never of ['Employés', 'Accès et membres', 'Contacts', 'Réglages d’envoi (SMTP)']) { expect(TEMPLATE_NEVER).toContain(never); expect(TEMPLATE_COPIED).not.toContain(never); }
+    expect(TEMPLATE_COPIED).toContain('Assistant Humely');
+  });
+});

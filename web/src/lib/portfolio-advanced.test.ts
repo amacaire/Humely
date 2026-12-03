@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { curlExample, formatMoney, groupByBatch, keyState, ruleSentence, statementCsv, thresholdProblem, tierSentence, viewsLabel, type ActivityItem, type Statement } from './portfolio-advanced';
+import { curlExample, formatMoney, keyState, ruleSentence, statementCsv, thresholdProblem, tierSentence, viewsLabel, type Statement } from './portfolio-advanced';
 
 describe('API keys', () => {
   it('words a key\'s state; a revoked or expired key is never usable', () => {
@@ -63,16 +63,6 @@ describe('alert rules', () => {
     expect(thresholdProblem('RISK_ABOVE', null)).not.toBeNull();
     expect(thresholdProblem('PAYMENT_LATE', null)).toBeNull();
   });
-});
-
-const item = (id: string, batchId: string | null): ActivityItem => ({ id, action: 'X', createdAt: '2026-11-05T10:00:00Z', clientId: 'c', clientName: 'C', resourceType: null, batchId, detail: {} });
-describe('the journal', () => {
-  it('folds consecutive lines of the same batch, leaves the others alone', () => {
-    const groups = groupByBatch([item('1', 'b1'), item('2', 'b1'), item('3', null), item('4', 'b1'), item('5', 'b2')]);
-    expect(groups.map((g) => g.items.map((i) => i.id))).toEqual([['1', '2'], ['3'], ['4'], ['5']]);
-    expect(groupByBatch([])).toEqual([]);
-  });
-  it('gives each group a distinct key', () => { const g = groupByBatch([item('1', 'b1'), item('3', null), item('4', 'b1')]); expect(new Set(g.map((x) => x.key)).size).toBe(3); });
 });
 
 describe('shares', () => {
