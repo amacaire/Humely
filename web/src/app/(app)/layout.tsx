@@ -161,7 +161,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <ProductTourProvider enabled={!admin}>
+    <ProductTourProvider enabled={!admin} menu={{ open: menuOpen, setOpen: setMenuOpen }}>
     <div className="min-h-screen bg-[#f7f8fc] text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <a href="#contenu" className="sr-only z-[100] rounded-lg bg-white px-4 py-2 text-xs font-semibold text-violet-700 shadow-lg focus:not-sr-only focus:fixed focus:left-4 focus:top-4 dark:bg-slate-900 dark:text-violet-300">{t('Aller au contenu')}</a>
       <aside className="fixed inset-y-0 left-0 z-30 hidden h-screen w-64 flex-col border-r border-slate-200/80 bg-white lg:flex dark:border-slate-800 dark:bg-slate-900">{sidebar()}</aside>

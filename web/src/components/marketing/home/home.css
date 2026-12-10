@@ -1,0 +1,231 @@
+/* Homepage art direction: "Encre & signal". Paper and night-ink stages, one signature violet, Geist for display
+   and Geist Mono for indices and labels. Only the homepage loads this file. */
+@layer components {
+
+.hm {
+  --hm-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  font-feature-settings: 'ss01', 'cv11';
+}
+
+/* ---------- Type ---------- */
+.hm-h1 {
+  font-size: clamp(2.6rem, 6vw, 4.9rem);
+  line-height: 0.98;
+  letter-spacing: -0.048em;
+  font-weight: 600;
+  text-wrap: balance;
+}
+.hm-h2 {
+  font-size: clamp(2.15rem, 4.6vw, 4.1rem);
+  line-height: 1.02;
+  letter-spacing: -0.042em;
+  font-weight: 600;
+  text-wrap: balance;
+}
+.hm-h2--sm { font-size: clamp(1.9rem, 3.4vw, 3rem); }
+.hm-h2--md { font-size: clamp(2rem, 3.7vw, 3.35rem); line-height: 1.04; }
+.hm-eyebrow {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.hm-lead { font-size: clamp(1.05rem, 1.35vw, 1.2rem); line-height: 1.7; }
+/* SplitText line masks: keep descenders visible inside the mask. */
+.hm-line { padding-bottom: 0.06em; margin-bottom: -0.06em; }
+
+/* ---------- Buttons and links ---------- */
+.hm-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+  min-height: 3rem; padding: 0.8rem 1.6rem; border-radius: 9999px;
+  font-weight: 600; font-size: 0.975rem; letter-spacing: -0.01em;
+  transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  outline: none;
+}
+.hm-btn:focus-visible { box-shadow: 0 0 0 3px #fff, 0 0 0 5px #7c3aed; }
+.hm-btn svg { transition: transform 0.25s var(--hm-ease); }
+.hm-btn:hover svg { transform: translateX(3px); }
+.hm-btn-primary { background: #7c3aed; color: #fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 10px 30px -12px rgb(124 58 237 / 0.7); }
+.hm-btn-primary:hover { background: #6d28d9; }
+.hm-btn-rose { background: #e11d48; color: #fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 10px 30px -12px rgb(225 29 72 / 0.6); }
+.hm-btn-rose:hover { background: #be123c; }
+.hm-btn-rose:focus-visible { box-shadow: 0 0 0 3px #fff, 0 0 0 5px #e11d48; }
+.hm-btn-sky { background: #0369a1; color: #fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 10px 30px -12px rgb(3 105 161 / 0.6); }
+.hm-btn-sky:hover { background: #075985; }
+.hm-btn-sky:focus-visible { box-shadow: 0 0 0 3px #fff, 0 0 0 5px #0369a1; }
+.hm-tone-sky .hd-cta { background: #0369a1; }
+.hm-tone-sky .hd-cta:hover { background: #075985; }
+.hm-tone-sky .hd-cta:focus-visible { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #0369a1; }
+.hm-btn-amber { background: #b45309; color: #fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 10px 30px -12px rgb(180 83 9 / 0.55); }
+.hm-btn-amber:hover { background: #92400e; }
+.hm-btn-amber:focus-visible { box-shadow: 0 0 0 3px #fff, 0 0 0 5px #b45309; }
+.hm-tone-amber .hd-cta { background: #b45309; }
+.hm-tone-amber .hd-cta:hover { background: #92400e; }
+.hm-tone-amber .hd-cta:focus-visible { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #b45309; }
+.hm-tone-rose .hd-cta { background: #e11d48; }
+.hm-tone-rose .hd-cta:hover { background: #be123c; }
+.hm-tone-rose .hd-cta:focus-visible { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #e11d48; }
+.hm-btn-ghost { color: #fff; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.28); }
+.hm-btn-ghost:hover { background: rgb(255 255 255 / 0.08); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.5); }
+.hm-btn-ghost:focus-visible { box-shadow: 0 0 0 3px #100e2b, 0 0 0 5px #c4b5fd; }
+.hm-btn-outline { color: #100e2b; background: #fff; box-shadow: inset 0 0 0 1px #d9d6ec; }
+.hm-btn-outline:hover { box-shadow: inset 0 0 0 1px #100e2b; }
+.hm-btn-light { background: #fff; color: #100e2b; }
+.hm-btn-light:hover { background: #ede9fe; }
+.hm-link {
+  font-weight: 600; color: #6d28d9;
+  text-decoration: underline; text-decoration-color: rgb(109 40 217 / 0.3); text-underline-offset: 4px; text-decoration-thickness: 1px;
+  transition: text-decoration-color 0.2s ease, color 0.2s ease;
+}
+.hm-link:hover { text-decoration-color: currentColor; }
+.hm-link--light { color: #c4b5fd; text-decoration-color: rgb(196 181 253 / 0.35); }
+.hm-link--rose { color: #be123c; text-decoration-color: rgb(190 18 60 / 0.3); }
+.hm-link--sky { color: #0369a1; text-decoration-color: rgb(3 105 161 / 0.3); }
+.hm-link--amber { color: #b45309; text-decoration-color: rgb(180 83 9 / 0.3); }
+.hm-round-btn {
+  display: flex; height: 3rem; width: 3rem; flex-shrink: 0; align-items: center; justify-content: center;
+  border-radius: 9999px; background: #fff; color: #100e2b; box-shadow: inset 0 0 0 1px #e7e5f5; outline: none;
+  transition: box-shadow 0.2s ease;
+}
+.hm-round-btn:hover { box-shadow: inset 0 0 0 1px #100e2b; }
+.hm-round-btn:focus-visible { box-shadow: 0 0 0 3px rgb(124 58 237 / 0.35), inset 0 0 0 1px #7c3aed; }
+
+/* Chapter index under the hero and product markers: a hairline that turns to the product colour on hover. */
+.hm-index-link { position: relative; transition: background-color 0.3s ease; }
+.hm-index-link::before {
+  content: ''; position: absolute; left: 0; right: 0; top: -1px; height: 2px;
+  background: var(--accent); transform: scaleX(0); transform-origin: left; transition: transform 0.5s var(--hm-ease);
+}
+.hm-index-link:hover::before, .hm-index-link:focus-visible::before { transform: scaleX(1); }
+.hm-index-link:focus-visible { outline: 2px solid #7c3aed; outline-offset: 4px; }
+
+/* ---------- Hero ---------- */
+.hm-hero-grid {
+  background-image:
+    linear-gradient(rgb(255 255 255 / 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(255 255 255 / 0.045) 1px, transparent 1px);
+  background-size: 88px 88px;
+  background-position: center top;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 45%, transparent 85%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 45%, transparent 85%);
+}
+.hm-sim-grid {
+  background-image:
+    linear-gradient(rgb(225 29 72 / 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(225 29 72 / 0.055) 1px, transparent 1px);
+  background-size: 72px 72px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, transparent 92%);
+  mask-image: linear-gradient(to bottom, #000 0%, transparent 92%);
+}
+.hm-stage { perspective: 1800px; perspective-origin: 50% 0%; }
+/* Risque humain: a graduated scale, the instrument's ruler (minor ticks every 12 px, major every 120 px). */
+.hm-risk-ruler {
+  background-image:
+    linear-gradient(to right, rgb(146 64 14 / 0.28) 0 1px, transparent 1px),
+    linear-gradient(to right, rgb(146 64 14 / 0.14) 0 1px, transparent 1px);
+  background-size: 120px 22px, 12px 9px;
+  background-repeat: repeat-x;
+  background-position: left bottom, left bottom;
+}
+.hm-risk-grid {
+  background-image: linear-gradient(rgb(146 64 14 / 0.06) 1px, transparent 1px);
+  background-size: 100% 96px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, transparent 85%);
+  mask-image: linear-gradient(to bottom, #000 0%, transparent 85%);
+}
+.hm-subnav a[aria-current='true'] { color: #100e2b; background: #fff; box-shadow: inset 0 0 0 1px var(--subnav-ring, rgb(146 64 14 / 0.25)); }
+.hm-subnav { scrollbar-width: none; }
+.hm-subnav::-webkit-scrollbar { display: none; }
+/* Threshold diagram: a person measured, or not yet enough of them. */
+.hm-dot { display: inline-block; height: 0.9rem; width: 0.9rem; border-radius: 9999px; }
+/* NIS2: the matrix detail and its product chips come in on each selection. */
+@keyframes hm-matrix-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.hm-matrix-in { animation: hm-matrix-in 0.35s var(--hm-ease) both; }
+.hm-matrix-chip { animation: hm-matrix-in 0.4s var(--hm-ease) both; }
+/* NIS2: the hero's margin notes, ruled like a document's margin. */
+.hm-nis-margin { background-image: linear-gradient(to right, transparent calc(100% - 1px), rgb(124 58 237 / 0.18) 0); }
+.hm-ref { font-family: var(--font-geist-mono), ui-monospace, monospace; font-size: 0.75rem; letter-spacing: 0.02em; }
+@media (prefers-reduced-motion: reduce) { .hm-matrix-in, .hm-matrix-chip { animation: none; } }
+/* Sensibilisation: ruled paper, a notebook's lines in sky, fading out. */
+.hm-sen-lines {
+  background-image: repeating-linear-gradient(to bottom, transparent 0 43px, rgb(3 105 161 / 0.075) 43px 44px);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, transparent 88%);
+  mask-image: linear-gradient(to bottom, #000 0%, transparent 88%);
+}
+/* A phone around a real capture: a plain bezel, nothing drawn over the screen. */
+.hm-phone { padding: 6px; border-radius: 2rem; background: #100e2b; box-shadow: 0 40px 70px -30px rgb(16 14 43 / 0.55), inset 0 0 0 1px rgb(255 255 255 / 0.08); }
+.hm-phone > div { overflow: hidden; border-radius: 1.65rem; background: #fff; }
+.hm-sweep { transform-origin: left center; }
+.hm-hero-ring { box-shadow: 0 0 0 4px rgb(3 105 161 / 0.28); }
+/* Formats player: the active panel cross-fades in. */
+.hm-fmt-panel { opacity: 0; transform: translateY(12px); transition: opacity 0.4s ease, transform 0.6s var(--hm-ease); }
+.hm-fmt-panel[data-on='true'] { opacity: 1; transform: none; }
+.hm-fmt-tabs { scrollbar-width: none; }
+.hm-fmt-tabs::-webkit-scrollbar { display: none; }
+.hm-fmt-tab:focus-visible { box-shadow: 0 0 0 2px #100e2b, 0 0 0 4px #7dd3fc; }
+@media (prefers-reduced-motion: reduce) { .hm-fmt-panel { transition: none; transform: none; } }
+
+.hm-tilt { transform-style: preserve-3d; transform-origin: 50% 0%; }
+
+/* First frame of the intro, only while the motion script is expected (html[data-hm="pending"], set before paint).
+   The failsafe animation shows everything after 2.5 s if the script never runs. */
+@keyframes hm-failsafe { to { opacity: 1; visibility: visible; } }
+html[data-hm='pending'] [data-hero-in],
+html[data-hm='pending'] [data-hero-title],
+html[data-hm='pending'] [data-header-in] {
+  opacity: 0;
+  animation: hm-failsafe 0s linear 2.5s forwards;
+}
+
+/* ---------- Loop ---------- */
+.hm-draw { stroke-dasharray: 1; stroke-dashoffset: 0; }
+/* The loop: resting state is the readable diagram; `.is-scroll` (desktop with motion) turns it into a sticky scrolled stage. */
+.hm-lp-node { fill: #a78bfa; }
+[data-loop].is-scroll { height: 470vh; }
+/* Phone: the side labels run vertically along the circuit, so the diagram can be framed tighter and read larger. */
+.hm-lp-v { display: none; font-size: 30px; }
+@media (max-width: 1023px) {
+  .hm-lp-side, .hm-lp-idx { display: none; }
+  .hm-lp-v { display: inline; }
+}
+[data-loop].is-scroll [data-lp-sticky] { position: sticky; top: 0; height: 100vh; }
+[data-loop].is-scroll .hm-lp-steps { position: relative; height: 11rem; }
+[data-loop].is-scroll .hm-lp-step { position: absolute; inset: 0 0 auto 0; margin: 0; }
+/* Labels knock the rings out behind them, so a line never runs through a word. */
+.hm-knock { paint-order: stroke; stroke: #100e2b; stroke-width: 12px; stroke-linejoin: round; }
+
+/* ---------- Journey (scroll storytelling) ---------- */
+.hm-jdots { background-image: radial-gradient(rgb(16 14 43 / 0.08) 1px, transparent 1px); background-size: 22px 22px; }
+.hm-jind { background: rgb(16 14 43 / 0.14); transition: background-color 0.4s ease; }
+.hm-jlabel { opacity: 0; transform: translateY(6px); transition: opacity 0.35s ease, transform 0.45s var(--hm-ease); }
+[data-active='0'] [data-j-label='0'], [data-active='1'] [data-j-label='1'], [data-active='2'] [data-j-label='2'], [data-active='3'] [data-j-label='3'] { opacity: 1; transform: none; }
+[data-active='0'] [data-j-ind='0'],
+[data-active='1'] [data-j-ind='0'], [data-active='1'] [data-j-ind='1'],
+[data-active='2'] [data-j-ind='0'], [data-active='2'] [data-j-ind='1'], [data-active='2'] [data-j-ind='2'],
+[data-active='3'] [data-j-ind] { background: #7c3aed; }
+@media (min-width: 1024px) {
+  html[data-hm='running'] .hm-jstep { opacity: 0.28; transition: opacity 0.5s ease; }
+  html[data-hm='running'] .hm-jstep.is-active { opacity: 1; }
+}
+
+/* ---------- Pins on captures ---------- */
+.hm-pin {
+  position: absolute; display: flex; height: 2rem; width: 2rem; align-items: center; justify-content: center;
+  translate: -50% -50%;
+  border-radius: 9999px; background: #7c3aed; color: #fff; font: 600 0.8rem/1 var(--font-geist-mono), monospace;
+  box-shadow: 0 0 0 5px rgb(124 58 237 / 0.22), 0 8px 20px -6px rgb(76 29 149 / 0.6);
+}
+
+/* ---------- Motion-only niceties ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  .hm-frame { will-change: auto; }
+  .hm-card-lift { transition: transform 0.5s var(--hm-ease), box-shadow 0.5s var(--hm-ease); }
+  .hm-card-lift:hover { transform: translateY(-4px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-hm='pending'] [data-hero-in],
+  html[data-hm='pending'] [data-hero-title],
+  html[data-hm='pending'] [data-header-in] { opacity: 1; animation: none; }
+}
+}

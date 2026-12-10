@@ -174,7 +174,7 @@ export default function TrainingSettingsPage() {
               <span aria-hidden className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"><Send size={20} /></span>
               <div className="min-w-0 flex-1">
                 <h3 className="text-[15px] font-semibold text-slate-950 dark:text-slate-100">{t('Rappel ponctuel')}</h3>
-                <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600 dark:text-slate-400">{t('Envoie le rappel tout de suite, une seule fois, aux mêmes personnes que l’envoi automatique — sans attendre sa prochaine échéance. Rien n’est planifié.')}</p>
+                <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600 dark:text-slate-400">{t('Envoie le rappel tout de suite, une seule fois, aux mêmes personnes que l’envoi automatique — sans attendre sa prochaine échéance. Rien n’est planifié. Une personne déjà relancée dans les dernières 24 heures est laissée de côté.')}</p>
                 <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
                   <button type="button" disabled={!canManage || !oneOff.allowed || remindNow.isPending} onClick={() => setConfirmRemind(true)} aria-describedby={oneOff.reason ? 'training-remind-now-reason' : undefined} className={quietButton}>
                     <Send size={16} aria-hidden />{remindNow.isPending ? t('Envoi en cours…') : t('Envoyer le rappel maintenant')}

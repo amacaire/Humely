@@ -10,10 +10,14 @@ export type Zxcvbn = (password: string) => { score: 0 | 1 | 2 | 3 | 4; guessesLo
 /** `start`/`end` are positions in the password (never its characters). */
 export type PasswordMatch = { pattern: string; dictionaryName?: string; l33t?: boolean; reversed?: boolean; start?: number; end?: number };
 export type PasswordEstimate = { guessesLog10: number; matches: PasswordMatch[] };
-export type StrengthProfile = 'full' | 'lite';
+export type StrengthProfile = 'full' | 'lite' | 'interactive';
 // `lite` keeps the most common passwords and words only (small enough for a landing page); `full` adds names and Wikipedia lists.
+// `interactive` is `full` with the l33t exploration capped (public password tester, recomputed as the visitor types): zxcvbn-ts tries up to 100
+// substitution combinations by default, which costs up to ~1.2 s on a 16-character string of symbols; 12 brings the worst case near 150 ms with
+// the same level, estimate and findings on the reference set (P@ssw0rd2026!, Tr0ub4dour&3, S0leil!2026…). The product's own measurements keep the default.
 const LITE_DICTIONARIES = new Set(['passwords-common', 'commonWords-fr', 'commonWords-en']);
 const engines: Partial<Record<StrengthProfile, Promise<Zxcvbn>>> = {};
+export const INTERACTIVE_L33T_MAX = 12;
 
 /** Loads zxcvbn-ts and its dictionaries once, only when needed (keeps them out of every other page's bundle). */
 export function loadEngine(profile: StrengthProfile): Promise<Zxcvbn> {
@@ -27,7 +31,8 @@ export function loadEngine(profile: StrengthProfile): Promise<Zxcvbn> {
     const factory = new core.ZxcvbnFactory({
       translations: en.translations,
       graphs: common.adjacencyGraphs,
-      dictionary: Object.fromEntries(Object.entries({ ...common.dictionary, ...fr.dictionary, ...en.dictionary }).filter(([name]) => profile === 'full' || LITE_DICTIONARIES.has(name))),
+      dictionary: Object.fromEntries(Object.entries({ ...common.dictionary, ...fr.dictionary, ...en.dictionary }).filter(([name]) => profile !== 'lite' || LITE_DICTIONARIES.has(name))),
+      ...(profile === 'interactive' ? { l33tMaxSubstitutions: INTERACTIVE_L33T_MAX } : {}),
     });
     return ((password: string) => factory.check(password)) as unknown as Zxcvbn;
   })();

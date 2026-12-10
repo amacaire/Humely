@@ -1,244 +1,220 @@
-import { Activity, BarChart3, BookOpen, Bot, FileBarChart, FishingHook, GraduationCap, HelpCircle, LayoutDashboard, ListChecks, Mail, MousePointerClick, Radar, Rocket, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Trophy, UserPlus, Users, Workflow, type LucideIcon } from 'lucide-react';
+import { Compass, type LucideIcon } from 'lucide-react';
 import { FOOTER_ITEMS, HOME_ITEM, visibleItems } from '../components/nav/nav-config';
 import { tx } from './i18n';
-import { visibleGroups, type NavGroup, type ProductModule } from '../components/nav/nav-groups';
+import { NAV_GROUPS, visibleGroups, type NavGroup, type ProductModule } from '../components/nav/nav-groups';
 
 /**
- * The guided tour of the product. The steps are NOT a fixed list: each one is shown only if the member can open what it presents
- * (the same permission and locked-module rules as the menu), so the tour never talks about a page the member cannot reach.
- * Each step answers three questions, in this order: what it is for (`purpose`), what you can do with it (`points`), why it is
- * worth it (`benefit`). Steps are grouped in chapters, so a long visit stays navigable: a chapter can be skipped or jumped to.
+ * The guided tour of the product. It follows the sidebar, entry by entry and in the sidebar's own order: what the menu shows from top to
+ * bottom is what the tour presents from first step to last (then the two tools that float outside the menu). Nothing is hard-wired to a
+ * page list: the steps are built from the same navigation model and the same permission and locked-module rules as the menu, so the tour
+ * never talks about a page the member cannot open, and never drifts from the menu when it changes.
+ *
+ * A step is one of three kinds:
+ *  - `welcome`: the opening card;
+ *  - `module`: one entry of the menu, lit in the menu. It says what the module is for and lists its pages, in the menu's order;
+ *  - `action`: the one essential gesture of a module, lit in the page itself (create a campaign, add employees).
+ * The copy is short on purpose: a title that says the value, one or two sentences, and at most five rows.
  */
 
-export type TourChapterId = 'start' | 'people' | 'simulate' | 'train' | 'measure' | 'manage';
-export type TourAccent = 'violet' | 'sky' | 'rose' | 'emerald' | 'indigo' | 'amber' | 'fuchsia' | 'teal' | 'cyan';
+export type TourChapterId = 'welcome' | 'dashboard' | NavGroup['id'] | 'footer' | 'handy';
+export type TourStepKind = 'welcome' | 'module' | 'action';
+/** Where the lit element lives: `menu` (the sidebar, which is a drawer on small screens) or `page` (the content, the top bar, floating tools). */
+export type TourRegion = 'menu' | 'page';
 
-/** `from`/`to`: the colourful header; `ring`: the halo around the lit element; `solid`: the button (white text stays readable on it). */
-export const ACCENTS: Record<TourAccent, { from: string; to: string; ring: string; solid: string }> = {
-  violet: { from: '#7c3aed', to: '#4338ca', ring: '#8b5cf6', solid: '#6d28d9' },
-  sky: { from: '#0284c7', to: '#1d4ed8', ring: '#38bdf8', solid: '#0369a1' },
-  rose: { from: '#e11d48', to: '#ea580c', ring: '#fb7185', solid: '#be123c' },
-  emerald: { from: '#059669', to: '#0f766e', ring: '#34d399', solid: '#047857' },
-  indigo: { from: '#4f46e5', to: '#7e22ce', ring: '#818cf8', solid: '#4338ca' },
-  amber: { from: '#d97706', to: '#c2410c', ring: '#fbbf24', solid: '#b45309' },
-  fuchsia: { from: '#c026d3', to: '#6d28d9', ring: '#e879f9', solid: '#a21caf' },
-  teal: { from: '#0f766e', to: '#0e7490', ring: '#2dd4bf', solid: '#0f766e' },
-  cyan: { from: '#0891b2', to: '#2563eb', ring: '#22d3ee', solid: '#0e7490' },
-};
-
-export const CHAPTERS: Record<TourChapterId, { label: string; accent: TourAccent }> = {
-  start: { label: tx('Prise en main'), accent: 'violet' },
-  people: { label: tx('Vos équipes'), accent: 'sky' },
-  simulate: { label: tx('Simuler'), accent: 'rose' },
-  train: { label: tx('Former'), accent: 'emerald' },
-  measure: { label: tx('Mesurer'), accent: 'indigo' },
-  manage: { label: tx('Piloter'), accent: 'teal' },
-};
+export type TourRow = { label: string; text: string };
 
 export type TourStep = {
   /** Stable, [a-z0-9-]{1,40}: it is what the server remembers (api/src/me/dto.ts#SaveMyTourDto). */
   id: string;
+  kind: TourStepKind;
   chapter: TourChapterId;
-  accent: TourAccent;
-  title: string;
-  /** What it is for. */
-  purpose: string;
-  /** What you can do with it. */
-  points: string[];
-  /** Why it is worth it. */
-  benefit: string;
+  /** The chapter's name and icon (the menu's own, so that the tour speaks the menu's language). */
+  chapterLabel: string;
   icon: LucideIcon;
-  /** Three smaller icons floating in the header: the things this area deals with. */
-  sparks: [LucideIcon, LucideIcon, LucideIcon];
+  title: string;
+  body: string;
+  /** The pages of the module, in the menu's order (module steps only). */
+  rows: TourRow[];
   /** The page to be on; the tour opens it. Absent: the step stays where the person is. */
   route?: string;
-  /** `data-tour` values of what to light up, in order of preference (a page element first, the menu entry as a fallback). None: a card in the middle. */
+  /** `data-tour` values of what to light up, in order of preference. None: a card in the middle. */
   targets: string[];
-  /** The menu group to hold open so that its entries can be lit (without touching what the person chose to fold). */
+  region: TourRegion;
+  /** The menu group to hold open so that its pages are visible (without touching what the person chose to fold). */
   focusGroup?: NavGroup['id'];
-  /** Skipped, rather than shown unlit, when nothing is found to light up (the assistant can be switched off by the organization). */
+  /** Passed over, instead of shown unlit, when nothing is found to light up (the assistant can be switched off by the organization). */
   optional?: boolean;
 };
 
-type Draft = Omit<TourStep, 'accent'> & { accent?: TourAccent };
-const step = (draft: Draft): TourStep => ({ ...draft, accent: draft.accent ?? CHAPTERS[draft.chapter].accent });
-
-/** The `data-tour` of a menu entry, and of the folded header of its group when it has become a single link. */
+/** The `data-tour` of a menu page, of a whole menu group (header and pages), and of the pinned footer of the menu. */
 export const leafTarget = (href: string) => `leaf:${href}`;
-/** The entry itself; its group's header only stands in when the group has collapsed to a single link (see `buildTourSteps`). */
-const nav = (href: string, group: NavGroup['id']) => [leafTarget(href), `nav-${group}`];
+export const groupTarget = (id: NavGroup['id']) => `group:${id}`;
+export const FOOTER_TARGET = 'nav-footer';
+/** The `data-tour` value of a menu entry of the pinned footer (kept for the sidebar). */
+export const FOOTER_TOUR_ID: Record<string, string> = { '/settings/organization': 'nav-settings', '/help': 'nav-help' };
 
-const WELCOME = step({
-  id: 'welcome', chapter: 'start', title: tx('Bienvenue sur Humely'),
-  purpose: tx('Humely réduit le risque de phishing dans votre organisation en répétant quatre gestes : simuler une attaque, former, mesurer, recommencer.'),
-  points: [], benefit: '', icon: Sparkles, sparks: [FishingHook, GraduationCap, BarChart3], targets: [],
-});
+type ModuleCopy = {
+  title: string;
+  body: string;
+  /** The pages worth naming, by address; the label is the menu's own. A page the member cannot open is left out. */
+  rows: Array<[href: string, text: string]>;
+  /** The module's essential gesture, lit in its page. */
+  action?: { id: string; route: string; target: string; permission: string; title: string; body: string };
+};
 
-const DASH_SCORE = step({
-  id: 'dash-score', chapter: 'start', title: tx('Votre tableau de bord'), icon: LayoutDashboard, sparks: [ShieldCheck, Activity, BarChart3],
-  route: '/dashboard', targets: ['dash-score', 'dash-header'],
-  purpose: tx('Le point de départ de chaque visite : le score de vigilance de vos équipes, calculé d’après vos campagnes terminées. Tant que rien n’est lancé, il vous guide vers la première étape.'),
-  points: [tx('Comparer 7, 30 ou 90 jours avec les boutons de période.'), tx('Lire le score, sa tendance et la façon dont vos équipes réagissent face à un faux message : ignorer, cliquer ou signaler.')],
-  benefit: tx('En un coup d’œil, vous savez si l’effort de sensibilisation porte ses fruits, et vous pouvez le montrer à votre direction.'),
-});
+const MODULE_COPY: Record<NavGroup['id'], ModuleCopy> = {
+  simulator: {
+    title: tx('Testez les réflexes de vos équipes'),
+    body: tx('Une campagne envoie un faux e-mail de phishing et montre qui l’ouvre, qui clique et qui le signale. Chaque clic mène à une explication.'),
+    rows: [
+      ['/campaigns', tx('Créer, programmer et suivre vos simulations.')],
+      ['/automatisation', tx('Des simulations qui reviennent à intervalle régulier.')],
+      ['/campaigns/library', tx('Des scénarios prêts à l’emploi pour vos campagnes.')],
+      ['/phishing-reports', tx('Les vrais e-mails suspects signalés par vos équipes.')],
+      ['/simulation/reports', tx('Les résultats de chaque campagne.')],
+    ],
+    action: {
+      id: 'simulator-action', route: '/campaigns', target: 'camp-create', permission: 'campaigns.create',
+      title: tx('Créez votre première campagne'),
+      body: tx('Partez d’un modèle ou d’une page blanche, choisissez les destinataires, puis le moment de l’envoi. Rien ne part sans votre accord.'),
+    },
+  },
+  academy: {
+    title: tx('Formez vos équipes, un cours à la fois'),
+    body: tx('Les cours aident à repérer les pièges et à bien réagir. Vous les assignez, puis vous voyez qui les a terminés.'),
+    rows: [
+      ['/formations', tx('Le catalogue créé et mis à jour par Humely.')],
+      ['/formations/mes-cours', tx('Les cours que vous créez vous-même.')],
+      ['/formations/reports', tx('Qui a suivi quoi, et qui relancer.')],
+      ['/programs', tx('Des formations assignées automatiquement, à rythme régulier.')],
+    ],
+  },
+  risk: {
+    title: tx('Voyez où se concentre le risque'),
+    body: tx('Ce module indique où en est la maturité de vos équipes, pourquoi, et par où commencer. Le risque se mesure collectivement, pour accompagner et suivre les progrès.'),
+    rows: [
+      ['/risk', tx('L’état de la maturité, en quatre questions.')],
+      ['/risk/actions', tx('Quoi faire, et dans quel ordre.')],
+      ['/risk/employees', tx('Les personnes à accompagner en premier.')],
+      ['/risk/groups', tx('Comparer vos services et vos sites.')],
+      ['/risk/exposure', tx('Vos adresses repérées dans une fuite publique, si vous activez la détection.')],
+    ],
+  },
+  sentinel: {
+    title: tx('Surveillez la santé de vos comptes'),
+    body: tx('Sentinel analyse la sécurité de votre Microsoft 365 ou de votre Active Directory, en lecture seule. Humely ne modifie rien chez vous.'),
+    rows: [
+      ['/sentinel', tx('Ce qui est vérifié, et ce qui ne l’est pas.')],
+      ['/sentinel/findings', tx('Les failles repérées, classées par gravité.')],
+      ['/sentinel/recommendations', tx('Quoi corriger en premier, et pourquoi.')],
+      ['/sentinel/identities', tx('Les comptes sans double authentification, ou inactifs.')],
+    ],
+  },
+  people: {
+    title: tx('Les personnes que vous formez'),
+    body: tx('C’est la liste de celles et ceux qui reçoivent vos simulations et vos formations. Tant qu’elle est vide, rien ne peut partir.'),
+    rows: [
+      ['/employees', tx('Les fiches, leur historique et leur statut.')],
+      ['/employees/groups', tx('Des services ou des sites, pour cibler ou comparer.')],
+    ],
+    action: {
+      id: 'people-action', route: '/employees', target: 'emp-actions', permission: 'employees.create',
+      title: tx('Ajoutez vos employés'),
+      body: tx('Un par un, depuis un fichier CSV ou en connectant votre annuaire Microsoft 365 ou Google Workspace.'),
+    },
+  },
+  insights: {
+    title: tx('Suivez ce que vos actions changent'),
+    body: tx('Cette page résume la sécurité humaine de votre organisation, avec sa maturité, son évolution et les actions à prioriser. Le rapport direction s’exporte en PDF.'),
+    rows: [],
+  },
+  league: {
+    title: tx('Un peu de jeu pour progresser'),
+    body: tx('Les bons réflexes de vos équipes deviennent des saisons mensuelles, avec podium, classement et badges. La participation est volontaire, et rien ici ne mesure le risque.'),
+    rows: [],
+  },
+};
 
-const DASH_TODO = step({
-  id: 'dash-todo', chapter: 'start', title: tx('Ce qu’il y a à faire'), icon: ListChecks, sparks: [Rocket, Mail, UserPlus],
-  route: '/dashboard', targets: ['dash-todo'],
-  purpose: tx('Humely repère à votre place ce qui demande une décision, et vous indique par où commencer quand vous n’avez encore rien lancé.'),
-  points: [tx('Voir d’abord l’essentiel : campagne à terminer, signalement réel à examiner, prochaine étape de démarrage.'), tx('Cliquer sur une ligne pour arriver directement sur le bon écran.')],
-  benefit: tx('Vous n’avez pas besoin de fouiller le produit : la prochaine action utile est toujours devant vous.'),
-});
+const FOOTER_COPY: Record<string, string> = {
+  '/settings/organization': tx('Membres, rôles, envoi des e-mails, domaines et bouton « Signaler ».'),
+  '/help': tx('Des guides pas à pas et des réponses aux questions courantes.'),
+};
 
-const QUICKSTART = step({
-  id: 'quickstart', chapter: 'start', title: tx('Le démarrage rapide'), icon: Rocket, sparks: [Users, Mail, ShieldCheck], targets: ['quickstart'],
-  purpose: tx('La fusée en haut de l’écran ouvre les trois réglages à faire avant votre première simulation, dans une fenêtre guidée.'),
-  points: [tx('Ajouter vos collaborateurs, depuis un fichier ou votre annuaire Microsoft 365.'), tx('Régler l’envoi des e-mails pour que vos simulations arrivent bien.'), tx('Sécuriser votre propre compte avec la double authentification.')],
-  benefit: tx('Elle reste disponible à tout moment : un clic suffit pour voir ce qu’il reste à configurer.'),
-});
-
-const PEOPLE = step({
-  id: 'people', chapter: 'people', title: tx('Vos employés'), icon: Users, sparks: [UserPlus, Workflow, ShieldCheck],
-  route: '/employees', targets: ['emp-actions', ...nav('/employees', 'people')], focusGroup: 'people',
-  purpose: tx('La liste des personnes qui reçoivent vos simulations et vos formations. Rien ne part tant qu’elle n’est pas renseignée.'),
-  points: [tx('Ajouter quelqu’un à la main, importer un fichier CSV ou relier votre annuaire Microsoft 365.'), tx('Ouvrir une fiche pour voir l’historique d’une personne : clics, signalements, cours suivis.'), tx('Les ranger en groupes (services, sites) pour viser ou comparer.')],
-  benefit: tx('Plus la liste est juste, plus les chiffres sont fiables. Les départs sont archivés avec leur historique, et restaurables.'),
-});
-
-const CAMPAIGNS = step({
-  id: 'campaigns', chapter: 'simulate', title: tx('Vos campagnes'), icon: FishingHook, sparks: [Mail, MousePointerClick, ShieldCheck],
-  route: '/campaigns', targets: ['camp-create', ...nav('/campaigns', 'simulator')], focusGroup: 'simulator',
-  purpose: tx('Une campagne envoie un faux e-mail de phishing à des collaborateurs et observe qui l’ouvre, clique, saisit des identifiants ou le signale.'),
-  points: [tx('Créer une campagne de zéro, ou partir d’un modèle prêt à l’emploi.'), tx('Choisir qui la reçoit et quand elle part.'), tx('Suivre les résultats au fil de l’eau, puis les retrouver dans Rapports.')],
-  benefit: tx('Vous mesurez de vrais réflexes sans aucun danger : rien n’est envoyé tant que vous ne lancez pas, et chaque clic mène à une explication, pas à une sanction.'),
-});
-
-const LIBRARY = step({
-  id: 'library', chapter: 'simulate', title: tx('Les modèles de campagnes'), icon: BookOpen, sparks: [Mail, MousePointerClick, Sparkles],
-  route: '/campaigns/library', targets: nav('/campaigns/library', 'simulator'), focusGroup: 'simulator',
-  purpose: tx('Des simulations complètes, conçues par Humely : l’e-mail, la page qui s’affiche après le clic, les indices à repérer et le quiz.'),
-  points: [tx('Prévisualiser chaque simulation sans rien envoyer.'), tx('En choisir une pour préparer une campagne en quelques clics.'), tx('Retrouver vos propres e-mails et pages dans « Modèles d’e-mails » et « Pages de simulation ».')],
-  benefit: tx('Vous lancez une simulation crédible sans rien rédiger, et vous gardez la possibilité de la personnaliser.'),
-});
-
-const AUTOMATION = step({
-  id: 'automation', chapter: 'simulate', title: tx('L’automatisation'), icon: Workflow, sparks: [FishingHook, ListChecks, ShieldCheck],
-  route: '/automatisation', targets: nav('/automatisation', 'simulator'), focusGroup: 'simulator',
-  purpose: tx('Des programmes qui lancent des simulations à intervalle régulier, sans que vous ayez à y repenser.'),
-  points: [tx('Choisir le rythme et les groupes concernés.'), tx('Valider chaque proposition avant son envoi, et voir les retests déclenchés par un mauvais résultat.'), tx('Tout suspendre d’un seul geste pour l’organisation en cas de besoin.')],
-  benefit: tx('La sensibilisation devient continue, au lieu d’un événement annuel que tout le monde oublie.'),
-});
-
-const REPORTS_FROM_STAFF = step({
-  id: 'signalements', chapter: 'simulate', title: tx('Les signalements'), icon: ShieldAlert, sparks: [Mail, ShieldCheck, ListChecks],
-  route: '/phishing-reports', targets: nav('/phishing-reports', 'simulator'), focusGroup: 'simulator',
-  purpose: tx('Quand un employé signale avec le bouton « Signaler » un e-mail suspect qui n’est pas une simulation, il arrive ici.'),
-  points: [tx('Lire le message signalé et décider : vraie menace ou fausse alerte.'), tx('Savoir quelles attaques réelles visent votre organisation.')],
-  benefit: tx('Vos équipes deviennent un système d’alerte : une vraie attaque peut être repérée avant qu’elle ne fasse des dégâts.'),
-});
-
-const COURSES = step({
-  id: 'courses', chapter: 'train', title: tx('La bibliothèque de cours'), icon: GraduationCap, sparks: [BookOpen, Sparkles, ListChecks],
-  route: '/formations', targets: nav('/formations', 'academy'), focusGroup: 'academy',
-  purpose: tx('Des cours courts, créés et tenus à jour par Humely, pour apprendre à repérer les pièges et réagir.'),
-  points: [tx('Parcourir et prévisualiser le catalogue.'), tx('Assigner un cours à des personnes ou à des groupes, et suivre qui l’a terminé.'), tx('Créer vos propres cours dans « Mes formations », avec l’aide de l’assistant.')],
-  benefit: tx('Chacun apprend au bon moment, et vous voyez les résultats dans le rapport de formation.'),
-});
-
-const PROGRAMS = step({
-  id: 'programs', chapter: 'train', title: tx('Les programmes de formation'), icon: Workflow, sparks: [GraduationCap, ListChecks, Users],
-  route: '/programs', targets: nav('/programs', 'academy'), focusGroup: 'academy',
-  purpose: tx('Des programmes qui assignent des cours à un public selon un calendrier, comme l’automatisation le fait pour les simulations.'),
-  points: [tx('Choisir le public, les cours et le rythme.'), tx('Approuver chaque cycle avant que les formations ne soient assignées.'), tx('Tout suspendre d’un geste si besoin.')],
-  benefit: tx('La formation suit un rythme régulier sans que vous ayez à relancer chacun à la main.'),
-});
-
-const RISK = step({
-  id: 'risk', chapter: 'measure', title: tx('Le risque humain'), icon: ShieldAlert, sparks: [Activity, Users, ListChecks],
-  route: '/risk', targets: nav('/risk', 'risk'), focusGroup: 'risk',
-  purpose: tx('Où se concentre le risque dans votre organisation, pourquoi, et quelles actions mener en premier.'),
-  points: [tx('Suivre les actions prioritaires : quoi faire, dans quel ordre, pour combien de personnes.'), tx('Repérer les personnes et les groupes à accompagner, classés par priorité.'), tx('Savoir si des adresses professionnelles apparaissent dans une fuite de données publique, si vous activez cette détection.')],
-  benefit: tx('Vous concentrez vos efforts là où ils comptent, plutôt que de former tout le monde de la même façon.'),
-});
-
-const SENTINEL = step({
-  id: 'sentinel', chapter: 'measure', accent: 'cyan', title: tx('Sentinel'), icon: Radar, sparks: [ShieldCheck, Users, Activity],
-  route: '/sentinel', targets: nav('/sentinel', 'sentinel'), focusGroup: 'sentinel',
-  purpose: tx('La santé de sécurité des comptes de votre Microsoft 365 ou de votre Active Directory, en lecture seule : Humely ne modifie rien chez vous.'),
-  points: [tx('Repérer les comptes sans double authentification, inactifs ou aux droits trop larges.'), tx('Suivre des recommandations classées par priorité, avec ce qui les justifie.')],
-  benefit: tx('Vous voyez les failles que le phishing exploiterait, avant qu’elles ne soient utilisées.'),
-});
-
-const REPORTS = step({
-  id: 'reports', chapter: 'measure', title: tx('Les rapports'), icon: FileBarChart, sparks: [BarChart3, MousePointerClick, ListChecks],
-  route: '/reports', targets: nav('/reports', 'insights'), focusGroup: 'insights',
-  purpose: tx('La posture de sécurité humaine de toute l’organisation : maturité, évolution, effet de la sensibilisation et actions à prioriser.'),
-  points: [tx('Choisir la période et le groupe à analyser.'), tx('Relier simulations, formations et risque humain sans les mélanger.'), tx('Exporter le rapport direction en PDF.')],
-  benefit: tx('Vous disposez de preuves chiffrées à présenter à votre direction ou à vos auditeurs.'),
-});
-
-const LEAGUE = step({
-  id: 'league', chapter: 'measure', accent: 'amber', title: tx('La Cyber League'), icon: Trophy, sparks: [Sparkles, Users, ShieldCheck],
-  route: '/gamification', targets: ['nav-league', ...nav('/gamification', 'league')],
-  purpose: tx('Les bons réflexes de vos équipes transformés en saisons mensuelles, avec podium, classement et badges.'),
-  points: [tx('Voir qui se distingue et quels badges ont été gagnés.'), tx('Rien ne mesure le risque ici, et la participation au classement est volontaire.')],
-  benefit: tx('Un peu de jeu entretient l’envie de progresser, sans exposer ni sanctionner personne.'),
-});
-
-const ASSISTANT = step({
-  id: 'assistant', chapter: 'manage', accent: 'fuchsia', title: tx('Votre assistant'), icon: Bot, sparks: [Sparkles, BookOpen, Mail], targets: ['assistant'], optional: true,
-  purpose: tx('Un assistant intégré, toujours disponible en bas à droite, qui connaît votre organisation.'),
-  points: [tx('Lui poser une question, par exemple « Que dois-je prioriser en ce moment ? ».'), tx('Lui demander de résumer les résultats de votre dernière campagne.'), tx('Lui faire rédiger un brouillon de cours ou de modèle d’e-mail à relire.')],
-  benefit: tx('Il vous fait gagner du temps et vous gardez la main : ce qu’il prépare reste un brouillon jusqu’à ce que vous le validiez.'),
-});
-
-const SETTINGS = step({
-  id: 'settings', chapter: 'manage', title: tx('Configuration et aide'), icon: SlidersHorizontal, sparks: [Users, Mail, HelpCircle], targets: ['nav-settings'],
-  purpose: tx('Tous les réglages de votre organisation, regroupés au même endroit, et le centre d’aide juste en dessous.'),
-  points: [tx('Gérer les membres et leurs rôles : qui peut faire quoi.'), tx('Régler l’envoi des e-mails, vos domaines et le bouton « Signaler » d’Outlook.'), tx('Ouvrir le centre d’aide : guides pas à pas et réponses aux questions courantes.')],
-  benefit: tx('Ce qui se règle une seule fois est ici ; le reste du produit reste centré sur le suivi.'),
-});
-
-const HELP = step({
-  id: 'help', chapter: 'manage', title: tx('Le centre d’aide'), icon: HelpCircle, sparks: [BookOpen, Sparkles, ListChecks], targets: ['nav-help'],
-  purpose: tx('Des guides pas à pas et des réponses aux questions courantes, pour avancer sans attendre.'),
-  points: [tx('Chercher un sujet ou parcourir les catégories.'), tx('Ouvrir le guide qui correspond à la page où vous vous trouvez.')],
-  benefit: tx('Vous trouvez la réponse vous-même, au moment où vous en avez besoin.'),
-});
+const make = (step: Omit<TourStep, 'rows' | 'targets'> & Partial<Pick<TourStep, 'rows' | 'targets'>>): TourStep => ({ rows: [], targets: [], ...step });
 
 export type TourContext = { can: (permission: string) => boolean; locked?: ReadonlySet<ProductModule> };
 
 /**
- * The steps this member is shown, in the order of the product: setup first, then the loop simulate → train → measure, then
- * administration. A step needing a menu entry is kept only if that entry is visible and not locked for the organization.
+ * The steps this member is shown, in the order of the menu. A module is kept only if the member can open at least one of its pages and the
+ * organization has not switched it off; its rows are those of its pages the member can open.
  */
 export function buildTourSteps({ can, locked = new Set() }: TourContext): TourStep[] {
-  const open = new Set(visibleGroups(can, locked).flatMap(({ leaves }) => leaves.filter((l) => !l.locked).map((l) => l.href)));
-  const withEntry = (href: string, candidate: TourStep) => (open.has(href) ? [candidate] : []);
-  // A group with several entries shows each of them: the step lights its own entry, never the group's header. With a single entry the group is
-  // a plain link, and that link is what there is to light.
-  const entries = new Map(visibleGroups(can, locked).map(({ group, leaves }) => [group.id, leaves.filter((l) => !l.locked).length]));
-  const own = (candidate: TourStep): TourStep => (candidate.focusGroup && (entries.get(candidate.focusGroup) ?? 0) > 1 ? { ...candidate, targets: candidate.targets.filter((t) => t !== `nav-${candidate.focusGroup}`) } : candidate);
-  const canHome = !HOME_ITEM.permission || can(HOME_ITEM.permission);
-  const footer = visibleItems(FOOTER_ITEMS, can, false);
-  return [
-    WELCOME,
-    ...(canHome ? [DASH_SCORE, DASH_TODO] : []),
-    ...(can('organization.settings.manage') ? [QUICKSTART] : []),
-    ...withEntry('/employees', own(PEOPLE)),
-    ...withEntry('/campaigns', own(CAMPAIGNS)),
-    ...withEntry('/campaigns/library', own(LIBRARY)),
-    ...withEntry('/automatisation', own(AUTOMATION)),
-    ...withEntry('/phishing-reports', own(REPORTS_FROM_STAFF)),
-    ...withEntry('/formations', own(COURSES)),
-    ...withEntry('/programs', own(PROGRAMS)),
-    ...withEntry('/risk', own(RISK)),
-    ...withEntry('/sentinel', own(SENTINEL)),
-    ...withEntry('/reports', own(REPORTS)),
-    ...withEntry('/gamification', own(LEAGUE)),
-    ASSISTANT,
-    ...(footer.some((item) => item.href === '/settings/organization') ? [SETTINGS] : footer.some((item) => item.href === '/help') ? [HELP] : []),
+  const steps: TourStep[] = [
+    make({ id: 'welcome', kind: 'welcome', chapter: 'welcome', chapterLabel: tx('Visite guidée'), icon: Compass, title: tx('Bienvenue sur Humely'), body: tx('Faisons le tour ensemble, module par module, dans l’ordre de votre menu de gauche.'), region: 'page' }),
   ];
+
+  if (!HOME_ITEM.permission || can(HOME_ITEM.permission)) {
+    steps.push(make({
+      id: 'dashboard', kind: 'module', chapter: 'dashboard', chapterLabel: tx('Tableau de bord'), icon: HOME_ITEM.icon,
+      title: tx('Votre point de départ'),
+      body: tx('Le tableau de bord affiche le score de vigilance de vos équipes, calculé à partir de vos campagnes terminées. Tant que rien n’est lancé, il vous aide à démarrer.'),
+      // The score once there is something to measure; before that, the card that tells a new organization where to begin.
+      route: '/dashboard', targets: ['dash-score', 'dash-todo', 'dash-header'], region: 'page',
+    }));
+  }
+
+  // The menu draws the products first, then what cuts across them: the tour reads it the same way.
+  const groups = visibleGroups(can, locked);
+  const ordered = [...groups.filter(({ group }) => group.zone === 'modules'), ...groups.filter(({ group }) => group.zone === 'workspace')];
+  for (const { group, leaves } of ordered) {
+    const open = leaves.filter((leaf) => !leaf.locked);
+    if (open.length === 0) continue;
+    const copy = MODULE_COPY[group.id];
+    const openHrefs = new Set(open.map((leaf) => leaf.href));
+    // A group with one page is a plain link in the menu, written like its neighbours: that link is what there is to light, and there is nothing to list.
+    const single = leaves.length === 1;
+    const rows = single ? [] : copy.rows.filter(([href]) => openHrefs.has(href)).map(([href, text]) => ({ label: open.find((leaf) => leaf.href === href)!.label, text }));
+    steps.push(make({
+      id: group.id, kind: 'module', chapter: group.id, chapterLabel: group.label, icon: group.icon,
+      title: copy.title, body: copy.body, rows,
+      route: open[0].href, targets: single ? [`nav-${group.id}`] : [groupTarget(group.id), `nav-${group.id}`], region: 'menu', focusGroup: group.id,
+    }));
+    const action = copy.action;
+    if (action && can(action.permission) && openHrefs.has(action.route)) {
+      steps.push(make({
+        id: action.id, kind: 'action', chapter: group.id, chapterLabel: group.label, icon: group.icon,
+        title: action.title, body: action.body, route: action.route, targets: [action.target], region: 'page', focusGroup: group.id,
+      }));
+    }
+  }
+
+  const footer = visibleItems(FOOTER_ITEMS, can, false);
+  if (footer.length > 0) {
+    steps.push(make({
+      id: 'footer', kind: 'module', chapter: 'footer', chapterLabel: tx('Configuration et aide'), icon: footer[0].icon,
+      title: tx('Réglages et aide, en bas du menu'),
+      body: tx('Ces deux entrées restent épinglées en bas du menu, quelle que soit la page où vous vous trouvez.'),
+      rows: footer.filter((item) => FOOTER_COPY[item.href]).map((item) => ({ label: item.label, text: FOOTER_COPY[item.href] })),
+      targets: [FOOTER_TARGET], region: 'menu',
+    }));
+  }
+
+  // Outside the menu: the two tools that float over every page.
+  if (can('organization.settings.manage')) {
+    steps.push(make({
+      id: 'quickstart', kind: 'module', chapter: 'handy', chapterLabel: tx('À portée de main'), icon: Compass,
+      title: tx('Le démarrage rapide'),
+      body: tx('La fusée, en haut de l’écran, ouvre la mise en route. Elle vous aide à ajouter vos collaborateurs, à régler l’envoi des e-mails et, si vous le souhaitez, à sécuriser votre compte.'),
+      targets: ['quickstart'], region: 'page',
+    }));
+  }
+  steps.push(make({
+    id: 'assistant', kind: 'module', chapter: 'handy', chapterLabel: tx('À portée de main'), icon: Compass,
+    title: tx('Un assistant qui connaît vos résultats'),
+    body: tx('Posez-lui une question, demandez un résumé de votre dernière campagne ou un brouillon de cours. Ce qu’il prépare reste un brouillon tant que vous ne l’avez pas validé.'),
+    targets: ['assistant'], region: 'page', optional: true,
+  }));
+  return steps;
 }
 
 /** Where to pick the tour up: the step it stopped on, or — when that step no longer exists for this member — the beginning. */
@@ -247,82 +223,130 @@ export function resolveStartIndex(steps: readonly TourStep[], stepId: string | n
   return index < 0 ? 0 : index;
 }
 
-/** The `data-tour` value of a menu entry of the pinned footer. */
-export const FOOTER_TOUR_ID: Record<string, string> = { '/settings/organization': 'nav-settings', '/help': 'nav-help' };
+/** The menu's group ids in the order the sidebar draws them (products, then what cuts across them). */
+export const MENU_ORDER: NavGroup['id'][] = [...NAV_GROUPS.filter((g) => g.zone === 'modules'), ...NAV_GROUPS.filter((g) => g.zone === 'workspace')].map((g) => g.id);
 
-export type ChapterProgress = { id: TourChapterId; label: string; accent: TourAccent; first: number; count: number; /** Steps of this chapter already reached (0 = none). */ reached: number };
+/* ─── Progress ───────────────────────────────────────────────────────────────────────────────────────────────────────── */
 
-/** The chapters in order, each with where it starts, how many steps it has and how far the tour has gone through it. */
+export type ChapterProgress = { id: TourChapterId; label: string; first: number; count: number; /** Steps of this chapter already reached (0 = none). */ reached: number };
+
+/** The chapters in order (the welcome card is not one), each with where it starts, how many steps it has and how far the tour has gone through it. */
 export function chaptersOf(steps: readonly TourStep[], index: number): ChapterProgress[] {
   const chapters: ChapterProgress[] = [];
   steps.forEach((s, i) => {
+    if (s.kind === 'welcome') return;
     let chapter = chapters[chapters.length - 1];
-    if (!chapter || chapter.id !== s.chapter) { chapter = { id: s.chapter, label: CHAPTERS[s.chapter].label, accent: CHAPTERS[s.chapter].accent, first: i, count: 0, reached: 0 }; chapters.push(chapter); }
+    if (!chapter || chapter.id !== s.chapter) { chapter = { id: s.chapter, label: s.chapterLabel, first: i, count: 0, reached: 0 }; chapters.push(chapter); }
     chapter.count += 1;
     if (i <= index) chapter.reached += 1;
   });
   return chapters;
 }
 
-/** The first step of the next chapter, or null when this is the last one. */
-export function nextChapterStart(steps: readonly TourStep[], index: number): number | null {
-  const current = steps[index]?.chapter;
-  const next = steps.findIndex((s, i) => i > index && s.chapter !== current);
-  return next < 0 ? null : next;
+/** How long the visit is said to last: a step is read in about twelve seconds. */
+export function estimateMinutes(stepCount: number): number {
+  return Math.max(2, Math.round((stepCount * 12) / 60));
 }
 
-/* ─── Placement of the explanation card ──────────────────────────────────────────────────────────────────────────── */
+/* ─── Placement of the explanation card ──────────────────────────────────────────────────────────────────────────────── */
 
 export type Rect = { top: number; left: number; width: number; height: number };
 export type Size = { width: number; height: number };
 export type Side = 'right' | 'left' | 'bottom' | 'top';
-export type Placement = { side: Side; top: number; left: number; /** Where the pointer sits along the card's edge, from its start. */ pointer: number };
+export type Placement = { side: Side; x: number; y: number };
+
+export const MENU_ORDER_SIDES: readonly Side[] = ['right'];
+export const PAGE_ORDER_SIDES: readonly Side[] = ['bottom', 'top', 'right', 'left'];
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max));
 
 /**
- * The first side, in order of preference, where the card fits entirely on screen next to the element, centred on it and kept
- * `margin` away from the edges. Null when it fits nowhere: the interface then docks the card at the bottom of the screen rather
- * than covering the element or running off screen.
+ * The first side, in order of preference, where the card fits entirely on screen next to the element, centred on it and kept `margin` away
+ * from the edges. `prefer` (the side it had a moment ago) is tried first, so that a card does not flip sides while the element moves a few
+ * pixels. Null when it fits nowhere: the caller then moves it to the corner away from the element (`placeInCorner`).
  */
-export function computePlacement(target: Rect, card: Size, viewport: Size, options: { gap?: number; margin?: number; order?: Side[] } = {}): Placement | null {
-  const { gap = 18, margin = 12, order = ['right', 'bottom', 'left', 'top'] } = options;
+export function placeCard(target: Rect, card: Size, viewport: Size, options: { gap?: number; margin?: number; order?: readonly Side[]; prefer?: Side | null } = {}): Placement | null {
+  const { gap = 16, margin = 16, order = PAGE_ORDER_SIDES, prefer = null } = options;
+  const sides = prefer && order.includes(prefer) ? [prefer, ...order.filter((s) => s !== prefer)] : order;
   const centreX = target.left + target.width / 2;
   const centreY = target.top + target.height / 2;
-  for (const side of order) {
-    const fits = side === 'right' ? target.left + target.width + gap + card.width <= viewport.width - margin
-      : side === 'left' ? target.left - gap - card.width >= margin
-      : side === 'bottom' ? target.top + target.height + gap + card.height <= viewport.height - margin
-      : target.top - gap - card.height >= margin;
+  for (const side of sides) {
+    const fits = side === 'right' ? target.left + target.width + gap + card.width <= viewport.width - margin && card.height <= viewport.height - margin * 2
+      : side === 'left' ? target.left - gap - card.width >= margin && card.height <= viewport.height - margin * 2
+      : side === 'bottom' ? target.top + target.height + gap + card.height <= viewport.height - margin && card.width <= viewport.width - margin * 2
+      : target.top - gap - card.height >= margin && card.width <= viewport.width - margin * 2;
     if (!fits) continue;
     if (side === 'right' || side === 'left') {
-      if (card.height > viewport.height - margin * 2) continue;
-      const top = clamp(centreY - card.height / 2, margin, viewport.height - card.height - margin);
-      const left = side === 'right' ? target.left + target.width + gap : target.left - gap - card.width;
-      return { side, top, left, pointer: clamp(centreY - top, 24, card.height - 24) };
+      return { side, x: side === 'right' ? target.left + target.width + gap : target.left - gap - card.width, y: clamp(centreY - card.height / 2, margin, viewport.height - card.height - margin) };
     }
-    const left = clamp(centreX - card.width / 2, margin, viewport.width - card.width - margin);
-    const top = side === 'bottom' ? target.top + target.height + gap : target.top - gap - card.height;
-    return { side, top, left, pointer: clamp(centreX - left, 24, card.width - 24) };
+    return { side, x: clamp(centreX - card.width / 2, margin, viewport.width - card.width - margin), y: side === 'bottom' ? target.top + target.height + gap : target.top - gap - card.height };
   }
   return null;
 }
 
-/**
- * Where a wide card goes when the lit element is too wide for a card beside it: just below it, else just above it, else docked at the
- * bottom of the screen. `clear` says whether the card then leaves the element uncovered (false only for that last resort, which covers
- * part of the page). `minTop` keeps it clear of the sticky page header.
- */
-export function computeDock(target: Rect | null, cardHeight: number, viewport: Size, options: { minTop?: number; margin?: number; gap?: number } = {}): { top: number; clear: boolean } {
-  const { minTop = 84, margin = 16, gap = 16 } = options;
-  if (target) {
-    const below = target.top + target.height + gap;
-    if (below + cardHeight <= viewport.height - margin) return { top: below, clear: true };
-    const above = target.top - gap - cardHeight;
-    if (above >= minTop) return { top: above, clear: true };
-  }
-  return { top: Math.max(margin, viewport.height - cardHeight - margin), clear: target === null };
+/** The last resort when the card fits beside the element on no side (an element as big as the window): the corner of the window farthest from its centre. */
+export function placeInCorner(target: Rect, card: Size, viewport: Size, margin = 24): { x: number; y: number } {
+  const centreX = target.left + target.width / 2;
+  const centreY = target.top + target.height / 2;
+  const right = centreX < viewport.width / 2;
+  const bottom = centreY < viewport.height / 2;
+  return { x: Math.max(margin, right ? viewport.width - card.width - margin : margin), y: Math.max(margin, bottom ? viewport.height - card.height - margin : margin) };
 }
 
-/** Below this width the menu is a drawer, not a visible sidebar. The card then becomes a panel at the bottom of the screen (Tailwind `lg`). */
+/**
+ * The card as a panel on the edge of a small screen: at the bottom, unless the element would be covered there and the top is clear (then at the top).
+ * When neither side is clear, the side with more room (the least covered).
+ */
+export function placeSheet(target: Rect | null, card: Size, viewport: Size, margin = 12): { at: 'top' | 'bottom'; x: number; y: number } {
+  const roomBelow = target ? viewport.height - (target.top + target.height) : viewport.height;
+  const roomAbove = target ? target.top : viewport.height;
+  const need = card.height + margin;
+  const at = roomBelow >= need ? 'bottom' : roomAbove >= need ? 'top' : roomBelow >= roomAbove ? 'bottom' : 'top';
+  return { at, x: Math.round((viewport.width - card.width) / 2), y: at === 'top' ? margin : Math.max(margin, viewport.height - card.height - margin) };
+}
+
+/**
+ * How far to scroll the page so that an element of the content and its card are both comfortably on screen: nothing when they already are, else
+ * the element is brought up so that the element and its card, together, are centred (or the element sits at the top when they cannot both fit).
+ * Positive = scroll down.
+ */
+export function scrollDeltaFor(target: Rect, card: Size, viewport: Size, options: { topInset?: number; gap?: number; margin?: number; order?: readonly Side[] } = {}): number {
+  const { topInset = 88, gap = 16, margin = 16, order = PAGE_ORDER_SIDES } = options;
+  const visible = target.top >= topInset - 16 && target.top + target.height <= viewport.height - margin;
+  if (visible && placeCard(target, card, viewport, { gap, margin, order }) !== null) return 0;
+  const stack = target.height + gap + card.height;
+  const desiredTop = stack + topInset + margin <= viewport.height ? Math.max(topInset, Math.round((viewport.height - stack) / 2)) : topInset;
+  return Math.round(target.top - desiredTop);
+}
+
+/** Below this width the menu is a drawer, not a visible sidebar (Tailwind `lg`). */
 export const TOUR_MIN_SPOTLIGHT_WIDTH = 1024;
+/** Below this width the card is a panel on the edge of the screen: there is no room beside anything. */
+export const TOUR_SHEET_WIDTH = 640;
+
+/* ─── Motion ─────────────────────────────────────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * A critically damped spring: it reaches its target smoothly, accelerating and slowing down without ever overshooting. Used for the lit frame
+ * and the card, so that both glide from one element to the next and keep following an element that moves (a menu group unfolding, a scroll).
+ * `omega` is the stiffness in rad/s: 16 settles in about a third of a second.
+ */
+export class Spring {
+  value: number;
+  velocity = 0;
+  private readonly omega: number;
+  constructor(value = 0, omega = 16) { this.value = value; this.omega = omega; }
+  snap(value: number) { this.value = value; this.velocity = 0; }
+  /** Advance by `dt` seconds towards `target`; true while it is still moving. */
+  step(target: number, dt: number): boolean {
+    // Exact solution of the critically damped oscillator over dt: stable whatever the frame time.
+    const x = this.value - target;
+    const w = this.omega;
+    const e = Math.exp(-w * dt);
+    const next = (x + (this.velocity + w * x) * dt) * e;
+    this.velocity = (this.velocity - (this.velocity + w * x) * w * dt) * e;
+    this.value = target + next;
+    if (Math.abs(this.value - target) < 0.05 && Math.abs(this.velocity) < 0.5) { this.value = target; this.velocity = 0; return false; }
+    return true;
+  }
+}

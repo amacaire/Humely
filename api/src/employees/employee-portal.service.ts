@@ -13,7 +13,7 @@ import { AuditService } from '../audit/audit.service';
 import { generateSecureToken, hashToken } from '../common/tokens';
 import { EmailService } from '../campaigns/email.service';
 import { DatabaseService } from '../db/database.service';
-import { employeePortalLinks, employees, organizations, trainingAssignments, trainingModules } from '../db/schema';
+import { employeePortalLinks, employees, organizations, trainingAssignments, trainingModules, trainingVersions } from '../db/schema';
 import { effectiveSettings } from '../gamification/engine';
 import { GamificationQueryService } from '../gamification/gamification-query.service';
 import { GamificationService } from '../gamification/gamification.service';
@@ -219,12 +219,16 @@ export class EmployeePortalService {
         title: trainingModules.title,
         firstName: employees.firstName,
         lastName: employees.lastName,
+        certificate: sql<boolean>`coalesce((${trainingVersions.content} -> 'settings' ->> 'certificate')::boolean, true)`,
       })
       .from(trainingAssignments)
       .innerJoin(trainingModules, eq(trainingModules.id, trainingAssignments.trainingId))
       .innerJoin(employees, eq(employees.id, trainingAssignments.employeeId))
+      .innerJoin(trainingVersions, eq(trainingVersions.id, trainingAssignments.versionId))
       .where(and(eq(trainingAssignments.id, assignmentId), eq(trainingAssignments.organizationId, organizationId), eq(trainingAssignments.employeeId, employeeId)));
     if (!row) throw new NotFoundException('Assignation introuvable.');
+    // The same rule as the course's own page (CourseLearningService.certificateData): a course whose author turned the certificate off has none to download.
+    if (!row.certificate) throw new NotFoundException('Cette formation ne délivre pas de certificat.');
     if (row.status !== 'COMPLETED' || !row.completedAt) throw new ConflictException('Cette formation n’est pas encore terminée.');
     return { employeeName: `${row.firstName} ${row.lastName}`.trim(), trainingTitle: row.title, completedAt: row.completedAt, organizationId };
   }
@@ -244,9 +248,13 @@ export class EmployeePortalService {
         startedAt: trainingAssignments.startedAt,
         completedAt: trainingAssignments.completedAt,
         dueAt: trainingAssignments.dueAt,
+        // Whether this course delivers a certificate — its author may turn it off (settings.certificate false); the default is yes. Read from
+        // the version the person was assigned, without loading the content itself.
+        certificate: sql<boolean>`coalesce((${trainingVersions.content} -> 'settings' ->> 'certificate')::boolean, true)`,
       })
       .from(trainingAssignments)
       .innerJoin(trainingModules, eq(trainingModules.id, trainingAssignments.trainingId))
+      .innerJoin(trainingVersions, eq(trainingVersions.id, trainingAssignments.versionId))
       .where(and(eq(trainingAssignments.organizationId, organizationId), eq(trainingAssignments.employeeId, employeeId), isNotNull(trainingAssignments.versionId)))
       .orderBy(desc(trainingAssignments.createdAt));
     return rows;

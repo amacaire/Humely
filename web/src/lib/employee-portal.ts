@@ -15,6 +15,8 @@ export type PortalTraining = {
   startedAt: string | null;
   completedAt: string | null;
   dueAt: string | null;
+  /** false when the course's author turned its certificate off: nothing to download (the server refuses it too). */
+  certificate?: boolean;
 };
 
 export type PortalNextBestAction =

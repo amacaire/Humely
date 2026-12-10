@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from 'next/font/google';
 import './globals.css';
 import { Providers } from './providers';
 import { THEME_INIT_SCRIPT } from '../lib/theme';
+import { MOTION_INIT_SCRIPT } from '../lib/motion-init';
 import { SITE_URL } from '../lib/site';
 
 const geistSans = Geist({
@@ -29,6 +30,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {/* Runs before hydration so a returning dark-mode user never sees a flash of the light
             theme while the authenticated layout's own /me/preferences fetch is still in flight. */}
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: MOTION_INIT_SCRIPT }} />
       </head>
       <body className="min-h-full bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
         <Providers>{children}</Providers>

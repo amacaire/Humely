@@ -1,5 +1,5 @@
 import type { CourseDocument, QuestionItem } from './course-content';
-import { attemptsAllowed, bestScore, computePointScore, computeScore, correctionFor, earnedPoints, gradeAnswer, isCorrect, isFinalAnswer, orderingStart, pointsOf, questionsOf, retryNotice, toPlayerDocument, totalPoints } from './course-scoring';
+import { attemptsAllowed, bestScore, completionTransition, computePointScore, computeScore, correctionFor, earnedPoints, gradeAnswer, isCorrect, isFinalAnswer, orderingStart, pointsOf, questionsOf, retryNotice, toPlayerDocument, totalPoints, unansweredRequired } from './course-scoring';
 
 const q = (over: Partial<QuestionItem> = {}): QuestionItem => ({
   id: 'q1', type: 'QUESTION', kind: 'SINGLE', prompt: 'P', description: '',
@@ -191,5 +191,41 @@ describe('ordering questions', () => {
     expect(second.settled).toBe(true);
     expect(second.entry.correct).toBe(true);
     expect(correctionFor(twoTries, true, second.entry.optionIds)).toMatchObject({ final: true, correctOptionIds: ['a', 'b', 'c', 'd'] });
+  });
+});
+
+describe('unansweredRequired (finishing an attempt)', () => {
+  const required = q({ id: 'r' });
+  const optional = q({ id: 'o', required: false });
+  it('lists every required question without a settled answer', () => {
+    expect(unansweredRequired([required, optional], {})).toEqual(['r']);
+  });
+  it('an optional question may stay unanswered', () => {
+    expect(unansweredRequired([required, optional], { r: { optionIds: ['b'], correct: false } })).toEqual([]);
+  });
+  it('a wrong answer with tries left is not settled yet', () => {
+    expect(unansweredRequired([required], { r: { optionIds: ['b'], correct: false, tries: 1, final: false } })).toEqual(['r']);
+    expect(unansweredRequired([required], { r: { optionIds: ['b'], correct: false, tries: 2, final: true } })).toEqual([]);
+  });
+  it('a course without question has nothing to answer', () => {
+    expect(unansweredRequired([], {})).toEqual([]);
+  });
+});
+
+describe('completionTransition (what finishing an attempt does to the assignment)', () => {
+  const now = new Date('2026-12-10T10:00:00Z');
+  const before = new Date('2026-12-01T10:00:00Z');
+  it('a passed attempt completes the course, dated now', () => {
+    expect(completionTransition({ status: 'IN_PROGRESS', completedAt: null }, true, now)).toEqual({ status: 'COMPLETED', completedAt: now });
+  });
+  it('a failed attempt leaves it to retake WITHOUT a completion date', () => {
+    expect(completionTransition({ status: 'IN_PROGRESS', completedAt: null }, false, now)).toEqual({ status: 'RETAKE_REQUIRED', completedAt: null });
+  });
+  it('passing after a failed attempt dates the completion at the pass, not at the failure', () => {
+    expect(completionTransition({ status: 'RETAKE_REQUIRED', completedAt: before }, true, now)).toEqual({ status: 'COMPLETED', completedAt: now });
+  });
+  it('a completed course stays completed, with its first date, whatever a later retake scores', () => {
+    expect(completionTransition({ status: 'COMPLETED', completedAt: before }, false, now)).toEqual({ status: 'COMPLETED', completedAt: before });
+    expect(completionTransition({ status: 'COMPLETED', completedAt: before }, true, now)).toEqual({ status: 'COMPLETED', completedAt: before });
   });
 });

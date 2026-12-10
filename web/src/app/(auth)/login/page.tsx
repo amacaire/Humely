@@ -1,14 +1,16 @@
 "use client";
 
 import Link from 'next/link';
-import { ArrowLeft, ArrowRight, Check, Copy, KeyRound, Loader2 } from 'lucide-react';
-import { AuthField, AuthShell, codeClass, fieldClass, FormAlert, labelClass, linkClass, Notice, PasswordInput, primaryButtonClass, StepHeader, StepIcon, SubmitButton } from '../../../components/auth/auth-ui';
+import { ArrowLeft, ArrowRight, Check, Copy, KeyRound, Loader2, LockKeyhole, Mail } from 'lucide-react';
+import { AuthField, AuthShell, codeClass, fieldClass, FormAlert, labelClass, linkClass, Notice, PasswordInput, primaryButtonClass, secondaryButtonClass, StepHeader, StepIcon, SubmitButton } from '../../../components/auth/auth-ui';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { apiFetch, apiFetchWithToken, AuthUser, LoginResult, storeSession, takeLoginNotice } from '../../../lib/api';
 import { homePath } from '../../../lib/home-path';
 import { useT } from '../../../lib/i18n';
 import { validateLogin, validateLoginOnLeave, type LoginErrors } from '../../../lib/login-validation';
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 type Step = 'credentials' | 'mfaCode' | 'mfaEnroll' | 'mfaBackupCodes';
 
@@ -137,25 +139,25 @@ export default function LoginPage() {
   return (
     <AuthShell
       contentKey={step}
-      footer={step === 'credentials' ? <>{t('Pas encore de compte ?')} <Link href="/signup" className={linkClass}>{t('Créer un espace')}</Link></> : undefined}
+      footer={step === 'credentials' ? <>{t('Vous découvrez Humely ?')} <Link href="/signup" className={linkClass}>{t('Créez votre espace')}</Link></> : undefined}
     >
       {step === 'credentials' && (
         <>
-          <StepHeader title={t('Content de vous revoir')}>{t('Connectez-vous à votre espace Humely.')}</StepHeader>
+          <StepHeader eyebrow={t('Connexion')} title={t('Ravi de vous retrouver.')}>{t('Connectez-vous à votre espace Humely pour retrouver vos campagnes, vos formations et le suivi de votre organisation.')}</StepHeader>
           {notice === 'session-revoked' && <Notice tone="amber">{t('Votre session a pris fin : l’adresse de connexion ou le mot de passe de votre compte vient d’être modifié. Connectez-vous à nouveau.')}</Notice>}
           {notice === 'email-changed' && <Notice tone="emerald">{t('Votre adresse de connexion a été corrigée. Connectez-vous avec la nouvelle adresse ; votre mot de passe ne change pas.')}</Notice>}
           {notice === 'password-reset' && <Notice tone="emerald">{t('Votre mot de passe a été modifié. Connectez-vous avec le nouveau.')}</Notice>}
           {notice === 'mfa-required' && <Notice tone="amber">{t('Votre organisation exige désormais la double authentification (MFA). Connectez-vous : vous serez guidé pour la configurer avec une application d’authentification.')}</Notice>}
 
-          <form onSubmit={submitCredentials} noValidate className="mt-8 space-y-5">
-            <AuthField id="email" label={t('Adresse e-mail')} error={fieldErrors.email}>
-              {(describedBy) => <input id="email" type="email" autoComplete="email" inputMode="email" autoCapitalize="off" spellCheck={false} placeholder={t('vous@entreprise.com')} value={email} onChange={(event) => editField('email', event.target.value)} onBlur={() => leaveField('email')} aria-invalid={Boolean(fieldErrors.email) || undefined} aria-describedby={describedBy} className={fieldClass} />}
+          <form onSubmit={submitCredentials} noValidate className="mt-9 space-y-5">
+            <AuthField id="email" label={t('Adresse e-mail')} error={fieldErrors.email} icon={<Mail size={18} />} valid={EMAIL.test(email.trim())}>
+              {(describedBy) => <input id="email" type="email" name="email" autoComplete="username" inputMode="email" autoCapitalize="off" spellCheck={false} placeholder={t('vous@entreprise.com')} value={email} onChange={(event) => editField('email', event.target.value)} onBlur={() => leaveField('email')} aria-invalid={Boolean(fieldErrors.email) || undefined} aria-describedby={describedBy} className={`${fieldClass} pr-11`} />}
             </AuthField>
-            <AuthField id="password" label={t('Mot de passe')} error={fieldErrors.password} labelAside={<Link href="/forgot-password" className={`-my-2 py-2 text-[13px] ${linkClass}`}>{t('Mot de passe oublié ?')}</Link>}>
+            <AuthField id="password" label={t('Mot de passe')} error={fieldErrors.password} icon={<LockKeyhole size={18} />} labelAside={<Link href="/forgot-password" className={`-my-2 py-2 text-[13px] ${linkClass}`}>{t('Mot de passe oublié ?')}</Link>}>
               {(describedBy) => <PasswordInput id="password" autoComplete="current-password" value={password} onChange={(value) => editField('password', value)} invalid={Boolean(fieldErrors.password)} describedBy={describedBy} />}
             </AuthField>
             <FormAlert message={error} />
-            <div className="pt-1"><SubmitButton loading={loading} done={done} idle={t('Se connecter')} busy={t('Connexion…')} success={t('Connecté')} /></div>
+            <div className="pt-2"><SubmitButton loading={loading} done={done} idle={t('Se connecter')} busy={t('Connexion…')} success={t('Connecté')} /></div>
           </form>
 
         </>
@@ -163,11 +165,11 @@ export default function LoginPage() {
 
       {step === 'mfaCode' && (
         <>
-          <StepHeader icon={<StepIcon tone="violet"><KeyRound size={20} aria-hidden /></StepIcon>} title={t('Vérification en deux étapes')}>{t('Entrez le code à 6 chiffres de votre application d’authentification, ou l’un de vos codes de secours.')}</StepHeader>
+          <StepHeader eyebrow={t('Connexion')} icon={<StepIcon tone="violet"><KeyRound size={20} aria-hidden /></StepIcon>} title={t('Vérification en deux étapes')}>{t('Entrez le code à 6 chiffres de votre application d’authentification, ou l’un de vos codes de secours.')}</StepHeader>
           <form onSubmit={submitMfaCode} className="mt-8 space-y-5">
             <div>
               <label htmlFor="mfa-code" className={labelClass}>{t('Code de vérification')}</label>
-              <input id="mfa-code" autoFocus autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value)} placeholder="123456" className={codeClass} />
+              <input id="mfa-code" autoFocus autoComplete="one-time-code" inputMode="text" value={code} onChange={(event) => setCode(event.target.value)} placeholder="123456" className={codeClass} />
             </div>
             <FormAlert message={error} />
             <SubmitButton loading={loading} done={done} disabled={!code} idle={t('Vérifier')} busy={t('Vérification…')} success={t('Connecté')} />
@@ -179,7 +181,7 @@ export default function LoginPage() {
       {step === 'mfaEnroll' && enrollment && (
         <>
           <StepHeader icon={<StepIcon tone="amber"><KeyRound size={20} aria-hidden /></StepIcon>} title={t('Configuration requise')}>{t('Votre organisation exige la double authentification. Scannez ce code avec Google Authenticator, Microsoft Authenticator ou une application équivalente.')}</StepHeader>
-          <div className="mt-7 flex items-center gap-5 rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-900">
+          <div className="mt-7 flex items-center gap-5 rounded-2xl bg-white p-4 ring-1 ring-ink/10 dark:bg-slate-900 dark:ring-white/10">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={enrollment.qrCodeDataUrl} alt={t('QR code MFA')} width={132} height={132} className="shrink-0 rounded-lg bg-white p-1.5" />
             <div className="min-w-0 text-[13px] leading-relaxed text-slate-500 dark:text-slate-400">
@@ -201,10 +203,10 @@ export default function LoginPage() {
       {step === 'mfaBackupCodes' && (
         <>
           <StepHeader icon={<StepIcon tone="emerald"><Check size={20} aria-hidden /></StepIcon>} title={t('Codes de secours')}>{t('Conservez ces codes en lieu sûr : chacun ne peut être utilisé qu’une seule fois, si vous perdez l’accès à votre application d’authentification. Ils ne seront plus jamais affichés.')}</StepHeader>
-          <div className="mt-7 grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-2xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200">
+          <div className="mt-7 grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-2xl bg-white p-5 font-mono text-sm text-ink ring-1 ring-ink/10 dark:bg-slate-900 dark:text-slate-200 dark:ring-white/10">
             {backupCodes.map((c) => <span key={c}>{c}</span>)}
           </div>
-          <button type="button" onClick={copyBackupCodes} className="mt-3 flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 outline-none transition-colors hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-violet-500 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">
+          <button type="button" onClick={copyBackupCodes} className={`${secondaryButtonClass} mt-3`}>
             {copied ? <Check size={15} aria-hidden className="text-emerald-600 dark:text-emerald-400" /> : <Copy size={15} aria-hidden />}{copied ? t('Copié') : t('Copier les codes')}
           </button>
           <span role="status" className="sr-only">{copied ? t('Codes copiés dans le presse-papiers') : ''}</span>

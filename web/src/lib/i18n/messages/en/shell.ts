@@ -1264,7 +1264,7 @@ export const SHELL: Record<string, string> = {
   "Aucune relance automatique : une formation oubliée reste en attente.": "No automatic reminder: a forgotten course stays pending.",
   "Chaque jour": "Every day",
   "Rappel ponctuel": "One-off reminder",
-  "Envoie le rappel tout de suite, une seule fois, aux mêmes personnes que l’envoi automatique — sans attendre sa prochaine échéance. Rien n’est planifié.": "Sends the reminder right now, once, to the same people as automatic sending — without waiting for its next due date. Nothing is scheduled.",
+  "Envoie le rappel tout de suite, une seule fois, aux mêmes personnes que l’envoi automatique — sans attendre sa prochaine échéance. Rien n’est planifié. Une personne déjà relancée dans les dernières 24 heures est laissée de côté.": "Sends the reminder right now, once, to the same people as automatic sending — without waiting for its next due date. Nothing is scheduled. Anyone already reminded in the last 24 hours is left out.",
   "Envoyer le rappel maintenant": "Send the reminder now",
   "Personnaliser l’e-mail de rappel": "Customise the reminder e-mail",
   "{count, plural, one {Rappel envoyé à # personne} other {Rappel envoyé à # personnes}} à {time}.": "{count, plural, one {Reminder sent to # person} other {Reminder sent to # people}} at {time}.",

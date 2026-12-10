@@ -1,14 +1,13 @@
 "use client";
 
 import Link from 'next/link';
-import { ArrowLeft, ArrowRight, MailCheck } from 'lucide-react';
+import { ArrowLeft, Mail, MailCheck } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { HumelyLogo } from '../../../components/brand/HumelyLogo';
+import { AuthField, AuthShell, fieldClass, FormAlert, linkClass, secondaryButtonClass, StepHeader, StepIcon, SubmitButton } from '../../../components/auth/auth-ui';
 import { apiFetch, HttpError } from '../../../lib/api';
 import { useT } from '../../../lib/i18n';
 
-const inputClass = 'h-11 w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 text-sm outline-none transition focus:border-violet-400 focus:ring-4 focus:ring-violet-500/10';
-const primaryButtonClass = 'group flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-slate-950 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-violet-600 dark:hover:bg-violet-500';
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
  * "Mot de passe oublié" (POST /auth/forgot-password). The answer is the same whether the address has an account or not — this
@@ -19,13 +18,17 @@ export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [fieldError, setFieldError] = useState('');
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [message, setMessage] = useState('');
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!email.trim() || loading) return;
-    setLoading(true); setError('');
+    if (loading) return;
+    setError('');
+    if (!email.trim()) { setFieldError(t('Indiquez l’adresse e-mail de votre compte.')); document.getElementById('forgot-email')?.focus(); return; }
+    if (!EMAIL.test(email.trim())) { setFieldError(t('Cette adresse e-mail n’est pas valide.')); document.getElementById('forgot-email')?.focus(); return; }
+    setLoading(true);
     try {
       const result = await apiFetch<{ message: string }>('/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email: email.trim() }) });
       setMessage(result.message);
@@ -37,38 +40,31 @@ export default function ForgotPasswordPage() {
     }
   }
 
+  const back = <Link href="/login" className={`inline-flex items-center gap-1.5 ${linkClass}`}><ArrowLeft size={15} aria-hidden />{t('Retour à la connexion')}</Link>;
+
   return (
-    <main className="flex min-h-dvh items-center justify-center px-5 py-12 text-slate-900 dark:text-slate-100">
-      <div className="w-full max-w-[420px]">
-        <Link href="/" aria-label={t('Humely, accueil')} className="mb-8 flex justify-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-violet-400">
-          <HumelyLogo height={42} priority />
-        </Link>
-        <div className="rounded-2xl border border-white/70 bg-white/90 p-7 shadow-[0_18px_50px_-24px_rgba(30,27,75,0.25)] dark:border-slate-800 dark:bg-slate-900/90 sm:p-8">
-          {sentTo ? (
-            <div role="status">
-              <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300"><MailCheck size={20} aria-hidden /></span>
-              <h1 className="mt-4 text-center text-xl font-bold tracking-tight text-slate-950 dark:text-slate-100">{t('Vérifiez votre boîte e-mail')}</h1>
-              <p className="mt-2 text-center text-sm leading-6 text-slate-500 dark:text-slate-400">{message}</p>
-              <p className="mt-3 text-center text-xs leading-5 text-slate-400 dark:text-slate-500">{t('Adresse saisie :')} <span className="font-semibold text-slate-600 dark:text-slate-300">{sentTo}</span>. {t('Le lien fonctionne une seule fois, pendant 30 minutes. Rien reçu ? Vérifiez les courriers indésirables, ou refaites une demande.')}</p>
-              <button type="button" onClick={() => setSentTo(null)} className="mx-auto mt-5 block text-xs font-semibold text-violet-600 hover:text-violet-700 dark:text-violet-400">{t('Refaire une demande')}</button>
-            </div>
-          ) : (
-            <>
-              <h1 className="text-center text-xl font-bold tracking-tight text-slate-950 dark:text-slate-100">{t('Mot de passe oublié')}</h1>
-              <p className="mt-1.5 text-center text-sm text-slate-500 dark:text-slate-400">{t('Saisissez l’adresse de votre compte : nous vous envoyons un lien pour choisir un nouveau mot de passe.')}</p>
-              <form onSubmit={submit} className="mt-7 space-y-4" noValidate>
-                <div>
-                  <label htmlFor="forgot-email" className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-400">{t('Adresse e-mail')}</label>
-                  <input id="forgot-email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder={t('vous@entreprise.com')} aria-invalid={Boolean(error)} aria-describedby={error ? 'forgot-error' : undefined} className={inputClass} />
-                </div>
-                {error && <p id="forgot-error" role="alert" className="text-sm text-rose-600 dark:text-rose-400">{error}</p>}
-                <button disabled={loading || !email.trim()} className={primaryButtonClass}>{loading ? t('Envoi…') : t('Recevoir le lien')}<ArrowRight className="h-4 w-4" aria-hidden /></button>
-              </form>
-            </>
-          )}
-          <Link href="/login" className="mt-6 flex items-center justify-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"><ArrowLeft size={14} aria-hidden />{t('Retour à la connexion')}</Link>
+    <AuthShell contentKey={sentTo ? 'sent' : 'ask'} footer={back}>
+      {sentTo ? (
+        <div role="status">
+          <StepHeader eyebrow={t('Mot de passe oublié')} icon={<StepIcon tone="emerald"><MailCheck size={20} aria-hidden /></StepIcon>} title={t('Vérifiez votre boîte e-mail')}>{message}</StepHeader>
+          <div className="mt-7 rounded-xl bg-white px-4 py-3.5 text-[14px] leading-6 text-slate-600 ring-1 ring-ink/10 dark:bg-slate-900 dark:text-slate-400 dark:ring-white/10">
+            <p>{t('Adresse saisie :')} <span className="font-semibold text-ink dark:text-slate-100">{sentTo}</span></p>
+            <p className="mt-1.5">{t('Le lien fonctionne une seule fois, pendant 30 minutes. Rien reçu ? Vérifiez les courriers indésirables, ou refaites une demande.')}</p>
+          </div>
+          <button type="button" onClick={() => { setSentTo(null); setMessage(''); }} className={`${secondaryButtonClass} mt-5`}>{t('Refaire une demande')}</button>
         </div>
-      </div>
-    </main>
+      ) : (
+        <>
+          <StepHeader eyebrow={t('Mot de passe oublié')} title={t('Réinitialisons votre accès.')}>{t('Indiquez l’adresse e-mail associée à votre compte pour recevoir les instructions de réinitialisation.')}</StepHeader>
+          <form onSubmit={submit} className="mt-9 space-y-5" noValidate>
+            <AuthField id="forgot-email" label={t('Adresse e-mail')} error={fieldError} icon={<Mail size={18} />} valid={EMAIL.test(email.trim())}>
+              {(describedBy) => <input id="forgot-email" type="email" name="email" autoComplete="username" inputMode="email" autoCapitalize="off" spellCheck={false} value={email} onChange={(e) => { setEmail(e.target.value); if (fieldError) setFieldError(''); }} placeholder={t('vous@entreprise.com')} aria-invalid={Boolean(fieldError) || undefined} aria-describedby={describedBy} className={`${fieldClass} pr-11`} />}
+            </AuthField>
+            <FormAlert message={error} />
+            <div className="pt-2"><SubmitButton loading={loading} idle={t('Recevoir le lien')} busy={t('Envoi…')} /></div>
+          </form>
+        </>
+      )}
+    </AuthShell>
   );
 }

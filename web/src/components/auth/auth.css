@@ -1,0 +1,19 @@
+/* Account pages: what Tailwind utilities cannot say. Browser autofill paints its own (yellow / blue) background on a filled field: a long inset shadow keeps the
+   field's own white (or the dark theme's slate), and the text keeps the ink colour. The field's focus ring is a box-shadow too, so it is added back on focus. */
+@layer components {
+  .auth input:-webkit-autofill,
+  .auth input:-webkit-autofill:hover {
+    -webkit-box-shadow: 0 0 0 1000px #fff inset;
+    -webkit-text-fill-color: #100e2b;
+    caret-color: #100e2b;
+    transition: background-color 9999s ease-out 0s;
+  }
+  .auth input:-webkit-autofill:focus {
+    -webkit-box-shadow: 0 0 0 1000px #fff inset, 0 0 0 4px rgb(124 58 237 / 0.13);
+  }
+  :root[data-theme='dark'] .auth input:-webkit-autofill {
+    -webkit-box-shadow: 0 0 0 1000px #0f172a inset;
+    -webkit-text-fill-color: #f1f5f9;
+    caret-color: #f1f5f9;
+  }
+}

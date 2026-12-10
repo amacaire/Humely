@@ -382,7 +382,7 @@ export default function EmployeePortalPage() {
       {confirmation && !problem && <p role="status" className="sticky top-3 z-20 rounded-lg border border-emerald-200 bg-emerald-50 p-3.5 text-sm font-medium text-emerald-900">{confirmation}</p>}
       {justFinished && (
         <div role="status" className="flex items-start justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3.5 text-sm font-medium text-emerald-900">
-          <span>Formation terminée. {done.length > 0 && <a href="#certificates" className="underline">Votre certificat est disponible.</a>}</span>
+          <span>Formation terminée. {done[0] && done[0].certificate !== false && <a href="#certificates" className="underline">Votre certificat est disponible.</a>}</span>
           <button type="button" aria-label="Fermer ce message" onClick={() => setJustFinished(false)} className="-m-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-emerald-100"><X size={15} aria-hidden /></button>
         </div>
       )}

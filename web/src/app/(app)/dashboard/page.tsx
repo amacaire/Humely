@@ -26,7 +26,7 @@ import { PERIODS, behaviorFacts, buildAttention, buildRecommendations, buildVerd
 import type { HeroNotice } from '../../../components/dashboard/VigilanceHero';
 import { CAME_BACK_TO_QUICK_START, QuickStartDialog } from '../../../components/QuickStartDialog';
 import { ActivationCard } from '../../../components/commercial/ActivationCard';
-import { useProductTour } from '../../../components/tour/ProductTour';
+import { markQuickStartHandled } from '../../../lib/quickstart-gate';
 import { HelpLink } from '../../../components/help/HelpLink';
 
 /** Every campaign figure is the Reports page's own for the same period (api/src/dashboard/dashboard.service.ts):
@@ -77,10 +77,9 @@ export default function DashboardPage() {
   // The quick start sets the organisation up (people, sending server, policies) and its completion needs
   // organization.settings.manage: it opens by itself only for those who can act on it (P1), and "not now" is remembered.
   const canSetUp = hasPermission('organization.settings.manage');
-  // The tour comes first (it orients, the quick start configures): the welcome dialog opens once the tour is out of the way.
-  const tour = useProductTour();
+  // The quick start comes first (it sets the organisation up); the guided tour opens once it has been dealt with (lib/quickstart-gate.ts).
   const [dismissedWelcome, setDismissedWelcome] = useState(() => isQuickStartDismissed(user?.tenantId, user?.id));
-  const dismissWelcome = () => { rememberQuickStartDismissed(user?.tenantId, user?.id); setDismissedWelcome(true); };
+  const dismissWelcome = () => { rememberQuickStartDismissed(user?.tenantId, user?.id); setDismissedWelcome(true); markQuickStartHandled(); };
   // Returning from the quick start's Microsoft consent: the layout reopens the quick start, so this one stays closed.
   const [returnedToQuickStart] = useState(() => CAME_BACK_TO_QUICK_START || (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('quickstart') === '1'));
   const [period, setPeriod] = useState<PeriodId>('30d');
@@ -106,7 +105,7 @@ export default function DashboardPage() {
     mutationFn: () => apiFetch('/onboarding/complete', { method: 'POST' }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
     onError: (cause) => toast.error(cause instanceof Error ? cause.message : tr('Impossible d’enregistrer la configuration.')),
-    onSettled: () => setDismissedWelcome(true),
+    onSettled: () => { setDismissedWelcome(true); markQuickStartHandled(); },
   });
 
   if (!canView) return null; // on the way to the member's own home page (effect above)
@@ -150,7 +149,7 @@ export default function DashboardPage() {
       <QuickStartDialog
         // A welcome for an organisation that has not started yet — not for one that has been running campaigns for months but
         // never verified a domain (the rocket of the top bar opens the quick start at any time).
-        open={canSetUp && nothingStarted && !dismissedWelcome && !data.onboarding.completed && !returnedToQuickStart && !tour.blocksWelcome}
+        open={canSetUp && nothingStarted && !dismissedWelcome && !data.onboarding.completed && !returnedToQuickStart}
         onStart={() => completeOnboarding.mutate()}
         onClose={dismissWelcome}
         starting={completeOnboarding.isPending}

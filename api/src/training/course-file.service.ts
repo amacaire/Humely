@@ -57,6 +57,9 @@ export class CourseFileService {
     const training = await this.trainings.requireVisible(owner, trainingId);
     const asset = await this.find(training.ownerId, assetId);
     if (!asset) throw new NotFoundException('Fichier introuvable.');
+    // An organisation previewing a Humely course sees the files its PUBLISHED version uses — never another file of the catalogue (one of a course
+    // Humely has not published yet), which the id of a published course would otherwise open.
+    if (owner !== null && training.ownerId === null && !(await this.trainings.publishedUses(owner, trainingId, asset.id))) throw new NotFoundException('Fichier introuvable.');
     const grant = await this.jwt.signAsync({ fileGrant: true, assetId: asset.id, orgId: training.ownerId }, { expiresIn: GRANT_TTL_SECONDS });
     return { path: `/api/v1/public/course-files/${grant}`, expiresInSeconds: GRANT_TTL_SECONDS };
   }

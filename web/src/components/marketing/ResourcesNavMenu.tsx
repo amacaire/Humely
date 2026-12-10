@@ -18,12 +18,12 @@ export function ResourcesNavMenu({ current = false }: { current?: boolean }) {
         onKeyDown={onTriggerKeyDown}
         aria-expanded={open}
         aria-haspopup="menu"
-        className={`flex items-center gap-1 text-sm font-medium hover:text-indigo-600 ${current ? 'text-indigo-600' : 'text-slate-600'}`}
+        className={`hd-link flex items-center gap-1 ${current ? 'is-current' : ''}`}
       >
-        Ressources <ChevronDown size={14} aria-hidden className={`transition-transform ${open ? 'rotate-180' : ''}`} />
+        Ressources <ChevronDown size={14} aria-hidden className={`transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
-        <div ref={panelRef} role="menu" aria-label="Ressources" onKeyDown={onPanelKeyDown} className="absolute left-1/2 top-full z-50 mt-3 w-80 -translate-x-1/2 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl shadow-slate-900/10">
+        <div ref={panelRef} role="menu" aria-label="Ressources" onKeyDown={onPanelKeyDown} className="hd-panel absolute left-1/2 top-full z-50 mt-4 w-80 -translate-x-1/2 rounded-2xl border border-slate-200 bg-white p-2 text-slate-900 shadow-[0_30px_60px_-20px_rgba(16,14,43,0.35)]">
           {RESOURCES.map((r) => (
             <Link key={r.href} href={r.href} role="menuitem" tabIndex={-1} onClick={() => setOpen(false)} className="flex items-start gap-3 rounded-xl p-3 hover:bg-slate-50 focus:bg-slate-50 focus:outline-none">
               <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-50 ${r.accent}`}><r.icon size={17} aria-hidden /></span>

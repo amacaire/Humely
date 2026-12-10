@@ -33,7 +33,15 @@ employé** (qui n'a pas de compte : un lien personnel suffit), **noté**, et ses
 
 ## Règles de score (dans `api/src/training/course-scoring.ts`, testées)
 
-- Note d'une tentative = bonnes réponses / nombre de questions, en %, arrondie. Une question sans réponse compte comme fausse.
+- Note d'une tentative = bonnes réponses / nombre de questions, en %, arrondie. Une question **facultative** sans réponse compte comme fausse.
+- **Terminer exige d'avoir répondu à toutes les questions obligatoires** (audit 2026-12-10, `unansweredRequired`) : le lecteur l'imposait déjà,
+  le serveur refuse désormais aussi (`409 QUESTIONS_UNANSWERED`). Avant, une requête forgée terminait un cours sans y répondre.
+- **Date de fin** (`completionTransition`) : posée seulement quand la tentative réussit. Une tentative sous le seuil laisse l'assignation
+  « à recommencer » **sans** date de fin ; un cours déjà terminé le reste, avec sa première date, quel que soit le score d'une tentative
+  volontaire ultérieure. Avant, la première tentative (même échouée) fixait la date (certificat, tendance mensuelle, posture faussés) ;
+  CLI de reprise : `src/training/fix-training-completion-dates-cli.ts` (à blanc par défaut).
+- Un lien de cours ne fonctionne que pour une personne **active** d'une organisation **active** (même règle que « Mon espace ») ; la
+  réactiver rend le même lien utilisable.
   Un cours sans question n'a pas de note (« — »).
 - Une réponse est juste si l'ensemble des options cochées est **exactement** l'ensemble des bonnes réponses.
 - La note du cours d'une personne = sa **meilleure** tentative : refaire le cours ne peut qu'améliorer la note, jamais l'effacer.

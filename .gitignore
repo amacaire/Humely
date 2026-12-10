@@ -20,3 +20,6 @@ web/tsconfig.tsbuildinfo
 
 apps/**/dist
 apps/**/node_modules
+
+# Fichiers envoyés par l'application en dev (images de cours, avatars)
+api/public/uploads

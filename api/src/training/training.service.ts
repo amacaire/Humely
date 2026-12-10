@@ -153,21 +153,26 @@ export class TrainingService {
     });
     if (version) {
       const copyDraft = await this.getContent(owner, copy.id);
-      await this.updateContent(owner, copy.id, copyDraft.revision, await this.withOwnFiles(owner, copy.id, version.content as CourseDocument), { trusted: true });
+      // The files a copy may take are those of the course it copies: this organisation's own, or Humely's catalogue for a model.
+      await this.updateContent(owner, copy.id, copyDraft.revision, await this.withOwnFiles(owner, copy.id, version.content as CourseDocument, source.organizationId ?? null), { trusted: true });
     }
     return { id: copy.id, title: copyTitle };
   }
 
-  /** A copy must not point at somebody else's files: those of a Humely-catalogue course (or any file that is not this organisation's) are copied into
-   * the organisation's own private storage, under new ids, and the copy's content is rewritten to use them. Files already the organisation's own are
-   * shared as they are (two of its courses may show the same PDF). A file whose bytes are gone is left out of the copy, which then says so at publish. */
-  private async withOwnFiles(owner: string | null, copyId: string, content: CourseDocument): Promise<CourseDocument> {
+  /** A copy must not point at somebody else's files: those of the SOURCE's owner (Humely's catalogue for a model, the cabinet for a portfolio push)
+   * are copied into the organisation's own private storage, under new ids, and the copy's content is rewritten to use them. Files already the
+   * organisation's own are shared as they are (two of its courses may show the same PDF). Any other id — a file of a third organisation that a
+   * draft merely names (a draft is never checked against its files) — is never copied: the copy keeps an id it cannot open, and says so at publish.
+   * Without that rule, duplicating a draft naming another organisation's file id handed over a readable copy of it. A file whose bytes are gone is
+   * left out the same way. */
+  async withOwnFiles(owner: string | null, copyId: string, content: CourseDocument, sourceOwner: string | null): Promise<CourseDocument> {
     const ids = assetIdsOf(content);
     if (ids.length === 0) return content;
     const rows = await this.database.client.select().from(trainingAssets).where(inArray(trainingAssets.id, ids));
     let json = JSON.stringify(content);
     for (const row of rows) {
       if ((row.organizationId ?? null) === owner) continue;
+      if ((row.organizationId ?? null) !== sourceOwner) continue;
       const newId = randomUUID();
       const dir = courseFilesDirOf(owner);
       try {
@@ -230,6 +235,12 @@ export class TrainingService {
     const row = await this.repository.findVisibleById(owner, id);
     if (!row) throw new NotFoundException('Formation introuvable.');
     return { id: row.id, ownerId: row.organizationId ?? null };
+  }
+
+  /** Whether the published version of a course this organisation can read uses this file. */
+  async publishedUses(organizationId: string, trainingId: string, assetId: string): Promise<boolean> {
+    const version = await this.repository.findPublishedVersionOf(organizationId, trainingId);
+    return Boolean(version && assetIdsOf(version.content as CourseDocument).includes(assetId.toLowerCase()));
   }
 
   private async hasMissingAssets(owner: string | null, content: CourseDocument): Promise<boolean> {
@@ -412,6 +423,9 @@ export class TrainingService {
   async update(organizationId: string, id: string, input: CreateTrainingDto) {
     const module = await this.requireOwned(organizationId, id);
     if (module.status === 'ARCHIVED') throw new ConflictException('Cette formation est archivée et ne peut plus être modifiée.');
+    // A Studio course is written by the Studio only (validated content, versions, publication): the earlier editor would rename it and
+    // write columns the Studio never reads, outside every rule of the Studio — including its offer (course.studio).
+    if (module.draftVersionId || module.publishedVersionId) throw new ConflictException('Cette formation se modifie dans le Studio.');
     return this.repository.update(organizationId, id, {
       title: input.title,
       category: input.category,

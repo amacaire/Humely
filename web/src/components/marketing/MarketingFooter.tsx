@@ -14,7 +14,7 @@ const link = 'inline-flex min-h-9 items-center whitespace-nowrap text-sm text-in
 const PRODUCTS = [
   { href: '/produits/simulation', label: 'Humely Simulation' },
   { href: '/produits/sensibilisation', label: 'Humely Sensibilisation' },
-  { href: '/produits/risques-humains', label: 'Humely Risques Humains' },
+  { href: '/produits/risques-humains', label: 'Humely Risque humain' },
   { href: '/produits/sentinel', label: 'Humely Sentinel' },
   { href: '/fonctionnalites', label: 'Toutes les fonctionnalités' },
 ];

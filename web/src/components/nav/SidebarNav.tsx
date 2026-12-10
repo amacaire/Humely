@@ -11,7 +11,7 @@ import { activeHref, ADMIN_NAV_ITEMS, FOOTER_ITEMS, HOME_ITEM, visibleItems, typ
 import { IS_ADMIN_SURFACE } from '../../lib/app-surface';
 import { useNavHint } from './nav-hint';
 import { useT } from '../../lib/i18n';
-import { FOOTER_TOUR_ID, leafTarget } from '../../lib/product-tour';
+import { FOOTER_TARGET, FOOTER_TOUR_ID, groupTarget, leafTarget } from '../../lib/product-tour';
 import { useProductTour } from '../tour/ProductTour';
 import { activeLeaf, leafByHref, visibleGroups, type NavGroup, type NavLeaf, type ProductModule, type VisibleLeaf } from './nav-groups';
 
@@ -140,7 +140,7 @@ function Group({ group, leaves, open, currentHref, onToggle, onNavigate, beta = 
   const holdsCurrent = leaves.some((l) => l.href === currentHref);
   const panelId = `nav-group-${group.id}`;
   return (
-    <div>
+    <div data-tour={groupTarget(group.id)}>
       <button
         type="button"
         onClick={onToggle}
@@ -297,7 +297,7 @@ function SaasSidebarNav({ pathname, can, isPlatformAdmin, onNavigate }: Props) {
         {productGroups.length > 0 && <Zone id="nav-zone-modules" caption={t('Modules')}>{productGroups.map(renderGroup)}</Zone>}
         {workspaceGroups.length > 0 && <Zone id="nav-zone-workspace" caption={t('Équipes et suivi')}>{workspaceGroups.map(renderGroup)}</Zone>}
       </ScrollNav>
-      <nav aria-label={t('Configuration et aide')} className="shrink-0 space-y-0.5 border-t border-slate-100 px-3 py-3 dark:border-slate-800">
+      <nav aria-label={t('Configuration et aide')} data-tour={FOOTER_TARGET} className="shrink-0 space-y-0.5 border-t border-slate-100 px-3 py-3 dark:border-slate-800">
         {footer.map((item) => <NavLink key={item.href} item={item} quiet active={currentFooter === item.href} onNavigate={onNavigate} tourId={FOOTER_TOUR_ID[item.href]} />)}
       </nav>
     </>

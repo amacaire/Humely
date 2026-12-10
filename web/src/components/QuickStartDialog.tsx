@@ -8,6 +8,7 @@ import { apiFetch, type AuthUser } from '../lib/api';
 import { useAuth } from '../lib/auth-context';
 import { gamificationApi } from '../lib/gamification-api';
 import { tx, useT } from '../lib/i18n';
+import { registerQuickStartOpen } from '../lib/quickstart-gate';
 import { essentialProgress, isSettled, readiness as readinessOf, setupStatus, type SetupStepKey, type SmtpFacts } from '../lib/quickstart-status';
 import { DirectorySyncDialog } from './integrations/DirectorySyncDialog';
 import { MfaStep } from './quickstart/MfaStep';
@@ -59,6 +60,8 @@ export function QuickStartDialog(props: Props) {
 
 function QuickStartPanel({ onStart, starting, onClose, notice, connectError, connectErrorProvider }: Props) {
   const t = useT();
+  // The guided tour opens once this is out of the way (lib/quickstart-gate.ts).
+  useEffect(() => registerQuickStartOpen(), []);
   const router = useRouter();
   const { hasPermission } = useAuth();
   // null until the person picks a step; then the facts have loaded, the panel opens on the first thing left to do (see below).

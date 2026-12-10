@@ -1,9 +1,9 @@
 import type { NextConfig } from "next";
 import path from "node:path";
 
-// The password tester handles a secret in the page: give it a tight, explicit policy. `connect-src` lists ONLY this app,
-// the Humely API (the site's anonymous page-view counter — never the password) and the Pwned Passwords range API.
-// Never `connect-src *`.
+// The password tester handles a secret in the page: give it a tight, explicit policy. `connect-src` lists ONLY this app and
+// the Humely API (the site's anonymous page-view counter — never the password). No third party: the tester queries no leak
+// database, so even a future mistake in the page could not send the input elsewhere. Never `connect-src *`.
 const apiOrigin = (() => {
   try {
     return new URL(process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001').origin;
@@ -29,7 +29,7 @@ const passwordHealthCsp = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
   "font-src 'self' data:",
-  `connect-src 'self' ${apiOrigin} https://api.pwnedpasswords.com ${extra.join(' ')}${dev ? ' ws: http://*:3001 http://localhost:* http://127.0.0.1:*' : ''}`.trim(),
+  `connect-src 'self' ${apiOrigin} ${extra.join(' ')}${dev ? ' ws: http://*:3001 http://localhost:* http://127.0.0.1:*' : ''}`.trim(),
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

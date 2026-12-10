@@ -1,0 +1,41 @@
+/* Pricing page: the calculator's slider and billing switch, the hero staircase. Builds on home.css ("Encre & signal"). */
+@layer components {
+
+.tf-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 9999px;
+  background: linear-gradient(to right, #6d28d9 var(--range-progress, 0%), #e7e5f4 var(--range-progress, 0%));
+  outline: none;
+  cursor: pointer;
+}
+.tf-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
+  background: #fff;
+  border: 2px solid #6d28d9;
+  box-shadow: 0 6px 16px -6px rgb(76 29 149 / 0.6);
+  transition: transform 0.2s ease;
+}
+.tf-range:active::-webkit-slider-thumb { transform: scale(1.12); }
+.tf-range::-moz-range-track { height: 6px; border-radius: 9999px; background: #e7e5f4; }
+.tf-range::-moz-range-progress { height: 6px; border-radius: 9999px; background: #6d28d9; }
+.tf-range::-moz-range-thumb { width: 22px; height: 22px; border-radius: 9999px; background: #fff; border: 2px solid #6d28d9; }
+.tf-range:focus-visible { box-shadow: 0 0 0 3px #fff, 0 0 0 5px #7c3aed; }
+
+.tf-toggle-thumb { transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1); }
+.tf-toggle[data-annual='true'] .tf-toggle-thumb { transform: translateX(100%); }
+
+/* Hero staircase: the three rates, at their true proportions. */
+.tf-step { transform-origin: 50% 100%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tf-toggle-thumb, .tf-range::-webkit-slider-thumb { transition: none; }
+}
+
+}

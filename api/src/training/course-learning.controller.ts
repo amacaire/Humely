@@ -107,7 +107,9 @@ export class CourseLearningController {
   @Get('training-assignments/:assignmentId/certificate.pdf')
   @RequirePermissions('training.view')
   async certificate(@Req() req: AuthedRequest, @Param('assignmentId', ParseUUIDPipe) assignmentId: string, @Res() res: Response) {
-    const data = await this.learning.certificateDataForAdmin(this.tenantService.requireTenantId(req.user), assignmentId);
+    const organizationId = this.tenantService.requireTenantId(req.user);
+    await this.learning.assertAssignmentInScope(organizationId, assignmentId, await loadScopedEmployeeIds(this.database, req.user!.sub, organizationId));
+    const data = await this.learning.certificateDataForAdmin(organizationId, assignmentId);
     const pdf = await this.certificatePdf.generate(data);
     res.set('Content-Type', 'application/pdf');
     res.set('Content-Disposition', `attachment; filename="certificat-${data.trainingTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60)}.pdf"`);
@@ -161,8 +163,9 @@ export class CourseLearningController {
 
   @Get('training-reports/courses/:trainingId')
   @RequirePermissions('training.view')
-  course(@Req() req: AuthedRequest, @Param('trainingId', ParseUUIDPipe) trainingId: string) {
-    return this.learning.courseDetail(this.tenantService.requireTenantId(req.user), trainingId);
+  async course(@Req() req: AuthedRequest, @Param('trainingId', ParseUUIDPipe) trainingId: string) {
+    const organizationId = this.tenantService.requireTenantId(req.user);
+    return this.learning.courseDetail(organizationId, trainingId, await loadScopedEmployeeIds(this.database, req.user!.sub, organizationId));
   }
 
   @Get('training-reports/courses/:trainingId/questions')
@@ -181,8 +184,9 @@ export class CourseLearningController {
   /** Who confirmed the written commitments of this course, and when (a trace of having taken note, not a legal signature). */
   @Get('training-reports/courses/:trainingId/acknowledgements')
   @RequirePermissions('training.view')
-  courseAcknowledgements(@Req() req: AuthedRequest, @Param('trainingId', ParseUUIDPipe) trainingId: string) {
-    return this.learning.acknowledgementsReport(this.tenantService.requireTenantId(req.user), trainingId);
+  async courseAcknowledgements(@Req() req: AuthedRequest, @Param('trainingId', ParseUUIDPipe) trainingId: string) {
+    const organizationId = this.tenantService.requireTenantId(req.user);
+    return this.learning.acknowledgementsReport(organizationId, trainingId, await loadScopedEmployeeIds(this.database, req.user!.sub, organizationId));
   }
 
   /** Follow-up list: unfinished assignments untouched for at least `days` (default 14, clamped to [1, 365]). */
@@ -210,8 +214,10 @@ export class CourseLearningController {
   @RequirePermissions('training.view')
   @Header('Content-Type', 'text/csv; charset=utf-8')
   async exportCourse(@Req() req: AuthedRequest, @Param('trainingId', ParseUUIDPipe) trainingId: string, @Res({ passthrough: true }) res: Response) {
+    const organizationId = this.tenantService.requireTenantId(req.user);
+    const scopedIds = await loadScopedEmployeeIds(this.database, req.user!.sub, organizationId);
     res.setHeader('Content-Disposition', 'attachment; filename="rapport-formation-cours.csv"');
-    return this.learning.exportDetailCsv(this.tenantService.requireTenantId(req.user), 'course', trainingId);
+    return this.learning.exportDetailCsv(organizationId, 'course', trainingId, scopedIds);
   }
 
   @Get('training-reports/export.csv')

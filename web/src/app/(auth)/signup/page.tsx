@@ -3,8 +3,9 @@
 import { browserTimeZone } from '../../../lib/geo';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Check, Sparkles } from 'lucide-react';
+import { Building2, LockKeyhole, Mail, Sparkles, UserRound } from 'lucide-react';
 import { AuthField, AuthShell, fieldClass, FormAlert, linkClass, PasswordInput, StepHeader, SubmitButton } from '../../../components/auth/auth-ui';
+import { PasswordGuidance } from '../../../components/auth/PasswordGuidance';
 import { FormEvent, Suspense, useEffect, useRef, useState } from 'react';
 import { apiFetch, AuthUser, HttpError, storeSession } from '../../../lib/api';
 import { homePath } from '../../../lib/home-path';
@@ -14,6 +15,8 @@ import { PRICING_PLANS, type PlanId } from '../../../lib/pricing';
 import { MIN_PASSWORD_LENGTH, SIGNUP_FIELD_ORDER, validateSignup, validateSignupOnLeave, type SignupErrors, type SignupFields } from '../../../lib/signup-validation';
 
 type PlanIntent = { plan: PlanId; employees?: number; billing?: 'monthly' | 'annual' };
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const FIELD_IDS: Record<keyof SignupFields, string> = { name: 'name', email: 'signup-email', password: 'signup-password', organizationName: 'organizationName' };
 
@@ -47,7 +50,7 @@ function ConfiguredPlanBanner({ onIntent }: { onIntent: (intent: PlanIntent | nu
   const employees = params.get('employees');
   const annual = params.get('billing') === 'annual';
   return (
-    <p className="mt-6 flex items-start gap-2.5 rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-3 text-[13px] leading-5 text-violet-900 dark:border-violet-500/30 dark:bg-violet-500/10 dark:text-violet-200">
+    <p className="mt-6 flex items-start gap-2.5 rounded-xl bg-violet-50 px-4 py-3 text-[13.5px] leading-5 text-violet-950 ring-1 ring-violet-200 dark:bg-violet-500/10 dark:text-violet-200 dark:ring-violet-500/30">
       <Sparkles size={15} aria-hidden className="mt-0.5 shrink-0" />
       <span>{t('Vous démarrez avec l’offre')} <strong>{plan.name}</strong>{employees ? <> {t('pour')} <strong>{t('{count, plural, one {# collaborateur} other {# collaborateurs}}', { count: Number(employees) })}</strong></> : null}{annual ? t(', facturation annuelle.') : t(', facturation mensuelle.')}</span>
     </p>
@@ -67,6 +70,8 @@ export default function SignupPage() {
   const [done, setDone] = useState(false);
   const submitting = useRef(false);
   const [planIntent, setPlanIntent] = useState<PlanIntent | null>(null);
+  // The password advice loads its engine only once the field has been used.
+  const [passwordUsed, setPasswordUsed] = useState(false);
 
   const set = (field: keyof SignupFields) => (value: string) => {
     setValues((v) => ({ ...v, [field]: value }));
@@ -123,26 +128,24 @@ export default function SignupPage() {
     }
   }
 
-  const passwordLongEnough = values.password.length >= MIN_PASSWORD_LENGTH;
-
   return (
     <AuthShell footer={<>{t('Déjà un compte ?')} <Link href="/login" className={linkClass}>{t('Se connecter')}</Link></>}>
-      <StepHeader title={t('Créez votre espace')}>{t('Votre compte administrateur et l’espace de votre organisation. Vous ajouterez vos collaborateurs juste après.')}</StepHeader>
+      <StepHeader eyebrow={t('Créer un espace')} title={t('Votre espace Humely commence ici.')}>{t('Créez votre compte administrateur et l’espace de votre organisation. Vous ajouterez vos collaborateurs juste après.')}</StepHeader>
 
       <Suspense fallback={null}>
         <ConfiguredPlanBanner onIntent={setPlanIntent} />
       </Suspense>
 
-      <form onSubmit={submit} noValidate className="mt-7">
+      <form onSubmit={submit} noValidate className="mt-9">
         {/* Two groups, so it is clear what is being created: first the person, then the organisation. */}
         <fieldset className="space-y-4">
-          <legend className="mb-3.5 text-xs font-semibold uppercase tracking-[0.12em] text-slate-600 dark:text-slate-400">{t('Votre compte administrateur')}</legend>
-          <AuthField id={FIELD_IDS.name} label={t('Votre nom')} error={errors.name}>
+          <legend className="mb-4 font-mono text-[11.5px] uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">01 · {t('Votre compte administrateur')}</legend>
+          <AuthField id={FIELD_IDS.name} label={t('Votre nom')} error={errors.name} icon={<UserRound size={18} />}>
             {(describedBy) => <input id={FIELD_IDS.name} autoComplete="name" value={values.name} onChange={(e) => set('name')(e.target.value)} onBlur={leave('name')} placeholder={t('Jeanne Martin')} aria-invalid={Boolean(errors.name) || undefined} aria-describedby={describedBy} className={fieldClass} />}
           </AuthField>
           <div>
-            <AuthField id={FIELD_IDS.email} label={t('Adresse e-mail professionnelle')} error={errors.email ?? (emailTaken ? t('Un compte existe déjà avec cette adresse.') : undefined)}>
-              {(describedBy) => <input id={FIELD_IDS.email} type="email" autoComplete="email" inputMode="email" autoCapitalize="off" spellCheck={false} value={values.email} onChange={(e) => set('email')(e.target.value)} onBlur={leave('email')} placeholder={t('vous@entreprise.com')} aria-invalid={Boolean(errors.email) || emailTaken || undefined} aria-describedby={describedBy} className={fieldClass} />}
+            <AuthField id={FIELD_IDS.email} label={t('Adresse e-mail professionnelle')} error={errors.email ?? (emailTaken ? t('Un compte existe déjà avec cette adresse.') : undefined)} icon={<Mail size={18} />} valid={EMAIL.test(values.email.trim())}>
+              {(describedBy) => <input id={FIELD_IDS.email} type="email" autoComplete="email" inputMode="email" autoCapitalize="off" spellCheck={false} value={values.email} onChange={(e) => set('email')(e.target.value)} onBlur={leave('email')} placeholder={t('vous@entreprise.com')} aria-invalid={Boolean(errors.email) || emailTaken || undefined} aria-describedby={describedBy} className={`${fieldClass} pr-11`} />}
             </AuthField>
             {emailTaken && <p className="pt-1.5 text-[13px] text-slate-700 dark:text-slate-300"><Link href="/login" className={linkClass}>{t('Se connecter')}</Link> {t('ou')} <Link href="/forgot-password" className={linkClass}>{t('réinitialiser le mot de passe')}</Link>.</p>}
           </div>
@@ -150,23 +153,24 @@ export default function SignupPage() {
             id={FIELD_IDS.password}
             label={t('Mot de passe')}
             error={errors.password}
-            hint={<span className="inline-flex items-center gap-1.5">{passwordLongEnough && <Check size={14} aria-hidden className="text-emerald-600 dark:text-emerald-400" />}<span className={passwordLongEnough ? 'text-emerald-700 dark:text-emerald-300' : ''}>{t('{min} caractères minimum.', { min: MIN_PASSWORD_LENGTH })}</span></span>}
+            icon={<LockKeyhole size={18} />}
+            hint={<PasswordGuidance password={values.password} min={MIN_PASSWORD_LENGTH} active={passwordUsed} />}
           >
-            {(describedBy) => <PasswordInput id={FIELD_IDS.password} autoComplete="new-password" value={values.password} onChange={set('password')} onBlur={leave('password')} invalid={Boolean(errors.password)} describedBy={describedBy} />}
+            {(describedBy) => <PasswordInput id={FIELD_IDS.password} name="new-password" autoComplete="new-password" value={values.password} onChange={set('password')} onFocus={() => setPasswordUsed(true)} onBlur={leave('password')} invalid={Boolean(errors.password)} describedBy={describedBy} />}
           </AuthField>
         </fieldset>
 
         <fieldset className="mt-7 space-y-4">
-          <legend className="mb-3.5 text-xs font-semibold uppercase tracking-[0.12em] text-slate-600 dark:text-slate-400">{t('Votre organisation')}</legend>
-          <AuthField id={FIELD_IDS.organizationName} label={t('Nom de votre entreprise')} error={errors.organizationName} hint={t('Il apparaît dans votre espace et les e-mails envoyés à vos collaborateurs. Modifiable ensuite.')}>
+          <legend className="mb-4 font-mono text-[11.5px] uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">02 · {t('Votre organisation')}</legend>
+          <AuthField id={FIELD_IDS.organizationName} label={t('Nom de votre entreprise')} error={errors.organizationName} icon={<Building2 size={18} />} hint={t('Il apparaît dans votre espace et les e-mails envoyés à vos collaborateurs. Modifiable ensuite.')}>
             {(describedBy) => <input id={FIELD_IDS.organizationName} autoComplete="organization" value={values.organizationName} onChange={(e) => set('organizationName')(e.target.value)} onBlur={leave('organizationName')} placeholder={t('Acme SAS')} aria-invalid={Boolean(errors.organizationName) || undefined} aria-describedby={describedBy} className={fieldClass} />}
           </AuthField>
         </fieldset>
 
-        <div className="mt-5 space-y-4">
+        <div className="mt-7 space-y-4">
           <FormAlert message={error} />
           <SubmitButton loading={loading} done={done} idle={t('Créer mon espace')} busy={t('Création de votre espace…')} success={t('Espace créé')} />
-          <p className="text-center text-xs leading-5 text-slate-600 dark:text-slate-400">
+          <p className="text-center text-[12.5px] leading-5 text-slate-600 dark:text-slate-400">
             {t('En créant votre espace, vous acceptez les')} <Link href="/cgu" className="rounded underline underline-offset-2 outline-none hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-violet-500 dark:hover:text-slate-100">{t('CGU/CGV')}</Link> {t('et la')} <Link href="/rgpd" className="rounded underline underline-offset-2 outline-none hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-violet-500 dark:hover:text-slate-100">{t('politique RGPD')}</Link> {t('de Humely.')}
           </p>
         </div>

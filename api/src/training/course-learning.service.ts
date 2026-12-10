@@ -17,12 +17,18 @@ import { appBaseUrl, CourseInviteService, NO_TRANSPORT_REASON, type InviteJob } 
 import { isWithinSendingWindow, sanitizeSendingHours } from '../common/sending-window';
 import { safeTimeZone } from '../common/zoned-time';
 import { endOfDueDate } from '../employees/learning-summary';
-import { attemptsAllowed, bestScore, computePointScore, correctionFor, earnedPoints, gradeAnswer, isFinalAnswer, questionsOf, retryNotice, toPlayerDocument, totalPoints, type PlayerDocument, type StoredAnswer } from './course-scoring';
+import { attemptsAllowed, bestScore, completionTransition, computePointScore, correctionFor, earnedPoints, gradeAnswer, isFinalAnswer, questionsOf, retryNotice, toPlayerDocument, totalPoints, unansweredRequired, type PlayerDocument, type StoredAnswer } from './course-scoring';
 import { TrainingRepository } from './training.repository';
 import type { AssignTrainingDto } from './course-learning.dto';
 import { effectiveMinReadSeconds, isPassingScore, sanitizeCourseEmailSettings, sanitizeTrainingSettings, substituteCourseEmailTokens, type TrainingSettings } from './engine/settings';
 
 type Answers = Record<string, StoredAnswer>;
+
+/** A course link works only for a person still active in an organisation still active — the rule of "Mon espace" and of the post-simulation page.
+ * Someone deactivated (gone, on pause) gets the same answer as an unknown link; reactivating them makes the same link work again. */
+function linkUsable(row: { deletedAt: Date | null; employeeStatus: string; organizationActive: boolean }): boolean {
+  return !row.deletedAt && row.employeeStatus === 'ACTIVE' && row.organizationActive;
+}
 
 /** Between two manual reminders on the same course. */
 const REMIND_COOLDOWN_MS = 24 * 60 * 60 * 1000;
@@ -292,12 +298,13 @@ export class CourseLearningService {
    * assignment keeps its own one-shot reminder, so nobody gets chased twice for the same course by two mechanisms.
    * Re-sends at most once per `frequencyDays`, gated by "last reminder more than that long ago" rather than a one-shot
    * flag: `ignoreCadence` (the manual "Envoyer un rappel unique maintenant" button) sends regardless of that gate, but
-   * still only to people enrolled for at least 7 days, same as the automatic run. */
+   * still only to people enrolled for at least 7 days, same as the automatic run, and never to someone reminded in the last 24 hours — the
+   * floor of the Employees list's "Relancer" (REMIND_COOLDOWN_MS). Without it every click, a double click included, chased everyone again. */
   async remindStaleManualAssignments(organizationId: string, frequencyDays: number, options: { limit?: number; ignoreCadence?: boolean } = {}) {
     const limit = options.limit ?? 200;
     const now = new Date();
     const enrolledBefore = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-    const cadenceCutoff = new Date(now.getTime() - frequencyDays * 24 * 60 * 60 * 1000);
+    const cadenceCutoff = new Date(now.getTime() - (options.ignoreCadence ? REMIND_COOLDOWN_MS : frequencyDays * 24 * 60 * 60 * 1000));
     const due = await this.db
       .select({ id: trainingAssignments.id, trainingId: trainingAssignments.trainingId, employeeId: trainingAssignments.employeeId, firstName: employees.firstName, email: employees.email, reminderSentAt: trainingAssignments.reminderSentAt })
       .from(trainingAssignments)
@@ -307,7 +314,7 @@ export class CourseLearningService {
         isNull(trainingAssignments.programId),
         inArray(trainingAssignments.status, ['ASSIGNED', 'IN_PROGRESS', 'RETAKE_REQUIRED']),
         lte(trainingAssignments.createdAt, enrolledBefore),
-        options.ignoreCadence ? sql`true` : or(isNull(trainingAssignments.reminderSentAt), lte(trainingAssignments.reminderSentAt, cadenceCutoff)),
+        or(isNull(trainingAssignments.reminderSentAt), lte(trainingAssignments.reminderSentAt, cadenceCutoff)),
         eq(employees.status, 'ACTIVE'),
         eq(employees.remindersEnabled, true),
         isNull(employees.deletedAt),
@@ -329,7 +336,7 @@ export class CourseLearningService {
       const [claimed] = await this.db
         .update(trainingAssignments)
         .set({ reminderTokenHash: hashToken(token), reminderSentAt: now })
-        .where(and(eq(trainingAssignments.id, row.id), options.ignoreCadence ? sql`true` : or(isNull(trainingAssignments.reminderSentAt), lte(trainingAssignments.reminderSentAt, cadenceCutoff))))
+        .where(and(eq(trainingAssignments.id, row.id), or(isNull(trainingAssignments.reminderSentAt), lte(trainingAssignments.reminderSentAt, cadenceCutoff))))
         .returning({ id: trainingAssignments.id });
       if (!claimed) continue;
       jobs.push(this.inviteJob(organizationId, context, row.id, row, token, true));
@@ -587,12 +594,15 @@ export class CourseLearningService {
     return { employeeId, name: `${person.firstName} ${person.lastName}`.trim(), email: person.email, summary: aggregate(employeeId, '', rows), courses: await this.withAttempts(organizationId, rows) };
   }
 
-  /** "Voir" on a course: each assigned person with their result. */
-  async courseDetail(organizationId: string, trainingId: string) {
+  /** "Voir" on a course: each assigned person with their result. A member limited to some groups sees only the people of those groups; the
+   * headline figures stay organisation-wide, the documented rule for aggregates (employees/employee-scope.ts). */
+  async courseDetail(organizationId: string, trainingId: string, scopedIds: string[] | null = null) {
     const training = await this.trainings.findVisibleFull(organizationId, trainingId);
     if (!training) throw new NotFoundException('Formation introuvable.');
     const rows = await this.assignmentRows(organizationId, { trainingId });
-    return { trainingId, title: training.title, summary: aggregate(trainingId, training.title, rows), people: await this.withAttempts(organizationId, rows) };
+    const inScope = scopedIds === null ? null : new Set(scopedIds);
+    const visible = inScope === null ? rows : rows.filter((r) => inScope.has(r.employeeId));
+    return { trainingId, title: training.title, summary: aggregate(trainingId, training.title, rows), people: await this.withAttempts(organizationId, visible) };
   }
 
   private async withAttempts(organizationId: string, rows: AssignmentRow[]) {
@@ -606,7 +616,7 @@ export class CourseLearningService {
 
   /** The spreadsheet behind a detail page: one line per (course, person) with every date and duration. */
   async exportDetailCsv(organizationId: string, kind: 'user' | 'course', id: string, scopedIds: string[] | null = null) {
-    const detail = kind === 'user' ? await this.userDetail(organizationId, id, scopedIds) : await this.courseDetail(organizationId, id);
+    const detail = kind === 'user' ? await this.userDetail(organizationId, id, scopedIds) : await this.courseDetail(organizationId, id, scopedIds);
     const rows = kind === 'user' ? (detail as Awaited<ReturnType<CourseLearningService['userDetail']>>).courses : (detail as Awaited<ReturnType<CourseLearningService['courseDetail']>>).people;
     const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
     const minutes = (from: Date | null, to: Date | null) => (from && to ? Math.round((to.getTime() - from.getTime()) / 60_000) : null);
@@ -632,6 +642,12 @@ export class CourseLearningService {
     return { organizationId: assignment.organizationId, employeeId: assignment.employeeId };
   }
 
+  /** A personal link is one of three columns: the e-mail's, the one minted from "Mon espace" or the post-simulation page, the reminder's. */
+  private tokenMatches(token: string) {
+    const hash = hashToken(token);
+    return or(eq(trainingAssignments.accessTokenHash, hash), eq(trainingAssignments.launchTokenHash, hash), eq(trainingAssignments.reminderTokenHash, hash));
+  }
+
   private async byToken(token: string) {
     const [row] = await this.db
       .select({
@@ -643,14 +659,17 @@ export class CourseLearningService {
         durationMinutes: trainingModules.durationMinutes,
         difficulty: trainingModules.difficulty,
         deletedAt: employees.deletedAt,
+        employeeStatus: employees.status,
+        organizationActive: organizations.isActive,
         versionContent: trainingVersions.content,
       })
       .from(trainingAssignments)
       .innerJoin(employees, eq(employees.id, trainingAssignments.employeeId))
+      .innerJoin(organizations, eq(organizations.id, trainingAssignments.organizationId))
       .innerJoin(trainingModules, eq(trainingModules.id, trainingAssignments.trainingId))
       .innerJoin(trainingVersions, eq(trainingVersions.id, trainingAssignments.versionId))
-      .where(and(or(eq(trainingAssignments.accessTokenHash, hashToken(token)), eq(trainingAssignments.launchTokenHash, hashToken(token)), eq(trainingAssignments.reminderTokenHash, hashToken(token))), isNotNull(trainingAssignments.versionId)));
-    if (!row || row.deletedAt) throw new NotFoundException('Ce lien n’est pas valide.');
+      .where(and(this.tokenMatches(token), isNotNull(trainingAssignments.versionId)));
+    if (!row || !linkUsable(row)) throw new NotFoundException('Ce lien n’est pas valide.');
     return { assignment: row.assignment, title: row.title, description: row.description, category: row.category, thumbnailUrl: row.thumbnailUrl, durationMinutes: row.durationMinutes, difficulty: row.difficulty, doc: row.versionContent as CourseDocument };
   }
 
@@ -681,16 +700,19 @@ export class CourseLearningService {
         firstName: employees.firstName,
         lastName: employees.lastName,
         deletedAt: employees.deletedAt,
+        employeeStatus: employees.status,
+        organizationActive: organizations.isActive,
         title: trainingModules.title,
         organizationId: trainingAssignments.organizationId,
         versionContent: trainingVersions.content,
       })
       .from(trainingAssignments)
       .innerJoin(employees, eq(employees.id, trainingAssignments.employeeId))
+      .innerJoin(organizations, eq(organizations.id, trainingAssignments.organizationId))
       .innerJoin(trainingModules, eq(trainingModules.id, trainingAssignments.trainingId))
       .innerJoin(trainingVersions, eq(trainingVersions.id, trainingAssignments.versionId))
-      .where(and(or(eq(trainingAssignments.accessTokenHash, hashToken(token)), eq(trainingAssignments.launchTokenHash, hashToken(token)), eq(trainingAssignments.reminderTokenHash, hashToken(token))), isNotNull(trainingAssignments.versionId)));
-    if (!row || row.deletedAt) throw new NotFoundException('Ce lien n’est pas valide.');
+      .where(and(this.tokenMatches(token), isNotNull(trainingAssignments.versionId)));
+    if (!row || !linkUsable(row)) throw new NotFoundException('Ce lien n’est pas valide.');
     // An author may turn the certificate off for a course: there is then nothing to download, for the person or anyone else.
     if (!effectiveSettings(row.versionContent as CourseDocument).certificate) throw new NotFoundException('Cette formation ne délivre pas de certificat.');
     if (row.status !== 'COMPLETED' || !row.completedAt) throw new ConflictException('Cette formation n’est pas encore terminée.');
@@ -838,16 +860,24 @@ export class CourseLearningService {
     const training = await this.trainings.findVisibleFull(organizationId, trainingId);
     if (!training) throw new NotFoundException('Formation introuvable.');
     const attempts = await this.db
-      .select({ lastItemId: trainingAttempts.lastItemId, completedAt: trainingAttempts.completedAt, score: trainingAttempts.score, startedAt: trainingAttempts.startedAt, versionContent: trainingVersions.content, versionId: trainingAttempts.versionId, answers: trainingAttempts.answers })
+      .select({ lastItemId: trainingAttempts.lastItemId, completedAt: trainingAttempts.completedAt, score: trainingAttempts.score, startedAt: trainingAttempts.startedAt, versionId: trainingAttempts.versionId })
       .from(trainingAttempts)
-      .innerJoin(trainingVersions, eq(trainingVersions.id, trainingAttempts.versionId))
       .where(and(eq(trainingAttempts.organizationId, organizationId), eq(trainingAttempts.trainingId, trainingId)));
-    // Titles come from the version each attempt was played on (a content removed since still has its name in older versions).
+    // Titles come from the version each attempt was played on (a content removed since still has its name in older versions). Each version is read
+    // ONCE: joining it to every attempt used to ship the whole course content (up to 1.5 MB) per attempt — 6.9 s for 300 people (perf check).
     const titles = new Map<string, { title: string; type: string }>();
-    for (const row of attempts) for (const item of (row.versionContent as CourseDocument).sections.flatMap((s) => s.items)) {
+    for (const content of (await this.versionContents(attempts.map((a) => a.versionId))).values()) for (const item of content.sections.flatMap((s) => s.items)) {
       if (!titles.has(item.id)) titles.set(item.id, { title: (item as { title?: string; prompt?: string }).title || (item as { prompt?: string }).prompt || '', type: item.type });
     }
     return { trainingId, title: training.title, ...dropOff(attempts.map((a) => ({ lastItemId: a.lastItemId, completed: a.completedAt !== null, score: a.score, startedAt: a.startedAt, completedAt: a.completedAt })), titles) };
+  }
+
+  /** The content of each of these versions, read once per version whatever the number of rows that refer to it. */
+  private async versionContents(versionIds: string[]): Promise<Map<string, CourseDocument>> {
+    const ids = [...new Set(versionIds)];
+    if (ids.length === 0) return new Map();
+    const rows = await this.db.select({ id: trainingVersions.id, content: trainingVersions.content }).from(trainingVersions).where(inArray(trainingVersions.id, ids));
+    return new Map(rows.map((r) => [r.id, r.content as CourseDocument]));
   }
 
   private async acknowledgedItemIds(assignmentId: string): Promise<string[]> {
@@ -869,15 +899,16 @@ export class CourseLearningService {
     return { itemId: item.id, acknowledgedAt: row.acknowledgedAt };
   }
 
-  /** Admin: who confirmed which commitment of this course, when, and on which version (most recent first). Limited to the organisation. */
-  async acknowledgementsReport(organizationId: string, trainingId: string) {
+  /** Admin: who confirmed which commitment of this course, when, and on which version (most recent first). Limited to the organisation, and to the
+   * groups of a member limited to some groups (a row names a person and their address). */
+  async acknowledgementsReport(organizationId: string, trainingId: string, scopedIds: string[] | null = null) {
     const rows = await this.db
       .select({
         itemId: trainingAcknowledgements.itemId,
         acknowledgedAt: trainingAcknowledgements.acknowledgedAt,
         statementDigest: trainingAcknowledgements.statementDigest,
         versionNumber: trainingVersions.versionNumber,
-        versionContent: trainingVersions.content,
+        versionId: trainingAcknowledgements.versionId,
         employeeId: employees.id,
         firstName: employees.firstName,
         lastName: employees.lastName,
@@ -886,10 +917,17 @@ export class CourseLearningService {
       .from(trainingAcknowledgements)
       .innerJoin(employees, eq(employees.id, trainingAcknowledgements.employeeId))
       .innerJoin(trainingVersions, eq(trainingVersions.id, trainingAcknowledgements.versionId))
-      .where(and(eq(trainingAcknowledgements.organizationId, organizationId), eq(trainingAcknowledgements.trainingId, trainingId)))
+      .where(and(
+        eq(trainingAcknowledgements.organizationId, organizationId),
+        eq(trainingAcknowledgements.trainingId, trainingId),
+        scopedIds === null ? undefined : inArray(trainingAcknowledgements.employeeId, scopedIds.length > 0 ? scopedIds : ['00000000-0000-0000-0000-000000000000']),
+      ))
       .orderBy(desc(trainingAcknowledgements.acknowledgedAt));
-    return rows.map(({ versionContent, ...row }) => {
-      const item = engagementsOf(versionContent as CourseDocument).find((e) => e.id === row.itemId);
+    // Same as the drop-off report: each version's content once, not once per row.
+    const contents = await this.versionContents(rows.map((r) => r.versionId));
+    return rows.map(({ versionId, ...row }) => {
+      const content = contents.get(versionId);
+      const item = content ? engagementsOf(content).find((e) => e.id === row.itemId) : undefined;
       // `unchanged`: the wording in the version is still the one confirmed (always true for a published version, which is never edited).
       return { ...row, itemTitle: item?.title ?? '', unchanged: item ? statementDigest(item) === row.statementDigest : false };
     });
@@ -903,6 +941,9 @@ export class CourseLearningService {
     if (missingAcknowledgements(doc, await this.acknowledgedItemIds(assignment.id)).length > 0) throw new AppException('ACKNOWLEDGEMENT_MISSING', 'Confirmez d’abord avoir pris connaissance de l’engagement de cette formation.', 409);
     const questions = questionsOf(doc);
     const answers = attempt.answers as Answers;
+    // Same for the required questions: the player keeps "Terminer" closed until they are answered, and so does the server.
+    const unanswered = unansweredRequired(questions, answers);
+    if (unanswered.length > 0) throw new AppException('QUESTIONS_UNANSWERED', `Répondez d’abord ${unanswered.length > 1 ? `aux ${unanswered.length} questions obligatoires restantes` : 'à la question obligatoire restante'}.`, 409);
     const correctCount = questions.filter((q) => answers[q.id]?.correct === true).length;
     // Points earned over points available — the same figure as correct/total while every question is worth one point (the default).
     const score = computePointScore(earnedPoints(questions, answers), totalPoints(questions));
@@ -922,12 +963,12 @@ export class CourseLearningService {
     const courseBar = effectiveSettings(doc).passingScore;
     const settings: TrainingSettings = courseBar !== null ? { ...orgSettings, minPassingScoreEnabled: true, minPassingScore: courseBar } : orgSettings;
     const passed = isPassingScore(best, settings);
-    const status = passed ? 'COMPLETED' : 'RETAKE_REQUIRED';
-    await this.db.update(trainingAssignments).set({ status, completedAt: assignment.completedAt ?? now, score: best }).where(eq(trainingAssignments.id, assignment.id));
+    const next = completionTransition({ status: assignment.status, completedAt: assignment.completedAt }, passed, now);
+    await this.db.update(trainingAssignments).set({ status: next.status, completedAt: next.completedAt, score: best }).where(eq(trainingAssignments.id, assignment.id));
 
     // Below the organization's bar: the attempt and its score are recorded, but the course isn't genuinely finished yet
     // — no risk recalculation, no XP, and start() will open a fresh attempt from here just like it does from COMPLETED.
-    if (!passed) return { score, correctCount, questionCount: questions.length, attemptNumber: attempt.attemptNumber, bestScore: best, reward: null, status: 'RETAKE_REQUIRED' as const, requiredScore: settings.minPassingScore };
+    if (next.status !== 'COMPLETED') return { score, correctCount, questionCount: questions.length, attemptNumber: attempt.attemptNumber, bestScore: best, reward: null, status: 'RETAKE_REQUIRED' as const, requiredScore: settings.minPassingScore };
 
     this.riskQueue.requestRecalculation(assignment.organizationId, 'TRAINING_COMPLETED');
     // Immediate, calm feedback (Cyber League): the server re-derives what the person earned; a replay or a course already

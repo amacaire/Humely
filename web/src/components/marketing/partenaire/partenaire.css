@@ -1,0 +1,11 @@
+/* Partner page: crossfades of the brand comparison, the activation timeline. Builds on home.css and tarifs.css. */
+@layer components {
+
+.pb-fade { transition: opacity 0.5s cubic-bezier(0.16, 1, 0.3, 1); }
+.pt-line { transform-origin: 0 50%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pb-fade { transition: none; }
+}
+
+}

@@ -196,7 +196,7 @@ export class TrainingsController {
   @Post(':trainingId/duplicate')
   @RequireFeature('course.studio')
   @RequirePermissions('training.create')
-  async duplicate(@Req() req: Request & { user?: AuthenticatedUser }, @Param('trainingId') trainingId: string) {
+  async duplicate(@Req() req: AuthedRequest, @Param('trainingId', ParseUUIDPipe) trainingId: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const copy = await this.trainingService.duplicate(organizationId, req.user!.sub, trainingId);
     await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'TRAINING_DUPLICATED', resourceType: 'training', resourceId: copy.id, metadata: { duplicatedFrom: trainingId } });

@@ -1,237 +1,402 @@
-import { MarketingHeader } from '../../../components/marketing/MarketingHeader';
-import { OG_IMAGES } from '../../../lib/marketing-og';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import {
-  ArrowRight, Briefcase, Building2, Check, HandCoins, Handshake, KeyRound,
-  Lock, Network, ShieldCheck, UserCheck, UserCog, Users,
-} from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Check, Minus } from 'lucide-react';
 import { MarketingFooter } from '../../../components/marketing/MarketingFooter';
-import { MarketingMotion } from '../../../components/marketing/MarketingMotion';
+import { MarketingHeader } from '../../../components/marketing/MarketingHeader';
+import { AppFrame } from '../../../components/marketing/home/AppFrame';
+import { HomeFaq } from '../../../components/marketing/home/HomeFaq';
+import { SentinelSheet } from '../../../components/marketing/nis2/NisVisuals';
+import { BrandCompare } from '../../../components/marketing/partenaire/BrandCompare';
+import {
+  ADDS, BRAND_NOT, BRAND_SHOWS, CONSOLE, CONTACT_HREF, CYCLE, FAQ, HERO_FACTS, ISOLATION_FACTS, ISOLATION_LIMIT, PRODUCTS, PROFILES,
+  REPORT_USES, SECTIONS, SENTINEL, STEPS, TERMS_DEFINED, TERMS_KNOWN, TODAY, VALUE,
+} from '../../../components/marketing/partenaire/content';
+import { IsolationExplorer } from '../../../components/marketing/partenaire/IsolationExplorer';
+import { PartnerMotion } from '../../../components/marketing/partenaire/PartnerMotion';
+import { SectionNav } from '../../../components/marketing/risque/SectionNav';
+import { getAsset } from '../../../lib/marketing-assets';
+import { OG_IMAGES } from '../../../lib/marketing-og';
+import { SITE_URL } from '../../../lib/site';
+import '../../../components/marketing/home/home.css';
+import '../../../components/marketing/tarifs/tarifs.css';
+import '../../../components/marketing/partenaire/partenaire.css';
+
+const TITLE = 'Programme partenaires Humely : MSP, MSSP et cabinets cybersécurité';
+const DESCRIPTION = 'Proposez à vos clients la simulation de phishing, la sensibilisation et le pilotage du risque humain : une organisation par client, un rapport consolidé, votre marque.';
 
 export const metadata: Metadata = {
-  title: "Humely pour revendeurs : un compte, tous vos clients",
-  description: 'Pilotez la sensibilisation cybersécurité de chacune de vos organisations clientes depuis un seul compte, sans jongler entre des identifiants séparés.',
+  title: TITLE,
+  description: DESCRIPTION,
   alternates: { canonical: '/partenaire' },
   openGraph: {
     images: OG_IMAGES,
-    title: 'Humely pour cabinets et consultants',
-    description: 'Un compte, tous vos clients : basculez d’une organisation à l’autre sans ressaisir d’identifiants, chaque espace client restant complet et isolé.',
+    title: 'Humely pour les MSP, MSSP, ESN et cabinets',
+    description: 'Une plateforme, tous vos clients : une organisation isolée par client, une vue consolidée de votre portefeuille et votre nom sur ce que voient vos clients.',
     url: '/partenaire',
     type: 'website',
     locale: 'fr_FR',
   },
 };
 
-const PROBLEMS = [
-  { title: '10, 20, 50 clients à suivre', text: 'Chaque organisation a sa propre maturité cybersécurité, ses propres campagnes, ses propres résultats — difficile de garder une vue cohérente sans un outil pensé pour ça.', tone: 'bg-indigo-500' },
-  { title: 'Un identifiant par client, ça ne tient pas', text: 'Un mot de passe différent pour chaque organisation gérée devient vite ingérable, et risqué, à mesure que votre portefeuille grandit.', tone: 'bg-violet-500' },
-  { title: 'Le reporting prend du temps', text: 'Produire un point de situation pour chaque client, régulièrement, pèse lourd quand ça doit se faire à la main.', tone: 'bg-sky-500' },
-];
+const JSON_LD = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    { '@type': 'WebPage', name: TITLE, description: DESCRIPTION, url: `${SITE_URL}/partenaire`, inLanguage: 'fr-FR', dateModified: '2026-12-08', isPartOf: { '@type': 'WebSite', name: 'Humely', url: SITE_URL } },
+    {
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Accueil', item: SITE_URL },
+        { '@type': 'ListItem', position: 2, name: 'Partenaires', item: `${SITE_URL}/partenaire` },
+      ],
+    },
+    { '@type': 'FAQPage', mainEntity: FAQ.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) },
+  ],
+};
 
-const ORG_LIST_PREVIEW = [
-  { name: 'Cabinet Dumont & Associés', role: 'Admin', members: 4 },
-  { name: 'Client — Atelier Lefort', role: 'Owner', members: 18 },
-  { name: 'Client — Groupe Vasseur', role: 'Owner', members: 42 },
-];
 
-const AUDIENCES = [
-  { icon: Briefcase, label: 'Cabinets de conseil cybersécurité', text: 'Un portefeuille de clients à sensibiliser, chacun avec son propre niveau de maturité et son propre calendrier de campagnes.' },
-  { icon: UserCheck, label: 'Consultants indépendants & RSSI à temps partagé', text: 'Plusieurs mandats en parallèle, sans équipe dédiée côté client pour piloter l’outil au quotidien.' },
-  { icon: Network, label: 'Revendeurs & intégrateurs', text: 'Humely intégré à une offre plus large, déployé et suivi pour le compte de chaque client final.' },
-];
+const TONES: Record<string, { dot: string; text: string; link: string }> = {
+  rose: { dot: 'bg-rose-500', text: 'text-rose-700', link: 'hm-link--rose' },
+  sky: { dot: 'bg-sky-500', text: 'text-sky-700', link: 'hm-link--sky' },
+  amber: { dot: 'bg-amber-500', text: 'text-amber-700', link: 'hm-link--amber' },
+};
 
-const BENEFITS = [
-  { title: 'Un portefeuille, pas un seul client', situation: 'Vous suivez plusieurs organisations à la fois, chacune avec ses propres enjeux.', value: 'Chaque organisation cliente dispose de l’intégralité des modules Humely — Simulation, Sensibilisation, Risques Humains — gérée indépendamment des autres, depuis le même compte.' },
-  { title: 'Un point de situation sans ressaisie', situation: 'Produire un rapport pour chaque client, régulièrement, pèse lourd quand ça se fait à la main.', value: 'Le rapport de campagne et le tableau de risque humain existent déjà par organisation : vous les consultez client par client, sans reconstruire quoi que ce soit vous-même.' },
-  { title: 'Rien d’imposé à vos clients', situation: 'Vous ne voulez pas forcer un outil de plus à gérer côté client.', value: 'Chaque organisation garde son propre accès — vous pouvez administrer entièrement pour son compte, ou laisser ses équipes gérer leurs propres utilisateurs, selon ce que vous décidez ensemble.' },
-  { title: 'Votre nom sur ce que voient les collaborateurs', situation: 'Vous voulez que le service reste identifié à votre cabinet, pas à un éditeur.', value: 'Le nom et le logo du cabinet s’affichent sur les pages des collaborateurs et sur les PDF de ses clients, et les e-mails du service partent sous le nom d’expéditeur du cabinet (le nom, pas l’adresse d’envoi).' },
-  { title: 'Un rapport consolidé pour tout le portefeuille', situation: 'Votre comité ou vos clients attendent un point d’ensemble, pas vingt exports.', value: 'Un rapport consolidé, en CSV ou en PDF, reprend le dernier instantané de risque de chaque client. Un client dont trop peu de personnes sont mesurées apparaît en case vide, jamais avec un faux zéro.' },
-  { title: 'Agir sur plusieurs clients, avec un aperçu', situation: 'Inviter, changer un état ou régler un modèle chez vingt clients, un par un.', value: 'Les actions groupées montrent d’abord un aperçu, puis enregistrent un verdict et une entrée d’audit par organisation.' },
-];
+function Eyebrow({ children, light = false }: { children: React.ReactNode; light?: boolean }) {
+  return <p className={`hm-eyebrow ${light ? 'text-mist' : 'text-slate-500'}`}><span className={light ? 'text-violet-300' : 'text-violet-700'}>—</span> {children}</p>;
+}
+
+function Lede({ id, eyebrow, title, text, light = false }: { id: string; eyebrow: string; title: string; text?: string; light?: boolean }) {
+  return (
+    <div className="grid gap-8 lg:grid-cols-[1.15fr_1fr] lg:items-end lg:gap-16">
+      <div>
+        <Eyebrow light={light}>{eyebrow}</Eyebrow>
+        <h2 id={id} data-split className={`hm-h2 hm-h2--md mt-5 max-w-[18ch] ${light ? 'text-white' : ''}`}>{title}</h2>
+      </div>
+      {text && <p data-up className={`hm-lead ${light ? 'text-mist' : 'text-slate-600'}`}>{text}</p>}
+    </div>
+  );
+}
+
+function Ctas({ light = false, discover = true, className = '' }: { light?: boolean; discover?: boolean; className?: string }) {
+  return (
+    <div className={`flex flex-col gap-3 sm:flex-row sm:items-center ${className}`}>
+      <Link href={CONTACT_HREF} className="hm-btn hm-btn-primary whitespace-nowrap">Parler à l’équipe Humely <ArrowRight size={16} aria-hidden /></Link>
+      {discover && <a href="#fonctionnement" className={`hm-btn whitespace-nowrap ${light ? 'hm-btn-ghost' : 'hm-btn-outline'}`}>Découvrir l’offre partenaires</a>}
+    </div>
+  );
+}
 
 export default function PartenairePage() {
+  const before = getAsset('pt-portal-before');
+  const after = getAsset('pt-portal-after');
+
   return (
-    <main className="min-h-screen bg-white text-slate-900">
-      <MarketingMotion />
-      <a href="#contenu" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-indigo-600 focus:px-4 focus:py-2 focus:text-white">Aller au contenu</a>
+    <main className="hm min-h-screen bg-paper text-ink">
+      {/* Static, server-authored JSON, never user input. */}
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD) }} />
+      <a href="#contenu" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-full focus:bg-violet-700 focus:px-4 focus:py-2 focus:text-white">Aller au contenu</a>
       <MarketingHeader current="partenaire" />
+      <PartnerMotion />
 
       <div id="contenu">
-        {/* Hero — le bénéfice central (un compte, tous vos clients) illustré directement, comme sur les pages produit. */}
-        <section data-reveal aria-labelledby="hero-titre" className="relative overflow-hidden bg-gradient-to-b from-indigo-50 via-white to-white">
-          <div aria-hidden className="marketing-blob pointer-events-none absolute -left-24 top-10 h-96 w-96 rounded-full bg-indigo-200/50 blur-3xl" />
-          <div aria-hidden className="marketing-blob pointer-events-none absolute -right-20 top-40 h-96 w-96 rounded-full bg-violet-200/50 blur-3xl" />
-          <div className="relative mx-auto grid max-w-[76rem] grid-cols-1 gap-14 px-6 pb-20 pt-16 lg:grid-cols-[1.05fr_1fr] lg:items-center lg:pt-24">
+        {/* ============ 1 · Héros : un espace cabinet, tous les clients ============ */}
+        <section aria-labelledby="hero-titre" className="relative overflow-hidden bg-ink text-white">
+          <div className="relative mx-auto grid max-w-[78rem] items-center gap-14 px-5 pb-20 pt-14 sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:gap-12 lg:pb-24 lg:pt-20">
             <div className="min-w-0">
-              <p className="inline-flex items-center gap-2 rounded-full bg-indigo-600 px-3.5 py-1 text-xs font-semibold uppercase tracking-[0.18em] text-white"><Handshake size={13} aria-hidden />Pour les cabinets et consultants</p>
-              <h1 id="hero-titre" className="mt-6 text-4xl font-bold leading-[1.15] tracking-tight text-slate-900 sm:text-5xl">
-                Un compte. <span className="marketing-shimmer bg-gradient-to-r from-indigo-600 via-violet-600 to-sky-600 bg-clip-text text-transparent">Tous vos clients.</span>
+              <p data-hero-in="eyebrow" className="hm-eyebrow text-mist"><span className="text-violet-300">Partenaires</span> · MSP, MSSP, ESN, cabinets</p>
+              <h1 id="hero-titre" data-hero-title className="hm-h1 mt-6 max-w-[17ch] text-[clamp(2.3rem,3.9vw,3.45rem)]">
+                Une plateforme. Tous vos clients. <span className="text-violet-300">Une offre cybersécurité à développer.</span>
               </h1>
-              <p className="mt-6 max-w-xl text-lg leading-8 text-slate-600">
-                Pilotez la sensibilisation cybersécurité de chacune de vos organisations clientes depuis un seul identifiant — sans jongler entre des dizaines de mots de passe, et sans mélanger les données d’un client avec celles d’un autre.
+              <p data-hero-in="copy" className="hm-lead mt-7 max-w-[46ch] text-mist">
+                Proposez à vos clients la simulation de phishing, la sensibilisation et le pilotage du risque humain. Chaque client a son organisation ; vous gardez la vue d’ensemble.
               </p>
-              <div className="mt-9 flex flex-col gap-3 sm:flex-row">
-                <Link href="/signup" className="inline-flex items-center justify-center gap-2 rounded-full bg-indigo-600 px-7 py-3.5 font-semibold text-white shadow-lg shadow-indigo-600/25 hover:bg-indigo-500">
-                  Démarrer la conversation <ArrowRight size={16} aria-hidden />
-                </Link>
-                <a href="#fonctionnement" className="inline-flex items-center justify-center rounded-full border border-slate-300 bg-white px-7 py-3.5 font-semibold text-slate-800 hover:border-indigo-300 hover:text-indigo-700">Voir comment ça marche</a>
-              </div>
-              <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-slate-600">
-                <li className="flex items-center gap-2"><Check size={15} aria-hidden className="text-emerald-600" />Un compte, plusieurs organisations</li>
-                <li className="flex items-center gap-2"><Check size={15} aria-hidden className="text-emerald-600" />Rôles indépendants par client</li>
-                <li className="flex items-center gap-2"><Check size={15} aria-hidden className="text-emerald-600" />Données cloisonnées par organisation</li>
+              <Ctas light className="mt-9" />
+              <ul data-hero-in="facts" className="mt-8 grid gap-2 sm:grid-cols-1">
+                {HERO_FACTS.map((f) => <li key={f} className="flex items-center gap-2.5 text-[15px] text-white/85"><Check size={16} aria-hidden className="text-violet-300" />{f}</li>)}
               </ul>
-              <p className="mt-6 text-xs text-slate-600">L’accès multi-organisations est activé par l’équipe Humely pour chaque cabinet — créer un compte ouvre la conversation, pas un abonnement automatique.</p>
+              <p data-hero-in="facts" className="mt-6 max-w-[46ch] text-[13.5px] leading-5 text-mist">L’accès multi-organisations est activé cabinet par cabinet, avec l’équipe Humely.</p>
             </div>
 
-            {/* Hero mockup: the real organization switcher — the one screen that makes "un compte, tous vos clients" concrete. */}
-            <div className="marketing-card rounded-3xl border border-indigo-100 bg-white p-3 shadow-2xl shadow-indigo-900/10">
-              <div className="flex items-center gap-1.5 rounded-t-xl bg-slate-50 px-3 py-2.5">
-                <span className="h-2.5 w-2.5 rounded-full bg-rose-300" /><span className="h-2.5 w-2.5 rounded-full bg-amber-300" /><span className="h-2.5 w-2.5 rounded-full bg-emerald-300" />
-                <span className="ml-3 truncate text-xs text-slate-600">Aperçu — Mes organisations</span>
+            {/* The cabinet's real client list, with the organisation switcher in front: one account, every client. */}
+            <div className="relative lg:pb-16 lg:pl-10">
+              <div data-hero-in="main">
+                <AppFrame asset="pt-clients" title="Humely · Mes organisations" tone="dark" caption={false} priority sizes="(min-width: 1024px) 680px, 100vw" />
               </div>
-              <div className="rounded-b-xl border-t border-slate-100 p-5">
-                {ORG_LIST_PREVIEW.map((org) => (
-                  <div key={org.name} className="flex items-center gap-3 border-b border-slate-50 py-3 last:border-0">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-xs font-bold text-indigo-700">{org.name.charAt(0)}</span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13px] font-semibold text-slate-800">{org.name}</span>
-                      <span className="flex items-center gap-1.5 text-xs text-slate-600"><Users size={10} />{org.members} membres · {org.role}</span>
-                    </span>
-                    <span className="shrink-0 text-xs font-semibold text-indigo-600">Ouvrir →</span>
-                  </div>
+              <div data-hero-in="switcher" className="mx-auto mt-5 w-[56%] max-w-[15rem] lg:absolute lg:-bottom-2 lg:-left-6 lg:mt-0 lg:w-[34%]">
+                <AppFrame asset="pt-switcher" tone="dark" caption={false} sizes="(min-width: 1024px) 240px, 60vw" />
+              </div>
+              <p className="mt-4 text-xs leading-5 text-mist/80 lg:ml-[36%]">Captures de l’application : la liste des clients d’un cabinet et le sélecteur d’organisation. Cabinet et organisations de démonstration, logo et données fictifs.</p>
+            </div>
+          </div>
+        </section>
+
+        <SectionNav sections={SECTIONS} bg="bg-paper" border="border-hairline" focus="focus-visible:ring-violet-600" ring="rgb(124 58 237 / 0.3)" />
+
+        {/* ============ 2 · Pourquoi : enrichir le catalogue, installer un suivi ============ */}
+        <section id="pourquoi" aria-labelledby="pourquoi-titre" className="scroll-mt-28">
+          <div className="mx-auto max-w-[78rem] px-5 py-20 sm:px-8 lg:py-28">
+            <Lede id="pourquoi-titre" eyebrow="Pourquoi proposer Humely" title="Vos clients vous confient leur informatique. Ajoutez le facteur humain." text="Les comportements des collaborateurs restent une porte d’entrée des attaques. Humely vous donne de quoi en faire une prestation : observer, former, mesurer, vérifier." />
+            <div className="mt-16 grid gap-6 lg:grid-cols-[minmax(0,0.8fr)_auto_minmax(0,1.2fr)] lg:items-center lg:gap-10">
+              <div data-up className="rounded-[20px] border border-dashed border-ink/15 p-6 sm:p-7">
+                <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-slate-500">Vos prestations aujourd’hui</p>
+                <ul className="mt-4 space-y-2.5">
+                  {TODAY.map((t) => <li key={t} className="flex items-center gap-2.5 text-[15px] text-slate-600"><span aria-hidden className="h-1.5 w-1.5 rounded-full bg-slate-400" />{t}</li>)}
+                </ul>
+              </div>
+              <span aria-hidden className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-violet-600 text-white lg:rotate-0"><ArrowRight size={20} className="rotate-90 lg:rotate-0" /></span>
+              <div className="rounded-[20px] bg-white p-6 ring-1 ring-hairline sm:p-7">
+                <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-violet-700">Ce que Humely ajoute</p>
+                <ul className="mt-4 divide-y divide-hairline">
+                  {ADDS.map((a) => (
+                    <li key={a.name} data-add className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-baseline gap-3 py-3 sm:grid-cols-[8rem_minmax(0,1fr)]">
+                      <span className="text-[1.2rem] font-semibold tracking-[-0.03em]">{a.verb}</span>
+                      <span className="text-[15px] leading-6 text-slate-700"><span className="inline-flex items-center gap-2 font-semibold text-ink"><span aria-hidden className={`h-2 w-2 rounded-full ${a.dot}`} />Humely {a.name}</span> · {a.text}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            {/* A service that lasts: one cycle per client. */}
+            <div data-cycle className="mt-20">
+              <h3 className="text-[clamp(1.4rem,2.3vw,1.9rem)] font-semibold leading-tight tracking-[-0.03em]">Une relation suivie, pas une formation ponctuelle.</h3>
+              <div className="relative mt-10">
+                <span aria-hidden data-cycle-line className="pt-line absolute left-0 right-0 top-[1.35rem] hidden h-px bg-violet-300 lg:block" />
+                <ol className="relative grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+                  {CYCLE.map((c, i) => (
+                    <li key={c.verb} data-cycle-step>
+                      <span className="relative flex h-11 w-11 items-center justify-center rounded-full bg-paper font-mono text-[13px] text-violet-700 ring-1 ring-violet-300">0{i + 1}</span>
+                      <p className="mt-4 text-[1.3rem] font-semibold tracking-[-0.03em]">{c.verb}</p>
+                      <p className="mt-1.5 text-[15px] leading-6 text-slate-600">{c.text}</p>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+              <p data-up className="mt-8 max-w-[70ch] text-[14.5px] leading-6 text-slate-600">Et, pour les clients qui le souhaitent, Humely Sentinel ajoute la vérification des comptes Microsoft 365 et Active Directory. Humely ne promet ni chiffre d’affaires ni marge : la valeur tient au service que vous construisez avec vos clients.</p>
+            </div>
+          </div>
+        </section>
+
+        {/* ============ 3 · Multi-clients ============ */}
+        <section id="multi-clients" aria-labelledby="multi-titre" className="scroll-mt-28 bg-white">
+          <div className="mx-auto max-w-[78rem] px-5 py-20 sm:px-8 lg:py-28">
+            <Lede id="multi-titre" eyebrow="Multi-clients" title="Un espace cabinet. Une organisation par client." text="Tous vos clients dans une liste, triés par ce qui demande votre attention. Vous entrez chez chacun avec le même compte, et votre rôle y est propre." />
+            <div className="mt-14">
+              <AppFrame asset="pt-clients-list" title="Humely · Mes organisations · Clients" motion="reveal" sizes="(min-width: 1280px) 1180px, 100vw" />
+            </div>
+            <div className="mt-16 grid gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-16">
+              <ol className="grid gap-x-8 gap-y-7 sm:grid-cols-2">
+                {CONSOLE.map((c, i) => (
+                  <li key={c.title} data-up className="border-t border-hairline pt-4">
+                    <p className="font-mono text-[12px] text-violet-700">0{i + 1}</p>
+                    <p className="mt-2 font-semibold tracking-[-0.01em]">{c.title}</p>
+                    <p className="mt-1.5 text-[14.5px] leading-6 text-slate-600">{c.text}</p>
+                  </li>
                 ))}
+              </ol>
+              <div className="space-y-6">
+                <AppFrame asset="pt-client" title="Humely · Fiche d’un client" motion="rise" sizes="(min-width: 1024px) 580px, 100vw" />
+                <AppFrame asset="pt-alerts" title="Humely · Alertes du cabinet" motion="rise" sizes="(min-width: 1024px) 580px, 100vw" />
               </div>
-              <p className="px-2 pb-1 pt-3 text-center text-xs text-slate-600">Aperçu illustratif de l’écran de sélection d’organisation.</p>
             </div>
           </div>
         </section>
 
-        {/* Problem */}
-        <section data-reveal aria-labelledby="probleme-titre" className="mx-auto max-w-[76rem] px-6 py-24">
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-indigo-600">Le problème</p>
-          <h2 id="probleme-titre" className="mt-4 max-w-3xl text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Gérer un portefeuille de clients, pas une seule organisation.</h2>
-          <p className="mt-5 max-w-2xl text-lg leading-8 text-slate-600">Les outils pensés pour une seule entreprise montrent vite leurs limites dès qu’il faut en couvrir plusieurs, chacune avec ses propres accès et ses propres résultats.</p>
-          <div className="mt-14 grid gap-5 md:grid-cols-3">
-            {PROBLEMS.map((p) => (
-              <article key={p.title} className="rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
-                <span aria-hidden className={`mb-5 block h-1.5 w-12 rounded-full ${p.tone}`} />
-                <h3 className="text-lg font-semibold text-slate-900">{p.title}</h3>
-                <p className="mt-3 text-sm leading-6 text-slate-600">{p.text}</p>
-              </article>
-            ))}
+        {/* ============ 4 · Isolation ============ */}
+        <section id="isolation" aria-labelledby="isolation-titre" className="scroll-mt-28 bg-ink text-white">
+          <div className="mx-auto max-w-[78rem] px-5 py-20 sm:px-8 lg:py-28">
+            <Lede id="isolation-titre" light eyebrow="Isolation des données" title="Chaque client conserve son propre environnement." text="Gérer plusieurs clients ne veut pas dire mélanger leurs données. Voici comment Humely les sépare, et où s’arrête ce que nous affirmons." />
+            <div className="mt-16 grid gap-12 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:items-start lg:gap-16">
+              <IsolationExplorer />
+              <div>
+                <ul className="divide-y divide-white/10 border-y border-white/10">
+                  {ISOLATION_FACTS.map((f) => (
+                    <li key={f.title} data-up className="py-4">
+                      <p className="flex items-center gap-2.5 font-semibold"><Check size={16} aria-hidden className="text-violet-300" />{f.title}</p>
+                      <p className="mt-1.5 pl-[1.6rem] text-[14.5px] leading-6 text-mist">{f.text}</p>
+                    </li>
+                  ))}
+                </ul>
+                <p data-up className="mt-6 rounded-xl bg-white/[0.06] p-4 text-[13.5px] leading-5 text-white/80 ring-1 ring-white/10">{ISOLATION_LIMIT}</p>
+              </div>
+            </div>
           </div>
         </section>
 
-        {/* Who this is for */}
-        <section data-reveal aria-labelledby="audience-titre" className="bg-indigo-50/50">
-          <div className="mx-auto max-w-[76rem] px-6 py-24">
-            <p className="text-xs font-bold uppercase tracking-[0.18em] text-indigo-600">Pour qui</p>
-            <h2 id="audience-titre" className="mt-4 max-w-3xl text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Pensé pour qui gère plusieurs clients, pas pour un seul employeur.</h2>
-            <div className="mt-12 grid gap-5 sm:grid-cols-3">
-              {AUDIENCES.map((a) => (
-                <div key={a.label} className="marketing-card rounded-2xl border border-indigo-100 bg-white p-6 shadow-sm">
-                  <span className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-100 text-indigo-700"><a.icon size={18} aria-hidden /></span>
-                  <h3 className="mt-4 text-sm font-bold text-slate-900">{a.label}</h3>
-                  <p className="mt-2 text-sm leading-6 text-slate-600">{a.text}</p>
+        {/* ============ 5 · Votre marque ============ */}
+        <section id="marque" aria-labelledby="marque-titre" className="scroll-mt-28">
+          <div className="mx-auto max-w-[78rem] px-5 py-20 sm:px-8 lg:py-28">
+            <Lede id="marque-titre" eyebrow="Votre marque" title="Faites vivre à vos clients une expérience qui vous ressemble." text="Votre nom et votre logo sur ce que voient les collaborateurs de vos clients. Basculez pour comparer : même collaborateur, même écran." />
+            <div className="mt-14 grid gap-12 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)] lg:gap-14">
+              <div>
+                {before && after && <BrandCompare before={before} after={after} />}
+                <div className="mt-10"><AppFrame asset="pt-brand" title="Humely · Marque du cabinet" motion="rise" sizes="(min-width: 1024px) 700px, 100vw" /></div>
+              </div>
+              <div>
+                <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-violet-700">Où elle apparaît</p>
+                <ul className="mt-4 space-y-4">
+                  {BRAND_SHOWS.map((b) => (
+                    <li key={b.where} data-up>
+                      <p className="flex items-center gap-2.5 font-semibold"><Check size={16} aria-hidden className="text-violet-700" />{b.where}</p>
+                      <p className="mt-1 pl-[1.6rem] text-[14.5px] leading-6 text-slate-600">{b.what}</p>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-8 font-mono text-[11px] uppercase tracking-[0.14em] text-slate-500">Ce qui ne change pas</p>
+                <ul className="mt-3 space-y-2.5">
+                  {BRAND_NOT.map((b) => <li key={b} data-up className="flex gap-2.5 text-[14.5px] leading-6 text-slate-600"><Minus size={16} aria-hidden className="mt-1 shrink-0 text-slate-400" />{b}</li>)}
+                </ul>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ============ 6 · Rapports ============ */}
+        <section id="rapports" aria-labelledby="rapports-titre" className="scroll-mt-28 bg-white">
+          <div className="mx-auto max-w-[78rem] px-5 py-20 sm:px-8 lg:py-28">
+            <Lede id="rapports-titre" eyebrow="Rapports" title="Tout le portefeuille d’un coup d’œil, chaque client à part." text="Le rapport consolidé réunit vos clients sur un même périmètre, sans jamais additionner ce qui ne s’additionne pas. Le détail de chacun reste à portée de main." />
+            <div className="mt-14 grid gap-10 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,0.65fr)] lg:items-start lg:gap-12">
+              <AppFrame asset="pt-report" title="Humely · Rapport consolidé" motion="reveal" sizes="(min-width: 1024px) 760px, 100vw" />
+              <ul className="space-y-6">
+                {REPORT_USES.map((u) => (
+                  <li key={u.title} data-up className="border-t border-hairline pt-4">
+                    <p className="font-semibold">{u.title}</p>
+                    <p className="mt-1.5 text-[14.5px] leading-6 text-slate-600">{u.text}</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="mt-12 grid gap-8 lg:grid-cols-[minmax(0,0.65fr)_minmax(0,1.35fr)] lg:items-center lg:gap-12">
+              <div className="lg:order-2"><AppFrame asset="pt-report-clients" title="Humely · Rapport consolidé · Chaque client" motion="rise" sizes="(min-width: 1024px) 760px, 100vw" /></div>
+              <div data-up className="lg:order-1">
+                <h3 className="text-[1.35rem] font-semibold tracking-[-0.02em]">La consolidation ne remplace pas le détail.</h3>
+                <p className="mt-3 leading-7 text-slate-600">Les clients à accompagner en priorité, puis les chiffres de chacun. Un client sans chiffre exploitable est mis à part, et vous ouvrez sa fiche ou son espace en un clic.</p>
+                <p className="mt-3 text-[14px] leading-6 text-slate-500">En ligne, en CSV ou en PDF, et en résumé mensuel par e-mail si vous l’activez.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ============ 7 · Les quatre produits ============ */}
+        <section id="produits" aria-labelledby="produits-titre" className="scroll-mt-28">
+          <div className="mx-auto max-w-[78rem] px-5 py-20 sm:px-8 lg:py-28">
+            <Lede id="produits-titre" eyebrow="Les produits" title="Quatre briques. Autant de services à proposer." text="Vous ne revendez pas un outil de phishing : vous proposez une démarche complète autour du risque humain, client par client, selon l’offre de chacun." />
+            <div className="mt-16 space-y-20 lg:space-y-28">
+              {PRODUCTS.map((p, i) => {
+                const t = TONES[p.tone];
+                return (
+                  <article key={p.id} aria-labelledby={`prod-${p.id}`} className="grid gap-10 lg:grid-cols-2 lg:items-center lg:gap-16">
+                    <div className={i % 2 ? 'lg:order-2' : ''}>
+                      <p className={`flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.14em] ${t.text}`}><span aria-hidden className={`h-2 w-2 rounded-full ${t.dot}`} />{p.name} · {p.verb}</p>
+                      <h3 id={`prod-${p.id}`} className="mt-4 text-[clamp(1.6rem,2.8vw,2.3rem)] font-semibold leading-[1.1] tracking-[-0.035em]">{p.message}</h3>
+                      <ul className="mt-6 space-y-2.5">
+                        {p.points.map((pt) => <li key={pt} className="flex gap-2.5 text-[15px] leading-6 text-slate-700"><Check size={16} aria-hidden className={`mt-1 shrink-0 ${t.text}`} />{pt}</li>)}
+                      </ul>
+                      <p className="mt-6 border-l-2 border-violet-300 pl-4 text-[14.5px] leading-6 text-slate-600"><span className="font-semibold text-ink">Une prestation possible : </span>{p.service}</p>
+                      <Link href={p.href} className={`hm-link ${t.link} mt-6 inline-flex text-[15px]`}>Découvrir {p.name}</Link>
+                    </div>
+                    <div className={i % 2 ? 'lg:order-1' : ''}>
+                      <AppFrame asset={p.asset} title={p.title} motion="reveal" sizes="(min-width: 1024px) 600px, 100vw" />
+                    </div>
+                  </article>
+                );
+              })}
+              <article aria-labelledby="prod-sentinel" className="grid gap-10 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:items-start lg:gap-16">
+                <div>
+                  <p className="flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.14em] text-cyan-800"><span aria-hidden className="h-2 w-2 rounded-full bg-cyan-500" />{SENTINEL.name} · {SENTINEL.verb}</p>
+                  <h3 id="prod-sentinel" className="mt-4 text-[clamp(1.6rem,2.8vw,2.3rem)] font-semibold leading-[1.1] tracking-[-0.035em]">{SENTINEL.message}</h3>
+                  <ul className="mt-6 space-y-2.5">
+                    {SENTINEL.points.map((pt) => <li key={pt} className="flex gap-2.5 text-[15px] leading-6 text-slate-700"><Check size={16} aria-hidden className="mt-1 shrink-0 text-cyan-800" />{pt}</li>)}
+                  </ul>
+                  <p className="mt-6 text-[14px] leading-6 text-slate-600">{SENTINEL.availability}</p>
+                  <Link href={SENTINEL.href} className="hm-link mt-5 inline-flex text-[15px]">Découvrir Humely Sentinel</Link>
+                </div>
+                <SentinelSheet />
+              </article>
+            </div>
+          </div>
+        </section>
+
+        {/* ============ 8 · Pour qui, et ce que vous y gagnez ============ */}
+        <section aria-labelledby="profils-titre" className="bg-white">
+          <div className="mx-auto max-w-[78rem] px-5 py-20 sm:px-8 lg:py-28">
+            <Lede id="profils-titre" eyebrow="Pour qui" title="Pensé pour ceux qui accompagnent plusieurs organisations." />
+            <ul className="mt-12 border-t border-hairline">
+              {PROFILES.map((p) => (
+                <li key={p.name} data-up className="grid gap-2 border-b border-hairline py-5 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] md:items-baseline md:gap-10">
+                  <p className="text-[clamp(1.25rem,2vw,1.6rem)] font-semibold tracking-[-0.03em]">{p.name}</p>
+                  <p className="text-[15.5px] leading-7 text-slate-600">{p.need}</p>
+                </li>
+              ))}
+            </ul>
+
+            <h3 className="mt-20 text-[clamp(1.4rem,2.3vw,1.9rem)] font-semibold leading-tight tracking-[-0.03em]">Concrètement, ce que Humely apporte à votre activité.</h3>
+            <dl className="mt-8 grid gap-px overflow-hidden rounded-[20px] bg-hairline ring-1 ring-hairline sm:grid-cols-2 lg:grid-cols-3">
+              {VALUE.map((v, i) => (
+                <div key={v.title} data-up className={`p-6 sm:p-7 ${i === 0 ? 'bg-ink text-white' : 'bg-white'}`}>
+                  <dt className="text-[1.1rem] font-semibold tracking-[-0.02em]">{v.title}</dt>
+                  <dd className={`mt-2 text-[14.5px] leading-6 ${i === 0 ? 'text-mist' : 'text-slate-600'}`}>{v.text}</dd>
                 </div>
               ))}
-            </div>
+            </dl>
           </div>
         </section>
 
-        {/* How it works */}
-        <section data-reveal id="fonctionnement" aria-labelledby="fonctionnement-titre" className="scroll-mt-24 bg-slate-50">
-          <div className="mx-auto max-w-[76rem] px-6 py-24">
-            <p className="text-xs font-bold uppercase tracking-[0.18em] text-indigo-600">Comment ça marche</p>
-            <h2 id="fonctionnement-titre" className="mt-4 max-w-3xl text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Basculez d’un client à l’autre, sans vous reconnecter.</h2>
-            <p className="mt-5 max-w-2xl text-lg leading-8 text-slate-600">Votre compte peut appartenir à plusieurs organisations à la fois. Chacune reste un espace Humely complet et totalement isolé des autres — vous entrez simplement dans celle que vous voulez gérer, aussi souvent que nécessaire.</p>
+        {/* ============ 9 · Fonctionnement et modalités ============ */}
+        <section id="fonctionnement" aria-labelledby="fonctionnement-titre" className="scroll-mt-28">
+          <div className="mx-auto max-w-[78rem] px-5 py-20 sm:px-8 lg:py-28">
+            <Lede id="fonctionnement-titre" eyebrow="Fonctionnement" title="Devenir partenaire, en trois étapes." text="L’activation se fait cabinet par cabinet, avec l’équipe Humely : pas d’inscription qui ouvre tout automatiquement, et pas de délai promis à l’avance." />
+            <div data-steps className="relative mt-16">
+              <span aria-hidden data-steps-line className="pt-line absolute left-0 right-0 top-[1.6rem] hidden h-px bg-violet-400 md:block" />
+              <ol className="relative grid gap-10 md:grid-cols-3 md:gap-8">
+                {STEPS.map((s) => (
+                  <li key={s.n} data-step>
+                    <span className="relative flex h-[3.2rem] w-[3.2rem] items-center justify-center rounded-full bg-violet-700 font-mono text-[14px] text-white ring-8 ring-paper">{s.n}</span>
+                    <p className="mt-5 text-[1.35rem] font-semibold tracking-[-0.03em]">{s.title}</p>
+                    <p className="mt-2 text-[15px] leading-6 text-slate-600">{s.text}</p>
+                  </li>
+                ))}
+              </ol>
+            </div>
 
-            <div className="mt-14 grid gap-14 lg:grid-cols-2 lg:items-center">
-              <div className="space-y-5">
-                <div className="flex gap-3.5">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600"><KeyRound size={16} aria-hidden /></span>
-                  <p className="text-sm leading-6 text-slate-700"><b className="text-slate-900">Un seul identifiant.</b> Votre compte Humely donne accès à toutes les organisations que vous gérez, sans mot de passe séparé par client.</p>
-                </div>
-                <div className="flex gap-3.5">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600"><Building2 size={16} aria-hidden /></span>
-                  <p className="text-sm leading-6 text-slate-700"><b className="text-slate-900">Chaque client, un espace complet.</b> Simulations, formations, mesure du risque humain : chaque organisation cliente dispose de toutes les fonctionnalités Humely, indépendamment des autres.</p>
-                </div>
-                <div className="flex gap-3.5">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600"><Lock size={16} aria-hidden /></span>
-                  <p className="text-sm leading-6 text-slate-700"><b className="text-slate-900">Des données cloisonnées.</b> Les données d’un client ne sont jamais visibles depuis un autre — chaque accès est vérifié côté serveur.</p>
-                </div>
-                <div className="flex gap-3.5">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600"><ShieldCheck size={16} aria-hidden /></span>
-                  <p className="text-sm leading-6 text-slate-700"><b className="text-slate-900">Vos propres accès par client.</b> Votre rôle (propriétaire, administrateur…) est défini indépendamment pour chaque organisation.</p>
-                </div>
+            <div className="mt-20 grid gap-px overflow-hidden rounded-[22px] bg-hairline ring-1 ring-hairline lg:grid-cols-2">
+              <div data-up className="bg-white p-7 sm:p-9">
+                <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-violet-700">Modalités : ce qui est établi</p>
+                <ul className="mt-5 space-y-3">
+                  {TERMS_KNOWN.map((t) => <li key={t} className="flex gap-2.5 text-[15px] leading-6 text-slate-700"><Check size={16} aria-hidden className="mt-1 shrink-0 text-violet-700" />{t}</li>)}
+                </ul>
+                <Link href="/tarification" className="hm-link mt-6 inline-flex text-[15px]">Voir les offres et les prix</Link>
               </div>
-
-              {/* Visualizes the fourth bullet directly: same login, independent role per client. */}
-              <div className="rounded-3xl border border-indigo-100 bg-gradient-to-b from-indigo-50 to-white p-7 shadow-xl shadow-indigo-900/5">
-                <div className="flex items-center gap-2.5 text-indigo-700"><UserCog size={18} aria-hidden /><span className="text-xs font-bold uppercase tracking-wide">Même identifiant, rôle propre à chaque client</span></div>
-                <div className="mt-5 space-y-3">
-                  <div className="flex items-center justify-between rounded-xl border border-slate-100 bg-white px-4 py-3">
-                    <span className="text-sm font-semibold text-slate-800">Cabinet Dumont &amp; Associés</span>
-                    <span className="rounded-full bg-indigo-100 px-2.5 py-1 text-xs font-bold text-indigo-700">Admin</span>
-                  </div>
-                  <div className="flex items-center justify-between rounded-xl border border-slate-100 bg-white px-4 py-3">
-                    <span className="text-sm font-semibold text-slate-800">Client — Groupe Vasseur</span>
-                    <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-700">Owner</span>
-                  </div>
-                </div>
-                <p className="mt-5 text-xs leading-5 text-slate-500">Votre rôle est défini indépendamment pour chaque organisation — changer de client ne modifie jamais vos accès ailleurs.</p>
+              <div data-up className="bg-paper p-7 sm:p-9">
+                <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-slate-500">Ce qui se définit avec vous</p>
+                <ul className="mt-5 space-y-3">
+                  {TERMS_DEFINED.map((t) => <li key={t} className="flex gap-2.5 text-[15px] leading-6 text-slate-700"><ArrowUpRight size={16} aria-hidden className="mt-1 shrink-0 text-slate-400" />{t}</li>)}
+                </ul>
+                <p className="mt-6 text-[14px] leading-6 text-slate-600">Il n’existe pas de grille partenaire publique : ces points sont précisés avec l’équipe Humely lors de la mise en place.</p>
               </div>
             </div>
+            <Ctas discover={false} className="mt-12" />
+            <p className="mt-4 text-[14px] text-slate-600">Vous préférez commencer par votre propre espace ? <Link href="/signup" className="hm-link">Créez-le</Link> : il ouvre la conversation, pas un abonnement automatique.</p>
           </div>
         </section>
 
-        {/* Benefits — situation → valeur, comme sur les pages produit */}
-        <section data-reveal aria-labelledby="benefices-titre" className="mx-auto max-w-[76rem] px-6 py-24">
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-indigo-600">Ce que ça change pour vous</p>
-          <h2 id="benefices-titre" className="mt-4 max-w-3xl text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Six situations où gérer plusieurs clients devient simple.</h2>
-          <div className="mt-14 space-y-5">
-            {BENEFITS.map((b, i) => (
-              <div key={b.title} className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-7 shadow-sm sm:flex-row sm:items-start">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-sm font-bold text-indigo-700">{String(i + 1).padStart(2, '0')}</span>
-                <div>
-                  <h3 className="text-lg font-semibold text-slate-900">{b.title}</h3>
-                  <p className="mt-2 text-xs font-semibold uppercase tracking-wide text-slate-600">{b.situation}</p>
-                  <p className="mt-2 text-sm leading-6 text-slate-600">{b.value}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-          <p className="mt-6 text-sm text-slate-500">Ces fonctions sont activées cabinet par cabinet, avec l’équipe Humely.</p>
-        </section>
-
-        {/* Modèle économique — honnêteté maintenue, mise en valeur visuelle seulement */}
-        <section data-reveal aria-labelledby="modele-titre" className="bg-gradient-to-br from-indigo-50 via-white to-sky-50">
-          <div className="mx-auto max-w-4xl px-6 py-24">
-            <div className="rounded-3xl border border-indigo-100 bg-white p-8 shadow-xl shadow-indigo-900/5 sm:p-10">
-              <div className="flex items-center gap-2.5 text-indigo-700"><HandCoins size={18} aria-hidden /><span className="text-xs font-bold uppercase tracking-[0.18em]">Modèle économique</span></div>
-              <h2 id="modele-titre" className="mt-4 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Pensé pour un portefeuille, pas encore un tarif public.</h2>
-              <p className="mt-5 max-w-2xl text-sm leading-7 text-slate-600">Chaque organisation cliente suit aujourd’hui le même principe tarifaire que sur notre page tarification : un prix par collaborateur, avec un minimum mensuel. Nous n’avons pas encore de grille publique pensée spécifiquement pour un volume de clients — c’est un sujet que nous construisons avec chaque cabinet, selon le nombre d’organisations à couvrir.</p>
-              <ul className="mt-6 grid gap-2.5 sm:grid-cols-3">
-                <li className="flex items-start gap-2 text-sm text-slate-600"><Check size={16} aria-hidden className="mt-0.5 shrink-0 text-indigo-600" />Même moteur produit que les offres Essentiel et Pro</li>
-                <li className="flex items-start gap-2 text-sm text-slate-600"><Check size={16} aria-hidden className="mt-0.5 shrink-0 text-indigo-600" />Conditions discutées selon votre portefeuille</li>
-                <li className="flex items-start gap-2 text-sm text-slate-600"><Check size={16} aria-hidden className="mt-0.5 shrink-0 text-indigo-600" />Aucun engagement imposé par la plateforme</li>
-              </ul>
-              <Link href="/tarification" className="mt-7 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-indigo-600 hover:text-indigo-700">Voir le détail des offres par organisation<ArrowRight size={14} aria-hidden /></Link>
+        {/* ============ 10 · Questions ============ */}
+        <section id="faq" aria-labelledby="faq-titre" className="scroll-mt-28 bg-white">
+          <div className="mx-auto grid max-w-[78rem] gap-12 px-5 py-20 sm:px-8 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-16 lg:py-24">
+            <div className="lg:sticky lg:top-40 lg:self-start">
+              <Eyebrow>Questions</Eyebrow>
+              <h2 id="faq-titre" data-split className="hm-h2 hm-h2--sm mt-5 max-w-[14ch]">Les questions des partenaires.</h2>
+              <p data-up className="mt-6 max-w-[40ch] leading-7 text-slate-600">Une autre question ? <Link href={CONTACT_HREF} className="hm-link">Écrivez à l’équipe Humely</Link>.</p>
             </div>
+            <HomeFaq items={FAQ} />
           </div>
         </section>
 
-        {/* Final CTA */}
-        <section data-reveal aria-labelledby="partenaire-cta-titre" className="relative overflow-hidden bg-gradient-to-br from-indigo-600 via-violet-600 to-sky-600">
-          <div className="relative mx-auto max-w-4xl px-6 py-24 text-center">
-            <h2 id="partenaire-cta-titre" className="text-3xl font-bold tracking-tight text-white sm:text-5xl">Gérez plusieurs clients ? Parlons-en.</h2>
-            <p className="mx-auto mt-6 max-w-xl text-lg text-indigo-100">Créez votre espace pour démarrer la conversation — l’équipe Humely active l’accès multi-organisations pour chaque cabinet individuellement.</p>
-            <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
-              <Link href="/signup" className="inline-flex items-center gap-2 rounded-full bg-white px-8 py-3.5 font-semibold text-indigo-700 shadow-lg hover:bg-indigo-50">Démarrer la conversation <ArrowRight size={16} aria-hidden /></Link>
-              <Link href="/contact" className="inline-flex items-center rounded-full border border-white/40 px-8 py-3.5 font-semibold text-white hover:bg-white/10">Nous écrire directement</Link>
-            </div>
+        {/* ============ 11 · Conclusion ============ */}
+        <section aria-labelledby="fin-titre" className="bg-ink text-white">
+          <div className="mx-auto max-w-[78rem] px-5 py-24 sm:px-8 lg:py-28">
+            <h2 id="fin-titre" data-split className="hm-h2 max-w-[19ch]">Vos clients ont besoin de mieux maîtriser le risque humain. Faites-en une force de votre offre.</h2>
+            <p data-up className="hm-lead mt-6 max-w-[52ch] text-mist">L’équipe Humely vous accompagne dans la mise en place de votre offre partenaires, du premier échange à l’activation de votre cabinet.</p>
+            <Ctas light className="mt-10" />
           </div>
         </section>
       </div>

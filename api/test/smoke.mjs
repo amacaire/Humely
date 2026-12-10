@@ -3609,9 +3609,13 @@ async function testCourseLearning(orgA, orgB) {
   assert(done2.body.score === 100 && done2.body.bestScore === 100, 'attempt 2 scores 100%');
   assert(done2.body.reward?.xp === 15 && done2.body.reward.awards[0].eventType === 'QUIZ_PASSED', 'a retake that passes the quiz earns the quiz bonus once (the course itself is never paid twice)');
   await api(`/public/course/${aliceToken}/start`, { method: 'POST' });
+  // Required questions must be answered before finishing (audit 2026-12-10: the server refuses it, as the player always did).
+  assert((await api(`/public/course/${aliceToken}/complete`, { method: 'POST' })).status === 409, 'an attempt cannot be finished with its required questions unanswered');
+  await api(`/public/course/${aliceToken}/answer`, { method: 'POST', body: JSON.stringify({ questionId: 'q1', optionIds: ['b'] }) });
+  await api(`/public/course/${aliceToken}/answer`, { method: 'POST', body: JSON.stringify({ questionId: 'q2', optionIds: ['b'] }) });
   const done3 = await api(`/public/course/${aliceToken}/complete`, { method: 'POST' });
   assert(done3.body.reward === null, 'completing again earns nothing more (replay = no reward)');
-  assert(done3.body.score === 0 && done3.body.bestScore === 100, 'an attempt with unanswered questions scores them as wrong, and never lowers the best score');
+  assert(done3.body.score === 0 && done3.body.bestScore === 100 && done3.body.status === 'COMPLETED', 'a failed retake scores 0 but never lowers the best score, nor un-completes the course');
 
   // --- reports ---
   const users = await api('/training-reports/users', {}, A);

@@ -1,0 +1,82 @@
+/** The guided product tour (lib/product-tour.ts, components/tour/). */
+export const TOUR: Record<string, string> = {
+  // cards
+  'Progression de la visite': 'Tour progress',
+  'Aller à « {chapter} »': 'Go to “{chapter}”',
+  'Quitter la visite': 'Quit the tour',
+  // welcome
+  // dashboard
+  'Votre point de départ': 'Your starting point',
+  // simulator
+  'Les vrais e-mails suspects signalés par vos équipes.': 'The real suspicious e-mails your teams report.',
+  // academy
+  'Qui a suivi quoi, et qui relancer.': 'Who took what, and who to remind.',
+  // risk
+  'Voyez où se concentre le risque': 'See where the risk is concentrated',
+  'L’état de la maturité, en quatre questions.': 'The state of maturity, in four questions.',
+  'Quoi faire, et dans quel ordre.': 'What to do, and in what order.',
+  'Les personnes à accompagner en premier.': 'The people to support first.',
+  'Comparer vos services et vos sites.': 'Compare your departments and sites.',
+  // sentinel
+  'Surveillez la santé de vos comptes': 'Keep an eye on the health of your accounts',
+  'Ce qui est vérifié, et ce qui ne l’est pas.': 'What is checked, and what is not.',
+  'Les failles repérées, classées par gravité.': 'The weaknesses found, ranked by severity.',
+  'Quoi corriger en premier, et pourquoi.': 'What to fix first, and why.',
+  // people
+  'Les personnes que vous formez': 'The people you train',
+  'Les fiches, leur historique et leur statut.': 'Profiles, their history and their status.',
+  // reports and league
+  'Un peu de jeu pour progresser': 'A little play to make progress',
+  // footer and floating tools
+  'À portée de main': 'Always at hand',
+  // opening page and closing card
+  'Dans l’ordre du menu': 'In menu order',
+  'Commencer la visite': 'Start the tour',
+  'Vous pourrez la relancer depuis le menu de votre compte.': 'You can start it again from your account menu.',
+  'Ajoutez vos employés': 'Add your employees',
+  'Préparez votre première campagne': 'Prepare your first campaign',
+  'Décidez quand elle part': 'Decide when it goes out',
+  'Visite terminée': 'Tour complete',
+  'Vous savez où tout se trouve': 'You know where everything is',
+  'Bonjour {name},': 'Hello {name},',
+  'Un doute en chemin ? Le centre d’aide et l’assistant sont là pour vous.': 'In doubt along the way? The help center and the assistant are here for you.',
+  'Un doute en chemin ? Le centre d’aide est là pour vous.': 'In doubt along the way? The help center is here for you.',
+  'Bravo {name},': 'Well done {name},',
+  // editorial rewrite (2026-12-04)
+  '{total} étapes, environ {minutes} minutes': '{total} steps, about {minutes} minutes',
+  'Choisissez un scénario et ceux qui le recevront.': 'Choose a scenario and who will receive it.',
+  'Tout de suite, à une date précise ou plus tard. Rien ne part sans votre accord.': 'Right away, on a set date or later. Nothing goes out without your approval.',
+  'Le menu garde le même ordre que la visite. Si vous avez un doute, le centre d’aide et l’assistant sont toujours là.': 'The menu keeps the same order as the tour. If you have any doubt, the help center and the assistant are always there.',
+  'Testez les réflexes de vos équipes': 'Test your teams’ reflexes',
+  'Une campagne envoie un faux e-mail de phishing et montre qui l’ouvre, qui clique et qui le signale. Chaque clic mène à une explication.': 'A campaign sends a fake phishing e-mail and shows who opens it, who clicks and who reports it. Every click leads to an explanation.',
+  'Créer, programmer et suivre vos simulations.': 'Create, schedule and follow your simulations.',
+  'Des simulations qui reviennent à intervalle régulier.': 'Simulations that come back at regular intervals.',
+  'Des scénarios prêts à l’emploi pour vos campagnes.': 'Ready-made scenarios for your campaigns.',
+  'Les résultats de chaque campagne.': 'The results of each campaign.',
+  'Créez votre première campagne': 'Create your first campaign',
+  'Partez d’un modèle ou d’une page blanche, choisissez les destinataires, puis le moment de l’envoi. Rien ne part sans votre accord.': 'Start from a template or a blank page, choose the recipients, then when it goes out. Nothing is sent without your approval.',
+  'Formez vos équipes, un cours à la fois': 'Train your teams, one course at a time',
+  'Les cours aident à repérer les pièges et à bien réagir. Vous les assignez, puis vous voyez qui les a terminés.': 'Courses help people spot traps and react well. You assign them, then see who has finished them.',
+  'Le catalogue créé et mis à jour par Humely.': 'The catalog created and kept up to date by Humely.',
+  'Les cours que vous créez vous-même.': 'The courses you create yourself.',
+  'Des formations assignées automatiquement, à rythme régulier.': 'Training assigned automatically, at a regular pace.',
+  'Ce module indique où en est la maturité de vos équipes, pourquoi, et par où commencer. Le risque se mesure collectivement, pour accompagner et suivre les progrès.': 'This module shows where your teams’ maturity stands, why, and where to start. Risk is measured collectively, to support people and track progress.',
+  'Vos adresses repérées dans une fuite publique, si vous activez la détection.': 'Your addresses found in a public leak, if you turn on detection.',
+  'Sentinel analyse la sécurité de votre Microsoft 365 ou de votre Active Directory, en lecture seule. Humely ne modifie rien chez vous.': 'Sentinel analyzes the security of your Microsoft 365 or Active Directory, read-only. Humely changes nothing on your side.',
+  'Les comptes sans double authentification, ou inactifs.': 'Accounts without two-step sign-in, or inactive.',
+  'C’est la liste de celles et ceux qui reçoivent vos simulations et vos formations. Tant qu’elle est vide, rien ne peut partir.': 'This is the list of everyone who receives your simulations and training. While it is empty, nothing can go out.',
+  'Des services ou des sites, pour cibler ou comparer.': 'Departments or sites, to target or compare.',
+  'Un par un, depuis un fichier CSV ou en connectant votre annuaire Microsoft 365 ou Google Workspace.': 'One by one, from a CSV file, or by connecting your Microsoft 365 or Google Workspace directory.',
+  'Suivez ce que vos actions changent': 'See what your actions change',
+  'Cette page résume la sécurité humaine de votre organisation, avec sa maturité, son évolution et les actions à prioriser. Le rapport direction s’exporte en PDF.': 'This page sums up your organization’s human security, with its maturity, its trend and the actions to prioritize. The management report exports as a PDF.',
+  'Les bons réflexes de vos équipes deviennent des saisons mensuelles, avec podium, classement et badges. La participation est volontaire, et rien ici ne mesure le risque.': 'Your teams’ good reflexes become monthly seasons, with a podium, ranking and badges. Taking part is voluntary, and nothing here measures risk.',
+  'Membres, rôles, envoi des e-mails, domaines et bouton « Signaler ».': 'Members, roles, e-mail sending, domains and the “Report” button.',
+  'Des guides pas à pas et des réponses aux questions courantes.': 'Step-by-step guides and answers to common questions.',
+  'Faisons le tour ensemble, module par module, dans l’ordre de votre menu de gauche.': 'Let’s take the tour together, module by module, in the order of your menu on the left.',
+  'Le tableau de bord affiche le score de vigilance de vos équipes, calculé à partir de vos campagnes terminées. Tant que rien n’est lancé, il vous aide à démarrer.': 'The dashboard shows your teams’ vigilance score, calculated from your finished campaigns. Until something is launched, it helps you get started.',
+  'Réglages et aide, en bas du menu': 'Settings and help, at the bottom of the menu',
+  'Ces deux entrées restent épinglées en bas du menu, quelle que soit la page où vous vous trouvez.': 'These two entries stay pinned at the bottom of the menu, whatever page you are on.',
+  'La fusée, en haut de l’écran, ouvre la mise en route. Elle vous aide à ajouter vos collaborateurs, à régler l’envoi des e-mails et, si vous le souhaitez, à sécuriser votre compte.': 'The rocket at the top of the screen opens the setup. It helps you add your colleagues, set up e-mail sending and, if you wish, secure your account.',
+  'Un assistant qui connaît vos résultats': 'An assistant that knows your results',
+  'Posez-lui une question, demandez un résumé de votre dernière campagne ou un brouillon de cours. Ce qu’il prépare reste un brouillon tant que vous ne l’avez pas validé.': 'Ask it a question, or for a summary of your last campaign or a course draft. What it prepares stays a draft until you approve it.',
+};

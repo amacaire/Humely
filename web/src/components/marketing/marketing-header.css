@@ -1,0 +1,59 @@
+/* Public header. Colours are CSS variables so one set of classes serves the light header (every page) and the
+   transparent header laid over the homepage's dark hero, which turns light once the visitor scrolls. */
+@layer components {
+.hd {
+  --hd-fg: #3f3c5c;
+  --hd-strong: #100e2b;
+  --hd-hover: #6d28d9;
+  --hd-bg: rgb(255 255 255 / 0.94);
+  --hd-line: rgb(16 14 43 / 0.08);
+  color: var(--hd-fg);
+  transition: background-color 0.35s ease, border-color 0.35s ease, color 0.35s ease, padding 0.35s ease;
+}
+.hd[data-tone='overlay'] {
+  --hd-fg: rgb(255 255 255 / 0.78);
+  --hd-strong: #fff;
+  --hd-hover: #fff;
+  --hd-bg: transparent;
+  --hd-line: transparent;
+}
+.hd-bar { background: var(--hd-bg); border-bottom: 1px solid var(--hd-line); }
+.hd[data-tone='solid'] .hd-bar { -webkit-backdrop-filter: saturate(1.6) blur(14px); backdrop-filter: saturate(1.6) blur(14px); }
+.hd-inner { height: 4.5rem; transition: height 0.35s cubic-bezier(0.16, 1, 0.3, 1); }
+.hd[data-scrolled='true'] .hd-inner { height: 3.75rem; }
+
+.hd-link {
+  position: relative; display: inline-flex; min-height: 2.75rem; align-items: center;
+  font-size: 0.875rem; font-weight: 500; color: var(--hd-fg); outline: none; transition: color 0.2s ease;
+}
+.hd-link:hover, .hd-link[aria-expanded='true'] { color: var(--hd-hover); }
+.hd-link.is-current, .hd-link[aria-current='page'] { color: var(--hd-strong); }
+.hd-link.is-current::after, .hd-link[aria-current='page']::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 0.45rem; height: 1.5px; background: currentColor; border-radius: 2px;
+}
+.hd-link:focus-visible { outline: 2px solid #7c3aed; outline-offset: 2px; border-radius: 4px; }
+.hd[data-tone='overlay'] .hd-link:focus-visible { outline-color: #c4b5fd; }
+
+.hd-cta {
+  display: inline-flex; min-height: 2.5rem; align-items: center; gap: 0.4rem; white-space: nowrap;
+  border-radius: 9999px; background: #7c3aed; padding: 0.5rem 1.05rem; font-size: 0.875rem; font-weight: 600; color: #fff;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18); transition: background-color 0.2s ease; outline: none;
+}
+.hd-cta:hover { background: #6d28d9; }
+.hd-cta:focus-visible { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #7c3aed; }
+.hd-icon-btn {
+  display: inline-flex; height: 2.75rem; width: 2.75rem; align-items: center; justify-content: center; border-radius: 9999px;
+  color: var(--hd-strong); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hd-strong) 22%, transparent); outline: none;
+}
+.hd-icon-btn:focus-visible { box-shadow: 0 0 0 2px #7c3aed; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .hd-panel { animation: hd-panel-in 0.22s cubic-bezier(0.16, 1, 0.3, 1) both; }
+  @keyframes hd-panel-in { from { opacity: 0; transform: translateY(-6px); } }
+  .hd-sheet { animation: hd-sheet-in 0.3s cubic-bezier(0.16, 1, 0.3, 1) both; }
+  @keyframes hd-sheet-in { from { opacity: 0; transform: translateY(-12px); } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hd, .hd-inner { transition: none; }
+}
+}

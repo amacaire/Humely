@@ -131,6 +131,23 @@ export function computePointScore(earned: number, total: number): number | null 
   return Math.round((100 * Math.max(0, Math.min(earned, total))) / total);
 }
 
+/** The required questions (every question unless its author marked it optional) that have no settled answer yet. Finishing an attempt
+ * requires this to be empty — the rule the player applies before "Terminer", enforced again by the server so that a crafted request cannot
+ * complete a course without answering it. An optional question may stay unanswered: it then counts as wrong. */
+export function unansweredRequired(questions: QuestionItem[], answers: Record<string, StoredAnswer | undefined>): string[] {
+  return questions.filter((q) => q.required !== false && !(answers[q.id] && isFinalAnswer(answers[q.id]!))).map((q) => q.id);
+}
+
+export type AssignmentProgress = { status: 'ASSIGNED' | 'IN_PROGRESS' | 'COMPLETED' | 'RETAKE_REQUIRED'; completedAt: Date | null };
+
+/** What finishing an attempt does to the assignment. A course already completed stays completed, with its first completion date, whatever a
+ * later voluntary retake scores (a retake can only improve the result). Otherwise it is completed — dated now — only when the attempt passed;
+ * a failed attempt leaves it to retake WITHOUT a completion date (a date there used to become the certificate's date once passed). */
+export function completionTransition(previous: AssignmentProgress, passed: boolean, now: Date): { status: 'COMPLETED' | 'RETAKE_REQUIRED'; completedAt: Date | null } {
+  if (previous.status === 'COMPLETED') return { status: 'COMPLETED', completedAt: previous.completedAt ?? now };
+  return passed ? { status: 'COMPLETED', completedAt: now } : { status: 'RETAKE_REQUIRED', completedAt: null };
+}
+
 /** A person's course score is their BEST attempt — a retake can only ever improve it, never erase a good result. */
 export function bestScore(scores: Array<number | null>): number | null {
   const real = scores.filter((s): s is number => s !== null);

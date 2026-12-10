@@ -142,6 +142,7 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
       { label: 'Campagnes de phishing et bibliothèque de scénarios', essentiel: true, pro: true, entreprise: true },
       { label: 'Modèles d’e-mails et pages de destination, éditeur visuel', essentiel: true, pro: true, entreprise: true },
       { label: 'Rapport de campagne (entonnoir de clics, points d’attention)', essentiel: true, pro: true, entreprise: true },
+      { label: 'Explication pédagogique juste après un clic', essentiel: true, pro: true, entreprise: true },
     ],
   },
   {
@@ -153,16 +154,17 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
       { label: 'Assignation automatique après un clic de simulation', essentiel: false, pro: true, entreprise: true, feature: 'programs.automation', hint: 'À partir de Pro, le module adapté est assigné sans action manuelle dès qu’une simulation révèle un besoin.' },
       { label: 'Relances, échéances et nouvel essai automatiques', essentiel: false, pro: true, entreprise: true, feature: 'programs.automation' },
       { label: 'Course Studio : créer vos propres cours', essentiel: false, pro: true, entreprise: true, feature: 'course.studio' },
-      { label: 'Rapports de progression sur la durée', essentiel: false, pro: true, entreprise: true },
+      { label: 'Programmes de formation automatiques', essentiel: false, pro: true, entreprise: true, feature: 'programs.automation' },
     ],
   },
   {
     id: 'risques-humains',
-    label: 'Humely Risques Humains',
+    label: 'Humely Risque humain',
     rows: [
       { label: 'Score de risque humain global et sa tendance', essentiel: true, pro: true, entreprise: true, module: 'RISK' },
-      { label: 'Compétences par thème et centre d’actions prioritaires', essentiel: false, pro: true, entreprise: true, feature: 'risk.detail', hint: 'À partir de l’offre Pro : la vue détaillée croise les résultats de Simulation et de Sensibilisation.' },
+      { label: 'Les quatre comportements et les actions prioritaires', essentiel: false, pro: true, entreprise: true, feature: 'risk.detail', hint: 'À partir de l’offre Pro : la vue détaillée croise les résultats de Simulation et de Sensibilisation.' },
       { label: 'Accompagnement individuel et vue par groupe et par équipe', essentiel: false, pro: true, entreprise: true, feature: 'risk.detail' },
+      { label: 'Rapport direction (PDF et CSV)', essentiel: false, pro: true, entreprise: true, feature: 'risk.detail' },
       { label: 'Fuites de données : surveillance de l’exposition des adresses', essentiel: false, pro: true, entreprise: true, feature: 'risk.detail' },
     ],
   },

@@ -1,30 +1,17 @@
 import { Transform, Type } from 'class-transformer';
-import { IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUrl, IsUUID, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUrl, IsUUID, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 import { TRAINING_DIFFICULTIES, TRAINING_SCOPES, TRAINING_SORTS, TRAINING_STATUSES, MAX_LIMIT } from './library-query';
 
 const trimmed = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
+/** The earlier content editor (/training/:id) of a course without Studio content. Bounded like the Studio's own fields: an unbounded title used to
+ * reach the database (varchar 255) and fail as a server error. */
 export class CreateTrainingDto {
-  @IsString()
-  @MinLength(1)
-  title!: string;
-
-  @IsString()
-  @MinLength(1)
-  category!: string;
-
-  @IsOptional()
-  @IsInt()
-  @Min(1)
-  durationMinutes?: number;
-
-  @IsOptional()
-  @IsArray()
-  steps?: Array<{ title: string; body: string }>;
-
-  @IsOptional()
-  @IsArray()
-  questions?: Array<{ question: string; options: string[]; correctIndex: number }>;
+  @Transform(trimmed) @IsString() @MinLength(1) @MaxLength(160) title!: string;
+  @Transform(trimmed) @IsString() @MinLength(1) @MaxLength(100) category!: string;
+  @IsOptional() @IsInt() @Min(1) @Max(480) durationMinutes?: number;
+  @IsOptional() @IsArray() @ArrayMaxSize(50) steps?: Array<{ title: string; body: string }>;
+  @IsOptional() @IsArray() @ArrayMaxSize(50) questions?: Array<{ question: string; options: string[]; correctIndex: number }>;
 }
 
 /** Query of GET /trainings. Unknown parameters are rejected by the global ValidationPipe (forbidNonWhitelisted). */

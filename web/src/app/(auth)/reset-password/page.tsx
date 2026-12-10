@@ -2,14 +2,12 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Eye, EyeOff, KeyRound } from 'lucide-react';
+import { ArrowLeft, KeyRound, LockKeyhole, ShieldCheck } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { HumelyLogo } from '../../../components/brand/HumelyLogo';
+import { AuthField, AuthShell, FormAlert, linkClass, PasswordInput, primaryButtonClass, StepHeader, StepIcon, SubmitButton } from '../../../components/auth/auth-ui';
 import { apiFetch, clearSession, HttpError, setLoginNotice } from '../../../lib/api';
 import { useT } from '../../../lib/i18n';
 
-const inputClass = 'h-11 w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 pr-11 text-sm outline-none transition focus:border-violet-400 focus:ring-4 focus:ring-violet-500/10';
-const primaryButtonClass = 'flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-slate-950 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-violet-600 dark:hover:bg-violet-500';
 const MIN_LENGTH = 8;
 
 /**
@@ -44,6 +42,7 @@ export default function ResetPasswordPage() {
 
   const tooShort = password.length > 0 && password.length < MIN_LENGTH;
   const mismatch = confirm.length > 0 && confirm !== password;
+  const matches = confirm.length > 0 && confirm === password && password.length >= MIN_LENGTH;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -63,47 +62,30 @@ export default function ResetPasswordPage() {
   }
 
   const invalid = token === null || linkInvalid;
+  const back = <Link href="/login" className={`inline-flex items-center gap-1.5 ${linkClass}`}><ArrowLeft size={15} aria-hidden />{t('Retour à la connexion')}</Link>;
 
   return (
-    <main className="flex min-h-dvh items-center justify-center px-5 py-12 text-slate-900 dark:text-slate-100">
-      <div className="w-full max-w-[420px]">
-        <Link href="/" aria-label={t('Humely, accueil')} className="mb-8 flex justify-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-violet-400">
-          <HumelyLogo height={42} priority />
-        </Link>
-        <div className="rounded-2xl border border-white/70 bg-white/90 p-7 shadow-[0_18px_50px_-24px_rgba(30,27,75,0.25)] dark:border-slate-800 dark:bg-slate-900/90 sm:p-8">
-          {invalid ? (
-            <div role="alert">
-              <h1 className="text-center text-xl font-bold tracking-tight text-slate-950 dark:text-slate-100">{t('Lien non valable')}</h1>
-              <p className="mt-2 text-center text-sm leading-6 text-slate-500 dark:text-slate-400">{linkInvalid ? error : t('Ce lien est incomplet. Ouvrez celui de l’e-mail reçu, en entier, ou demandez-en un nouveau.')}</p>
-              <Link href="/forgot-password" className={`${primaryButtonClass} mt-6`}>{t('Demander un nouveau lien')}</Link>
-            </div>
-          ) : (
-            <>
-              <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-violet-50 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300"><KeyRound size={20} aria-hidden /></span>
-              <h1 className="mt-4 text-center text-xl font-bold tracking-tight text-slate-950 dark:text-slate-100">{t('Choisir un nouveau mot de passe')}</h1>
-              <p className="mt-1.5 text-center text-sm text-slate-500 dark:text-slate-400">{t('Au moins {min} caractères. Toutes vos sessions ouvertes seront fermées.', { min: MIN_LENGTH })}</p>
-              <form onSubmit={submit} className="mt-7 space-y-4" noValidate>
-                <div>
-                  <label htmlFor="new-password" className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-400">{t('Nouveau mot de passe')}</label>
-                  <div className="relative">
-                    <input id="new-password" type={show ? 'text' : 'password'} autoComplete="new-password" required minLength={MIN_LENGTH} maxLength={200} value={password} onChange={(e) => setPassword(e.target.value)} aria-invalid={tooShort} aria-describedby={tooShort ? 'new-password-error' : undefined} className={inputClass} />
-                    <button type="button" onClick={() => setShow(!show)} aria-label={show ? t('Masquer le mot de passe') : t('Afficher le mot de passe')} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:text-slate-500">{show ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}</button>
-                  </div>
-                  {tooShort && <p id="new-password-error" className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{t('Au moins {min} caractères.', { min: MIN_LENGTH })}</p>}
-                </div>
-                <div>
-                  <label htmlFor="confirm-password" className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-400">{t('Confirmer le mot de passe')}</label>
-                  <input id="confirm-password" type={show ? 'text' : 'password'} autoComplete="new-password" required maxLength={200} value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-invalid={mismatch} aria-describedby={mismatch ? 'confirm-password-error' : undefined} className={inputClass} />
-                  {mismatch && <p id="confirm-password-error" className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{t('Les deux mots de passe ne sont pas identiques.')}</p>}
-                </div>
-                {error && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{error}</p>}
-                <button disabled={loading || token === undefined || password.length < MIN_LENGTH || password !== confirm} className={primaryButtonClass}>{loading ? t('Enregistrement…') : t('Enregistrer le nouveau mot de passe')}</button>
-              </form>
-            </>
-          )}
-          <Link href="/login" className="mt-6 flex items-center justify-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"><ArrowLeft size={14} aria-hidden />{t('Retour à la connexion')}</Link>
+    <AuthShell contentKey={invalid ? 'invalid' : 'form'} footer={back}>
+      {invalid ? (
+        <div role="alert">
+          <StepHeader eyebrow={t('Nouveau mot de passe')} title={t('Lien non valable')}>{linkInvalid ? error : t('Ce lien est incomplet. Ouvrez celui de l’e-mail reçu, en entier, ou demandez-en un nouveau.')}</StepHeader>
+          <Link href="/forgot-password" className={`${primaryButtonClass} mt-8`}>{t('Demander un nouveau lien')}</Link>
         </div>
-      </div>
-    </main>
+      ) : (
+        <>
+          <StepHeader eyebrow={t('Nouveau mot de passe')} icon={<StepIcon tone="violet"><KeyRound size={20} aria-hidden /></StepIcon>} title={t('Choisir un nouveau mot de passe')}>{t('Au moins {min} caractères. Toutes vos sessions ouvertes seront fermées.', { min: MIN_LENGTH })}</StepHeader>
+          <form onSubmit={submit} className="mt-9 space-y-5" noValidate>
+            <AuthField id="new-password" label={t('Nouveau mot de passe')} error={tooShort ? t('Au moins {min} caractères.', { min: MIN_LENGTH }) : undefined} icon={<LockKeyhole size={18} />}>
+              {(describedBy) => <PasswordInput id="new-password" name="new-password" autoComplete="new-password" value={password} onChange={setPassword} invalid={tooShort} describedBy={describedBy} shown={show} onShownChange={setShow} />}
+            </AuthField>
+            <AuthField id="confirm-password" label={t('Confirmer le mot de passe')} error={mismatch ? t('Les deux mots de passe ne sont pas identiques.') : undefined} hint={matches ? <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300"><ShieldCheck size={14} aria-hidden />{t('Les deux mots de passe sont identiques.')}</span> : undefined} icon={<LockKeyhole size={18} />}>
+              {(describedBy) => <PasswordInput id="confirm-password" autoComplete="new-password" value={confirm} onChange={setConfirm} invalid={mismatch} describedBy={describedBy} shown={show} onShownChange={setShow} />}
+            </AuthField>
+            <FormAlert message={error} />
+            <div className="pt-2"><SubmitButton loading={loading} disabled={token === undefined || password.length < MIN_LENGTH || password !== confirm} idle={t('Enregistrer le nouveau mot de passe')} busy={t('Enregistrement…')} arrow={false} /></div>
+          </form>
+        </>
+      )}
+    </AuthShell>
   );
 }

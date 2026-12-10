@@ -1,3 +1,4 @@
+import type { CourseDocument } from '../training/course-content';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { copyFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -274,7 +275,10 @@ export class PortfolioLibraryService {
     const rewritten = rewriteCourseImages({ content: d.content, thumbnailUrl: d.thumbnailUrl }, mapping);
     const draft = await this.training.createDraft(target, userId, { title: d.title, description: d.description ?? '', category: d.category, difficulty: d.difficulty ?? undefined, durationMinutes: d.durationMinutes ?? undefined, thumbnailUrl: rewritten.thumbnailUrl || undefined } as never);
     const current = await this.training.getContent(target, draft.id);
-    await this.training.updateContent(target, draft.id, current.revision, rewritten.content, { trusted: true });
+    // Its documents, videos and subtitles too (private files, not images): copied into the client's own storage, as a duplicate does — without it the
+    // pushed course pointed at the cabinet's files, which the client can never open, and could not be published.
+    const content = await this.training.withOwnFiles(target, draft.id, rewritten.content as CourseDocument, sourceOrganizationId);
+    await this.training.updateContent(target, draft.id, current.revision, content, { trusted: true });
     return draft.id;
   }
 }

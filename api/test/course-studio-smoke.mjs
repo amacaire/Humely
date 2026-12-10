@@ -122,8 +122,12 @@ try {
   ok(done1.body.score === 0 && done1.body.status === 'RETAKE_REQUIRED' && done1.body.requiredScore === 80, `0 of 4 points, below this course's 80% bar: to be retaken (${done1.body.score}, ${done1.body.status})`);
   await api(`${L}/start`, { method: 'POST' });
   await api(`${L}/answer`, { method: 'POST', body: { questionId: 'q1', optionIds: ['b'] } });
+  // q2 is required: finishing without it is refused (audit 2026-12-10 — the player never allowed it, the server now refuses it too).
+  const skipped = await api(`${L}/complete`, { method: 'POST' });
+  ok(skipped.status === 409 && skipped.body?.code === 'QUESTIONS_UNANSWERED', `finishing with a required question unanswered is refused (${skipped.status})`);
+  await api(`${L}/answer`, { method: 'POST', body: { questionId: 'q2', optionIds: ['a'] } });
   const half = await api(`${L}/complete`, { method: 'POST' });
-  ok(half.body.score === 75 && half.body.correctCount === 1 && half.body.status === 'RETAKE_REQUIRED', `the 3-point question right, the other unanswered: 3 of 4 points = 75%, still under the 80% bar (${half.body.score})`);
+  ok(half.body.score === 75 && half.body.correctCount === 1 && half.body.status === 'RETAKE_REQUIRED', `the 3-point question right, the other wrong: 3 of 4 points = 75%, still under the 80% bar (${half.body.score})`);
   await api(`${L}/start`, { method: 'POST' });
   const ok1 = await api(`${L}/answer`, { method: 'POST', body: { questionId: 'q1', optionIds: ['b'] } });
   ok(ok1.body.final === true && ok1.body.correct === true && !('tries' in ok1.body), 'a right answer at the first try carries no "tries" noise');

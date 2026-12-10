@@ -90,9 +90,12 @@ export function DoneRow({ course, downloading, onCertificate }: { course: Portal
         <p className="truncate text-[15px] font-medium text-slate-950" title={course.title}>{course.title}</p>
         <p className="mt-0.5 text-sm text-slate-600">{course.completedAt ? `Terminée le ${portalDate(course.completedAt)}` : 'Terminée'}{course.score !== null ? ` · ${course.score} %` : ''}</p>
       </div>
-      <button type="button" disabled={downloading} onClick={() => onCertificate(course)} className={`inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-900 hover:bg-slate-50 disabled:opacity-50 ${FOCUS}`} aria-label={`Télécharger le certificat de « ${course.title} »`}>
-        <Download size={15} aria-hidden /><span className="max-sm:sr-only">{downloading ? 'Préparation…' : 'Certificat'}</span>
-      </button>
+      {/* A course whose author turned the certificate off has none: no button that would only lead to an error. */}
+      {course.certificate !== false && (
+        <button type="button" disabled={downloading} onClick={() => onCertificate(course)} className={`inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-900 hover:bg-slate-50 disabled:opacity-50 ${FOCUS}`} aria-label={`Télécharger le certificat de « ${course.title} »`}>
+          <Download size={15} aria-hidden /><span className="max-sm:sr-only">{downloading ? 'Préparation…' : 'Certificat'}</span>
+        </button>
+      )}
     </li>
   );
 }

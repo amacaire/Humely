@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Req, UseGuards } from '@nestjs/common';
 import { Request } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ModuleGuard } from '../modules/module.guard';
@@ -28,13 +28,13 @@ export class TrainingController {
 
   @Get(':id')
   @RequirePermissions('training.view')
-  get(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+  get(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', ParseUUIDPipe) id: string) {
     return this.trainingService.get(this.tenantService.requireTenantId(req.user), id);
   }
 
   @Patch(':id')
   @RequirePermissions('training.edit')
-  async update(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string, @Body() body: CreateTrainingDto) {
+  async update(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', ParseUUIDPipe) id: string, @Body() body: CreateTrainingDto) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const training = await this.trainingService.update(organizationId, id, body);
     await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'TRAINING_UPDATED', resourceType: 'training', resourceId: id });
@@ -43,7 +43,7 @@ export class TrainingController {
 
   @Delete(':id')
   @RequirePermissions('training.delete')
-  async delete(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id') id: string) {
+  async delete(@Req() req: Request & { user?: AuthenticatedUser }, @Param('id', ParseUUIDPipe) id: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     const result = await this.trainingService.archive(organizationId, id);
     await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'TRAINING_ARCHIVED', resourceType: 'training', resourceId: id });
