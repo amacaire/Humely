@@ -43,4 +43,5 @@ export function watchSystemTheme(pref: ThemePreference | undefined, onChange: ()
  * last-known preference from localStorage (never the network) so a returning dark-mode user never
  * sees a flash of the light theme while `/me/preferences` is still in flight. Kept as a plain string
  * (not imported code) because it runs in a raw <script> tag outside React's module graph. */
-export const THEME_INIT_SCRIPT = `(function(){try{var p=localStorage.getItem('${STORAGE_KEY}');var d=p==='DARK'||((!p||p==='SYSTEM')&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=d?'dark':'light';}catch(e){}})();`;
+// The public guided tour (/demo/…) is framed by the light marketing page: always light, whatever the visitor's own preference.
+export const THEME_INIT_SCRIPT = `(function(){try{if(location.pathname.indexOf('/demo/')===0){document.documentElement.dataset.theme='light';return;}var p=localStorage.getItem('${STORAGE_KEY}');var d=p==='DARK'||((!p||p==='SYSTEM')&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=d?'dark':'light';}catch(e){}})();`;

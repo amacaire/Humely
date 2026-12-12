@@ -5,6 +5,7 @@ import { organizationMembers, organizations, resellerBrandDefaults } from '../db
 import { AuditService } from '../audit/audit.service';
 import { logoPathFromVersion } from '../organizations/branding';
 import { BRAND_NEVER, BRAND_SURFACES, cleanSenderName } from './brand-rules';
+import { MFA_REQUIRED_MESSAGE, loadAccess } from './portfolio-access';
 
 /**
  * The cabinet's white label. A cabinet is one of the reseller's OWN organisations (the one that holds their logo and name); a client "wears" it when
@@ -39,18 +40,19 @@ export class BrandService {
     return { cabinets, defaultCabinetId: cabinetId, applyToNewClients: defaults?.applyToNewClients ?? true, clientsWearing: wearing, surfaces: BRAND_SURFACES, never: BRAND_NEVER };
   }
 
-  private async managedCabinet(userId: string, cabinetId: string) {
-    const [row] = await this.database.client
-      .select({ name: organizations.name, role: organizationMembers.role })
-      .from(organizationMembers).innerJoin(organizations, eq(organizations.id, organizationMembers.organizationId))
-      .where(and(eq(organizationMembers.userId, userId), eq(organizationMembers.organizationId, cabinetId), eq(organizationMembers.status, 'ACTIVE'), inArray(organizationMembers.role, ['OWNER', 'ADMIN'])));
-    if (!row) throw new NotFoundException('Organisation introuvable.');
-    return row;
+  /** A cabinet the account owns or administers, entered under its MFA policy (loadAccess). `permission`: a right needed there besides the role. */
+  private async managedCabinet(userId: string, cabinetId: string, permission?: string) {
+    const access = (await loadAccess(this.database, userId, [cabinetId])).byId.get(cabinetId);
+    if (!access || (access.role !== 'OWNER' && access.role !== 'ADMIN')) throw new NotFoundException('Organisation introuvable.');
+    if (access.mfaBlocked) throw new ForbiddenException({ code: 'MFA_SETUP_REQUIRED', message: MFA_REQUIRED_MESSAGE });
+    if (permission && !access.permissions.has(permission)) throw new ForbiddenException('Vous n’avez pas le droit de modifier les paramètres de ce cabinet.');
+    return { name: access.name, role: access.role };
   }
 
   /** The cabinet's sender name. Null/empty clears it (the cabinet's own name is then used). */
   async saveSender(userId: string, actorEmail: string, cabinetId: string, input: unknown) {
-    await this.managedCabinet(userId, cabinetId);
+    // What the cabinet's clients' e-mails are signed with: a setting of the cabinet, « Gérer les paramètres » there (the role alone used to suffice).
+    await this.managedCabinet(userId, cabinetId, 'organization.settings.manage');
     const senderName = cleanSenderName(input);
     await this.database.client.update(organizations).set({ brandSenderName: senderName }).where(eq(organizations.id, cabinetId));
     await this.audit.record({ organizationId: cabinetId, actorEmail, action: 'BRAND_SENDER_CHANGED', resourceType: 'organization', resourceId: cabinetId, metadata: { senderName } });

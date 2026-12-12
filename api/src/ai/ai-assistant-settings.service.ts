@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { AppException } from '../common/app-exception';
 import { DatabaseService } from '../db/database.service';
 import { organizations } from '../db/schema';
-import { sanitizeAiAssistantSettings, type AiAssistantSettings } from './ai-assistant-settings';
+import { mergeAiAssistantSettings, sanitizeAiAssistantSettings, type AiAssistantSettings } from './ai-assistant-settings';
 
 @Injectable()
 export class AiAssistantSettingsService {
@@ -27,7 +27,7 @@ export class AiAssistantSettingsService {
   }
 
   async update(organizationId: string, raw: unknown): Promise<AiAssistantSettings> {
-    const { settings, errors } = sanitizeAiAssistantSettings(raw);
+    const { settings, errors } = mergeAiAssistantSettings(await this.get(organizationId), raw);
     if (errors.length > 0) throw new BadRequestException({ statusCode: 400, message: errors.join(' '), errors });
     await this.db.update(organizations).set({ aiAssistantSettings: settings }).where(eq(organizations.id, organizationId));
     return settings;

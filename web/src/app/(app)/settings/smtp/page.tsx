@@ -163,7 +163,7 @@ function SmtpForm({ config }: { config: SmtpConfig }) {
           <div className="space-y-5">
             <div id="smtp-host">
               <Field id="smtp-host-input" label={t('Hôte SMTP')} error={shown('host')} hint={t('L’adresse du serveur, fournie par votre service informatique ou votre fournisseur de messagerie.')}>
-                <input id="smtp-host-input" value={host} onChange={(e) => setHost(e.target.value)} onBlur={() => touch('host')} disabled={!canManage} autoComplete="off" spellCheck={false} placeholder={t('smtp.exemple.fr')} aria-invalid={Boolean(shown('host'))} aria-describedby={describe('smtp-host-input', 'host', true)} className={`${inputClass({ invalid: Boolean(shown('host')) })} max-w-md`} />
+                <input id="smtp-host-input" maxLength={255} value={host} onChange={(e) => setHost(e.target.value)} onBlur={() => touch('host')} disabled={!canManage} autoComplete="off" spellCheck={false} placeholder={t('smtp.exemple.fr')} aria-invalid={Boolean(shown('host'))} aria-describedby={describe('smtp-host-input', 'host', true)} className={`${inputClass({ invalid: Boolean(shown('host')) })} max-w-md`} />
               </Field>
             </div>
             <div id="smtp-port" className="grid gap-5 sm:grid-cols-[7.5rem_minmax(0,1fr)]">
@@ -194,7 +194,7 @@ function SmtpForm({ config }: { config: SmtpConfig }) {
         <FormBlock id="smtp-credentials" title={t('Connexion')} description={t('Le compte avec lequel Humely s’authentifie auprès du serveur.')}>
           <div className="space-y-5">
             <Field id="smtp-username" label={t('Nom d’utilisateur')} error={shown('username')} hint={t('Souvent l’adresse e-mail complète du compte.')}>
-              <input id="smtp-username" value={username} onChange={(e) => setUsername(e.target.value)} onBlur={() => touch('username')} disabled={!canManage} autoComplete="off" spellCheck={false} aria-invalid={Boolean(shown('username'))} aria-describedby={describe('smtp-username', 'username', true)} className={`${inputClass({ invalid: Boolean(shown('username')) })} max-w-md`} />
+              <input id="smtp-username" maxLength={255} value={username} onChange={(e) => setUsername(e.target.value)} onBlur={() => touch('username')} disabled={!canManage} autoComplete="off" spellCheck={false} aria-invalid={Boolean(shown('username'))} aria-describedby={describe('smtp-username', 'username', true)} className={`${inputClass({ invalid: Boolean(shown('username')) })} max-w-md`} />
             </Field>
             {passwordShown ? (
               <Field id="smtp-password" label={t('Mot de passe')} error={shown('password')} hint={config ? t('Laissez vide pour conserver le mot de passe enregistré.') : t('Saisi une fois, puis chiffré : il ne sera plus jamais affiché.')}>
@@ -222,10 +222,10 @@ function SmtpForm({ config }: { config: SmtpConfig }) {
           <div className="grid grid-cols-[minmax(0,1fr)] gap-6 md:grid-cols-2">
             <div className="space-y-5">
               <Field id="smtp-from-email" label={t('Adresse d’expédition')} error={shown('fromEmail')} hint={t('Elle doit appartenir au domaine d’envoi vérifié, pour que vos simulations arrivent.')}>
-                <input id="smtp-from-email" type="email" value={fromEmail} onChange={(e) => setFromEmail(e.target.value)} onBlur={() => touch('fromEmail')} disabled={!canManage} placeholder={t('simulation@votre-domaine.fr')} aria-invalid={Boolean(shown('fromEmail'))} aria-describedby={describe('smtp-from-email', 'fromEmail', true)} className={inputClass({ invalid: Boolean(shown('fromEmail')) })} />
+                <input id="smtp-from-email" maxLength={255} type="email" value={fromEmail} onChange={(e) => setFromEmail(e.target.value)} onBlur={() => touch('fromEmail')} disabled={!canManage} placeholder={t('simulation@votre-domaine.fr')} aria-invalid={Boolean(shown('fromEmail'))} aria-describedby={describe('smtp-from-email', 'fromEmail', true)} className={inputClass({ invalid: Boolean(shown('fromEmail')) })} />
               </Field>
               <Field id="smtp-from-name" label={t('Nom de l’expéditeur')} error={shown('fromName')}>
-                <input id="smtp-from-name" value={fromName} onChange={(e) => setFromName(e.target.value)} onBlur={() => touch('fromName')} disabled={!canManage} placeholder={t('Équipe Sécurité')} aria-invalid={Boolean(shown('fromName'))} aria-describedby={describe('smtp-from-name', 'fromName')} className={inputClass({ invalid: Boolean(shown('fromName')) })} />
+                <input id="smtp-from-name" maxLength={255} value={fromName} onChange={(e) => setFromName(e.target.value)} onBlur={() => touch('fromName')} disabled={!canManage} placeholder={t('Équipe Sécurité')} aria-invalid={Boolean(shown('fromName'))} aria-describedby={describe('smtp-from-name', 'fromName')} className={inputClass({ invalid: Boolean(shown('fromName')) })} />
               </Field>
             </div>
             <div className="space-y-3">

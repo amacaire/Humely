@@ -2,13 +2,12 @@ import { BadRequestException, ConflictException, Injectable, Logger, NotFoundExc
 import { Cron } from '@nestjs/schedule';
 import { and, desc, eq, lte, sql } from 'drizzle-orm';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { lookup } from 'node:dns/promises';
 import { DatabaseService } from '../db/database.service';
 import { partnerWebhookDeliveries, partnerWebhooks, users } from '../db/schema';
 import { AuditService } from '../audit/audit.service';
 import { decryptSecret, encryptSecret } from '../common/crypto';
 import {
-  DISABLE_AFTER_FAILURES, MAX_WEBHOOKS_PER_ACCOUNT, buildEnvelope, checkWebhookUrl, cleanEvents, isPrivateAddress, newSecret, nextAttemptAt, signPayload, type WebhookEvent,
+  DISABLE_AFTER_FAILURES, MAX_WEBHOOKS_PER_ACCOUNT, buildEnvelope, checkWebhookUrl, cleanEvents, newSecret, nextAttemptAt, postWebhook, publicOnlyLookup, signPayload, type WebhookEvent,
 } from './partner-webhooks';
 
 const TIMEOUT_MS = 8000;
@@ -115,13 +114,6 @@ export class PartnerWebhooksService {
 
   // ── Delivering ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-  /** Before the call, in production: the NAME must resolve only to public addresses (a public name pointing at 10.0.0.5 is refused). */
-  private async assertPublicHost(url: URL): Promise<void> {
-    if (allowInsecure()) return;
-    const answers = await lookup(url.hostname, { all: true });
-    if (answers.length === 0 || answers.some((a) => isPrivateAddress(a.address))) throw new Error('adresse non publique');
-  }
-
   async attempt(deliveryId: string): Promise<void> {
     const [d] = await this.database.client.select().from(partnerWebhookDeliveries).where(eq(partnerWebhookDeliveries.id, deliveryId));
     if (!d || d.status === 'DELIVERED') return;
@@ -135,16 +127,10 @@ export class PartnerWebhooksService {
       const url = new URL(w.url);
       const check = checkWebhookUrl(w.url, allowInsecure());
       if (!check.ok) throw new Error(check.reason);
-      await this.assertPublicHost(url);
-      const response = await fetch(url, {
-        method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS),
-        headers: { 'Content-Type': 'application/json', 'User-Agent': 'Humely-Webhooks/1', 'X-Humely-Event': d.event, 'X-Humely-Delivery': d.id, 'X-Humely-Signature': signPayload(decryptSecret(w.secretEncrypted, 'webhook'), body) },
-        body,
-      });
-      responseStatus = response.status;
+      // Resolved once, by the connection, public addresses only (publicOnlyLookup): no second resolution between the check and the call.
+      responseStatus = await postWebhook(url, { 'Content-Type': 'application/json', 'User-Agent': 'Humely-Webhooks/1', 'X-Humely-Event': d.event, 'X-Humely-Delivery': d.id, 'X-Humely-Signature': signPayload(decryptSecret(w.secretEncrypted, 'webhook'), body) }, body, TIMEOUT_MS, publicOnlyLookup(allowInsecure()));
       // The answer's body is never read: a receiver cannot make us hold or log what it sends back.
-      void response.body?.cancel().catch(() => undefined);
-      if (response.status < 200 || response.status >= 300) error = response.status >= 300 && response.status < 400 ? 'redirection non suivie' : `réponse ${response.status}`;
+      if (responseStatus < 200 || responseStatus >= 300) error = responseStatus >= 300 && responseStatus < 400 ? 'redirection non suivie' : `réponse ${responseStatus}`;
     } catch (cause) {
       error = (cause as Error).name === 'TimeoutError' ? 'délai dépassé' : ((cause as Error).message ?? 'erreur').slice(0, 120);
     }

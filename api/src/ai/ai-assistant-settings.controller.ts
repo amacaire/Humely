@@ -30,8 +30,10 @@ export class AiAssistantSettingsController {
   @RequirePermissions('organization.settings.manage')
   async update(@Req() req: AuthedRequest, @Body() body: Record<string, unknown>) {
     const organizationId = this.tenant.requireTenantId(req.user);
+    const before = await this.settings.get(organizationId);
     const settings = await this.settings.update(organizationId, body);
-    await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'AI_ASSISTANT_SETTINGS_CHANGED', resourceType: 'organization', resourceId: organizationId });
+    const changes = Object.fromEntries((Object.keys(settings) as (keyof typeof settings)[]).filter((k) => settings[k] !== before[k]).map((k) => [k, { from: before[k], to: settings[k] }]));
+    if (Object.keys(changes).length > 0) await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'AI_ASSISTANT_SETTINGS_CHANGED', resourceType: 'organization', resourceId: organizationId, metadata: changes });
     return settings;
   }
 }

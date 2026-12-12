@@ -55,3 +55,32 @@ describe('validateMarketingEvent', () => {
     expect(() => validateMarketingEvent(base({ name: 'signup_failed', properties: { reason: 'x'.repeat(201) } }))).toThrow(MarketingEventError);
   });
 });
+
+describe('studio demonstration events (2026-12-12)', () => {
+  const base = { sessionId: 'abcdef12-3456-7890-abcd-ef1234567890', path: '/produits/simulation' };
+  it('accepts the first use with its kind, and the CTA with whether the e-mail was personalised', () => {
+    expect(validateMarketingEvent({ ...base, name: 'studio_demo_used', properties: { action: 'company' } }).properties).toEqual({ action: 'company' });
+    expect(validateMarketingEvent({ ...base, name: 'studio_demo_cta_clicked', properties: { personalised: true } }).properties).toEqual({ personalised: true });
+  });
+  it('never accepts free text: an unknown action, a typed company, a non-boolean', () => {
+    expect(() => validateMarketingEvent({ ...base, name: 'studio_demo_used', properties: { action: 'Acme SAS' } })).toThrow();
+    expect(() => validateMarketingEvent({ ...base, name: 'studio_demo_used', properties: { company: 'Acme' } })).toThrow();
+    expect(() => validateMarketingEvent({ ...base, name: 'studio_demo_cta_clicked', properties: { personalised: 'yes' } })).toThrow();
+  });
+});
+
+
+describe('guided tour events (2026-12-12)', () => {
+  const base = { sessionId: 'abcdef12-3456-7890-abcd-ef1234567890', path: '/produits/simulation' };
+  it('accepts a start with its chapter, the end, and a call to action with whether the tour was finished', () => {
+    expect(validateMarketingEvent({ ...base, name: 'simulation_tour_started', properties: { chapter: 'scenario' } }).properties).toEqual({ chapter: 'scenario' });
+    expect(validateMarketingEvent({ ...base, name: 'simulation_tour_finished', properties: {} }).name).toBe('simulation_tour_finished');
+    expect(validateMarketingEvent({ ...base, name: 'simulation_tour_cta_clicked', properties: { cta: 'signup', completed: true } }).properties).toEqual({ cta: 'signup', completed: true });
+  });
+  it('never accepts anything else: an unknown chapter or call to action, free text, an extra property', () => {
+    expect(() => validateMarketingEvent({ ...base, name: 'simulation_tour_started', properties: { chapter: 'admin' } })).toThrow();
+    expect(() => validateMarketingEvent({ ...base, name: 'simulation_tour_cta_clicked', properties: { cta: 'https://evil.example', completed: true } })).toThrow();
+    expect(() => validateMarketingEvent({ ...base, name: 'simulation_tour_cta_clicked', properties: { cta: 'quote', completed: 'yes' } })).toThrow();
+    expect(() => validateMarketingEvent({ ...base, name: 'simulation_tour_finished', properties: { email: 'a@b.c' } })).toThrow();
+  });
+});

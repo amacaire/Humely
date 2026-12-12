@@ -122,6 +122,8 @@ export type PortfolioItem = {
   lastAccessedAt: string | null;
   /** Another organisation of the same account has the same name (case and accents aside): the list then says when each was created. */
   homonym?: boolean;
+  /** The client requires MFA and the account has none: nothing but its name and status is told (portfolio-access `mfaBlocked`). */
+  mfaRequired?: boolean;
 };
 
 export type StatusFilter = 'OPEN' | OrgStatus | 'ALL';

@@ -1,0 +1,17 @@
+/* The guide's layer over the product (Coach.tsx): rose, the page's colour, never the product's violet. */
+.tour-ring {
+  border: 2px solid #f43f5e;
+  box-shadow: 0 0 0 4px rgb(244 63 94 / 0.18);
+  animation: tour-pulse 1.8s ease-out infinite;
+}
+@keyframes tour-pulse {
+  0% { box-shadow: 0 0 0 0 rgb(244 63 94 / 0.45); }
+  70% { box-shadow: 0 0 0 12px rgb(244 63 94 / 0); }
+  100% { box-shadow: 0 0 0 0 rgb(244 63 94 / 0); }
+}
+.tour-note { animation: tour-note-in 0.25s ease-out; }
+@keyframes tour-note-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .tour-ring { animation: none; }
+  .tour-note { animation: none; }
+}

@@ -9,7 +9,7 @@ import { useAuth } from '../../lib/auth-context';
 import { campaignRecipientLimit } from '../../lib/commercial/entitlements';
 import { useEntitlements } from '../../lib/entitlements';
 import { browserTimeZone, isTimeZone, nowInZoneForInput, utcOffsetLabel, wallTimeInZoneToUtc, zoneCity } from '../../lib/geo';
-import { tr, tx, useLocale, useT } from '../../lib/i18n';
+import { tr, useLocale, useT } from '../../lib/i18n';
 import { useToast } from '../../lib/toast-context';
 import { TemplateLibraryPicker, type PickedItem } from '../TemplateLibraryPicker';
 import { TemplatePreview } from '../TemplatePreview';
@@ -21,20 +21,13 @@ import { StepSending } from './StepSending';
 import { StepSimulation, type ScenarioInfo } from './StepSimulation';
 import { SuccessPanel, type Done } from './SuccessPanel';
 import { primaryClass, secondaryClass } from './ui';
-import { clockNow, collectIssues, firstBlockedStep, outcomeOf, recipientsOf, STEP_ORDER, suggestedName, type IssueCode, type Outcome, type ScheduleMode, type StepKey, type WizardEmployee, type WizardGroup } from './wizard-model';
+import { clockNow, collectIssues, firstBlockedStep, outcomeOf, recipientsOf, STEP_ORDER, STEPS, suggestedName, type IssueCode, type Outcome, type ScheduleMode, type StepKey, type WizardEmployee, type WizardGroup } from './wizard-model';
 
 type Training = { id: string; title: string; isSystem: boolean };
 type Mode = 'LIBRARY' | 'CUSTOM';
 type PreviewData = { title: string; html: string; subject?: string };
 type ScenarioMeta = { landingPageTemplateId: string | null; difficulty: string; category: string; subject?: string; senderName?: string };
 
-// `label`: the short name the stepper shows, so the whole path is visible from the first step. `title`/`hint`: the question the step answers, and one line to answer it.
-const STEPS: { key: StepKey; label: string; title: string; hint: string }[] = [
-  { key: 'simulation', label: tx('Simulation'), title: tx('Quel message vos collaborateurs vont-ils recevoir ?'), hint: tx('Choisissez un scénario prêt à l’emploi, ou composez la simulation avec vos propres modèles.') },
-  { key: 'recipients', label: tx('Destinataires'), title: tx('Qui recevra la simulation ?'), hint: tx('Choisissez des groupes, des personnes, ou les deux : chaque personne ne reçoit le message qu’une fois.') },
-  { key: 'sending', label: tx('Envoi'), title: tx('Quand l’envoyer ?'), hint: tx('Vous pouvez la préparer maintenant et la lancer plus tard.') },
-  { key: 'review', label: tx('Vérification'), title: tx('Vérifiez et nommez votre campagne'), hint: tx('Dernier coup d’œil avant de valider : chaque ligne se modifie d’un clic.') },
-];
 
 function PreviewDialog({ preview, onClose }: { preview: PreviewData; onClose: () => void }) {
   const t = useT();

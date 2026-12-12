@@ -49,10 +49,10 @@ export function PartnerMotion() {
 
       /* ---------- Catalogue and cycle ---------- */
       const adds = gsap.utils.toArray<HTMLElement>('[data-add]');
-      if (adds.length) gsap.from(adds, { opacity: 0, x: 16, duration: 0.6, stagger: 0.1, ease: 'power3.out', scrollTrigger: { trigger: adds[0], start: 'top 82%', once: true } });
+      if (adds.length) gsap.from(adds, { opacity: 0, x: 16, duration: 0.6, stagger: 0.1, ease: 'power3.out', scrollTrigger: { trigger: adds[0], start: 'top 82%' } });
       const cycle = document.querySelector('[data-cycle]');
       if (cycle) {
-        const tl = gsap.timeline({ scrollTrigger: { trigger: cycle, start: 'top 80%', once: true } });
+        const tl = gsap.timeline({ scrollTrigger: { trigger: cycle, start: 'top 80%' } });
         tl.fromTo(cycle.querySelector('[data-cycle-line]'), { scaleX: 0 }, { scaleX: 1, duration: 1.2, ease: 'power2.inOut' })
           .from(cycle.querySelectorAll('[data-cycle-step]'), { opacity: 0, y: 14, duration: 0.55, stagger: 0.14, ease: 'power3.out' }, 0.15);
       }
@@ -60,7 +60,7 @@ export function PartnerMotion() {
       /* ---------- Isolation ---------- */
       const iso = document.querySelector('[data-iso]');
       if (iso) {
-        const tl = gsap.timeline({ scrollTrigger: { trigger: iso, start: 'top 78%', once: true } });
+        const tl = gsap.timeline({ scrollTrigger: { trigger: iso, start: 'top 78%' } });
         tl.from(iso.querySelector('[data-iso-cabinet]'), { opacity: 0, y: -10, duration: 0.6, ease: 'power3.out' })
           .fromTo(iso.querySelector('[data-iso-bus]'), { scaleX: 0 }, { scaleX: 1, duration: 0.7, ease: 'power2.inOut' }, 0.3)
           .from(iso.querySelectorAll('[data-iso-room]'), { opacity: 0, y: 16, scale: 0.97, duration: 0.55, stagger: 0.07, ease: 'power3.out', clearProps: 'opacity,transform' }, 0.6);
@@ -69,7 +69,7 @@ export function PartnerMotion() {
       /* ---------- Activation timeline ---------- */
       const steps = document.querySelector('[data-steps]');
       if (steps) {
-        const tl = gsap.timeline({ scrollTrigger: { trigger: steps, start: 'top 78%', once: true } });
+        const tl = gsap.timeline({ scrollTrigger: { trigger: steps, start: 'top 78%' } });
         tl.fromTo(steps.querySelector('[data-steps-line]'), { scaleX: 0 }, { scaleX: 1, duration: 1.3, ease: 'power2.inOut' })
           .from(steps.querySelectorAll('[data-step]'), { opacity: 0, y: 18, duration: 0.6, stagger: 0.22, ease: 'power3.out' }, 0.1);
       }

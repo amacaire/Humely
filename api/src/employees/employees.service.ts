@@ -1,3 +1,5 @@
+import { placeInScope, placementRefusal, type PlacementScope } from './scope-placement';
+import { directoryErasureKey, emailErasureKey } from './erasure-keys';
 import { SeatsService } from '../commercial/seats.service';
 import { isSeatLimitError } from '../commercial/seats';
 import { AppException } from '../common/app-exception';
@@ -50,11 +52,14 @@ import { directoryName } from '../integrations/directory/directory-person';
 import { EmployeeLearningService } from './employee-learning.service';
 import { SEGMENT_IDS, TRAINING_SEGMENTS, overdueSortKey, segmentCondition, type SegmentId } from './learning-sql';
 import type { LearningSummary } from './learning-summary';
-import { ImportFileError, MAX_IMPORT_ROWS, MISSING_NAME, classifyImport, parseImportFile, summarizePlan } from './import-plan';
+import { ImportFileError, MAX_IMPORT_ROWS, MISSING_NAME, classifyImport, parseImportFile, summarizePlan, type ImportScope } from './import-plan';
 
 /** Postgres unique violation, whether the driver error is surfaced directly or wrapped by Drizzle. */
 const isUniqueViolation = (error: unknown) =>
   (error as { code?: string })?.code === '23505' || (error as { cause?: { code?: string } })?.cause?.code === '23505';
+
+/** Who imports: the people they may act on and their groups (both null = the whole organisation). */
+export type ImportAccess = { scopedIds: string[] | null; scopedGroupIds: string[] | null };
 
 export type EmployeeCreateInput = {
   organizationId: string;
@@ -65,6 +70,10 @@ export type EmployeeCreateInput = {
   groupIds?: string[];
   /** Who did it, for the person's history. */
   actorEmail?: string;
+  /** Group scope of the member adding the person (null/absent = unrestricted): an archived person outside it is not restored from here. */
+  scopedIds?: string[] | null;
+  /** The member's groups (null/absent = unrestricted): the person must land in one of them (scope-placement.ts). */
+  scopedGroupIds?: string[] | null;
 };
 
 const MAX_PAGE_SIZE = 200;
@@ -378,7 +387,22 @@ export class EmployeesService {
     }
 
     const archived = await this.findArchivedByEmail(input.organizationId, normalizedEmail);
+    // Restoring someone is acting on them: a member limited to some groups cannot bring back a person outside those groups from here, exactly as
+    // POST /employees/:id/restore refuses it (audit of 2026-12-10 — this path used to restore them, and replace their groups, whatever the scope).
+    if (archived && input.scopedIds !== undefined && input.scopedIds !== null && !input.scopedIds.includes(archived.id)) {
+      throw new ConflictException('Cette adresse appartient à une personne archivée en dehors de vos groupes : demandez à un administrateur de l’organisation de la restaurer.');
+    }
     const [archivedRow] = archived ? await this.database.client.select().from(employees).where(eq(employees.id, archived.id)) : [];
+    // A member limited to some groups adds people INTO those groups (decision of 2026-12-11): put in their only group, or refused before anything is written.
+    let placedIn: string | null = null;
+    const placementScope = await this.placementScope(input.organizationId, input.scopedGroupIds ?? null);
+    if (placementScope) {
+      const department = input.department !== undefined ? normalizeDepartment(input.department) : archivedRow?.department ?? null;
+      const placement = placeInScope({ groupIds: input.groupIds ?? [], department }, placementScope);
+      if (!placement.ok) throw new AppException('SCOPE_GROUP_REQUIRED', placementRefusal(placement.choices), 400, { choices: placement.choices });
+      input = { ...input, groupIds: placement.groupIds };
+      placedIn = placement.added?.name ?? null;
+    }
     const groupsBefore = archived ? (await this.manualMemberships(input.organizationId, [archived.id])).get(archived.id) ?? [] : [];
     let row: typeof employees.$inferSelect;
     if (archived) {
@@ -428,7 +452,7 @@ export class EmployeesService {
     if (row.department) await this.groups.refreshDepartmentGroups(input.organizationId);
 
     const [withGroups] = await this.attachGroups(input.organizationId, [row]);
-    return { ...withGroups, restored: Boolean(archived) };
+    return { ...withGroups, restored: Boolean(archived), placedIn };
   }
 
   async update(
@@ -512,6 +536,24 @@ export class EmployeesService {
     }
   }
 
+  /** The groups of a member limited to some groups, as the placement rule reads them; null for a member with access to the whole organisation. */
+  async placementScope(organizationId: string, scopedGroupIds: string[] | null): Promise<PlacementScope | null> {
+    if (scopedGroupIds === null) return null;
+    if (scopedGroupIds.length === 0) return { manual: [], automatic: [] };
+    const rows = await this.database.client.select({ id: groups.id, name: groups.name, departmentRule: groups.departmentRule }).from(groups).where(and(eq(groups.organizationId, organizationId), inArray(groups.id, scopedGroupIds)));
+    return {
+      manual: rows.filter((g) => !g.departmentRule).map((g) => ({ id: g.id, name: g.name })),
+      automatic: rows.filter((g): g is { id: string; name: string; departmentRule: string } => Boolean(g.departmentRule)),
+    };
+  }
+
+  /** What the screens need to place a new person for this reader: limited or not, and their groups (GET /employees/placement). */
+  async placement(organizationId: string, scopedGroupIds: string[] | null) {
+    const scope = await this.placementScope(organizationId, scopedGroupIds);
+    if (!scope) return { limited: false as const, groups: [] };
+    return { limited: true as const, groups: [...scope.manual.map((g) => ({ ...g, automatic: false, departmentRule: null })), ...scope.automatic.map((g) => ({ ...g, automatic: true }))] };
+  }
+
   /**
    * Brings archived (deleted) people back, active, with everything they had: history, groups (automatic ones included), department.
    * Only archived people of the organisation (and of the caller's scope) qualify; erased ones never do — any other id is a 404.
@@ -519,7 +561,10 @@ export class EmployeesService {
   async restore(organizationId: string, ids: string[], scopedIds: string[] | null = null, actorEmail?: string) {
     const wanted = [...new Set(ids)];
     if (wanted.length === 0) throw new BadRequestException('Aucun employé sélectionné.');
-    if (scopedIds !== null && wanted.some((id) => !scopedIds.includes(id))) throw new NotFoundException('Un ou plusieurs employés archivés sont introuvables.');
+    if (scopedIds !== null) {
+      const allowed = new Set(scopedIds);
+      if (wanted.some((id) => !allowed.has(id))) throw new NotFoundException('Un ou plusieurs employés archivés sont introuvables.');
+    }
     // Existence is checked apart from "still archived": someone restored a moment ago by a simultaneous request is a 409
     // ("already restored"), not a 404 — only an id that is unknown here, or erased, is "not found".
     const rows = await this.database.client
@@ -568,7 +613,9 @@ export class EmployeesService {
     // A scoped membership trying to bulk-act on an id outside its groups gets the same "not found"
     // treatment as a cross-tenant id slipping through — never a 403 revealing the row exists.
     if (scopedIds !== null) {
-      const outOfScope = ids.filter((id) => !scopedIds.includes(id));
+      // A Set: thousands of selected ids against thousands of allowed ones stays linear.
+      const allowed = new Set(scopedIds);
+      const outOfScope = ids.filter((id) => !allowed.has(id));
       if (outOfScope.length > 0) throw new NotFoundException('Un ou plusieurs employés sont introuvables.');
     }
     const rows = await this.database.client
@@ -669,10 +716,16 @@ export class EmployeesService {
   }
 
   /** GDPR data export (data portability): the employee record plus everything the org holds about them. */
-  async exportData(organizationId: string, id: string, scopedIds: string[] | null = null) {
+  /**
+   * The parts of the person's record the caller may read: `include` follows the same permissions as the history tab (campaign results need
+   * `campaigns.results.view`, course results `training.view`). It used to hand everything to anyone holding `employees.export` (audit of 2026-12-10).
+   * What is left out is named in `withheld`, never passed off as empty.
+   */
+  async exportData(organizationId: string, id: string, scopedIds: string[] | null = null, include: { campaigns: boolean; trainings: boolean } = { campaigns: true, trainings: true }) {
     const employee = await this.get(organizationId, id, scopedIds);
-    const history = await this.getHistory(organizationId, id, scopedIds);
-    return { employee, ...history, exportedAt: new Date().toISOString() };
+    const history = await this.getHistory(organizationId, id, scopedIds, include);
+    const withheld = [...(include.campaigns ? [] : ['campaigns']), ...(include.trainings ? [] : ['trainings'])];
+    return { employee, ...history, withheld, exportedAt: new Date().toISOString() };
   }
 
   /** GDPR right to erasure: personal identifiers are scrubbed but the row is kept so campaign/training
@@ -682,7 +735,7 @@ export class EmployeesService {
       throw new NotFoundException('Employé introuvable.');
     }
     const [existing] = await this.database.client
-      .select({ id: employees.id, email: employees.email, avatarUrl: employees.avatarUrl, externalId: employees.externalId })
+      .select({ id: employees.id, email: employees.email, avatarUrl: employees.avatarUrl, externalId: employees.externalId, externalProvider: employees.externalProvider, erasedEmailHash: employees.erasedEmailHash, erasedDirectoryHash: employees.erasedDirectoryHash })
       .from(employees)
       .where(and(eq(employees.id, id), eq(employees.organizationId, organizationId)));
     if (!existing) {
@@ -690,6 +743,10 @@ export class EmployeesService {
     }
     const anonymizedEmail = `erased-${id}@deleted.invalid`;
     const alreadyErased = existing.email === anonymizedEmail;
+    // Opposition list (erasure-keys.ts): fingerprints of the address and of the directory identity, so the directory never brings them back as « new ».
+    // Computed before the wipe; an erasure replayed keeps the fingerprints of the first one.
+    const erasedEmailHash = alreadyErased ? existing.erasedEmailHash : emailErasureKey(organizationId, existing.email);
+    const erasedDirectoryHash = alreadyErased ? existing.erasedDirectoryHash : existing.externalId && existing.externalProvider ? directoryErasureKey(organizationId, existing.externalProvider, existing.externalId) : null;
 
     // Every identifying field of the row itself goes — not only name and address: photo, directory identity
     // (Entra link, job title, company), and the personal "Mon espace" links just below (each hash is a credential).
@@ -699,7 +756,7 @@ export class EmployeesService {
         email: anonymizedEmail, firstName: 'Anonymisé', lastName: '', status: 'INACTIVE', deletedAt: new Date(),
         avatarUrl: null, jobTitle: null, company: null,
         externalProvider: null, externalId: null, externalTenantId: null, lastSyncedAt: null, directoryActive: null, department: null, orgUnitPath: null,
-        leagueOptIn: false,
+        leagueOptIn: false, erasedEmailHash, erasedDirectoryHash,
       })
       .where(and(eq(employees.id, id), eq(employees.organizationId, organizationId)));
     await removeStoredAvatar(existing.avatarUrl);
@@ -829,10 +886,16 @@ export class EmployeesService {
 
   /** What an import of this file would do, without writing anything: the same parsing and classification as importCsv(), plus the
    * invitations that would leave and the effect on the subscription's headcount. A file the import would refuse is refused here too. */
-  async previewImport(organizationId: string, csvText: string) {
+  /** The scope of an import for this member (null = the whole organisation), see classifyImport. */
+  private async importScope(organizationId: string, access: ImportAccess): Promise<ImportScope | null> {
+    if (access.scopedIds === null) return null;
+    return { employeeIds: access.scopedIds, placement: (await this.placementScope(organizationId, access.scopedGroupIds ?? [])) ?? { manual: [], automatic: [] } };
+  }
+
+  async previewImport(organizationId: string, csvText: string, access: ImportAccess) {
     const parsed = this.parseImportOrThrow(csvText);
     const context = await this.loadImportContext(organizationId);
-    const plan = classifyImport(parsed, context.existing, context.groups);
+    const plan = classifyImport(parsed, context.existing, context.groups, await this.importScope(organizationId, access));
     const [arrival, seat] = await Promise.all([this.invitationForecast(organizationId, plan), this.seats.status(organizationId)]);
     const adding = plan.creates.length + plan.restores.length;
     return {
@@ -895,7 +958,8 @@ export class EmployeesService {
     return { courses, canSendEmail: email.canSend };
   }
 
-  async importCsv(organizationId: string, createdBy: string, csvText: string, actorEmail?: string, options: { expectedInvitations?: number } = {}) {
+  /** `access`: the importer's group scope — REQUIRED, never defaulted to the whole organisation (the partner API used to omit it, audit 2026-12-11). */
+  async importCsv(organizationId: string, createdBy: string, csvText: string, actorEmail: string | undefined, options: { expectedInvitations?: number; access: ImportAccess }) {
     const parsed = this.parseImportOrThrow(csvText);
     // A second import started while one is running would race the first on the same addresses: wait for it.
     const [running] = await this.database.client
@@ -914,7 +978,7 @@ export class EmployeesService {
     try {
       // Phase 1 — every row is classified from one read of the organisation's people. Nothing is written yet.
       const context = await this.loadImportContext(organizationId);
-      const plan = classifyImport(parsed, context.existing, context.groups);
+      const plan = classifyImport(parsed, context.existing, context.groups, await this.importScope(organizationId, options.access));
 
       // The person confirmed an import whose consequences they saw: if the invitations that would leave are not those any more
       // (a course made mandatory, someone added meanwhile), nothing is written and they look again.
@@ -932,8 +996,17 @@ export class EmployeesService {
       // Phase 2 — every write in ONE transaction: the file is imported as a whole, or — if anything unexpected fails — not at all.
       // New people are inserted in batches (not one query per line); an address added elsewhere meanwhile is skipped, not a crash.
       const inserted = await this.database.client.transaction(async (tx) => {
+        // One statement per target department (and per 1 000 people), not one per line: 2 000 department changes took 18 s in one request,
+        // inside this transaction (audit of 2026-12-10). The same rows get the same values.
+        const byDepartment = new Map<string, string[]>();
         for (const u of plan.updates) {
-          if (u.department) await tx.update(employees).set({ department: u.department.to }).where(and(eq(employees.id, u.id), eq(employees.organizationId, organizationId)));
+          if (!u.department) continue;
+          const ids = byDepartment.get(u.department.to) ?? [];
+          if (ids.length === 0) byDepartment.set(u.department.to, ids);
+          ids.push(u.id);
+        }
+        for (const [department, ids] of byDepartment) {
+          for (let i = 0; i < ids.length; i += 1000) await tx.update(employees).set({ department }).where(and(inArray(employees.id, ids.slice(i, i + 1000)), eq(employees.organizationId, organizationId)));
         }
         for (const r of plan.restores) {
           await tx

@@ -36,6 +36,10 @@ const SAFE_LENGTH_OR_AUTO = /^(auto|-?\d+(\.\d+)?(px|em|rem|%|vh|vw)?)$/;
 // outer wrapper centers itself with `margin:0 auto`, which SAFE_LENGTH_LIST alone also silently stripped (same
 // failure mode as the padding/height one above: every token must be numeric, and "auto" has no digits).
 const SAFE_MARGIN_LIST = /^(auto|-?\d+(\.\d+)?(px|em|rem|%|vh|vw)?)(\s+(auto|-?\d+(\.\d+)?(px|em|rem|%|vh|vw)?)){0,3}$/;
+// A border value: widths, styles, colours (rgb()/hsl() included), and never a CSS function that could run or fetch something
+// (`expression(` of old engines, `url(`). The character set alone let `expression(alert(1))` through (found 2026-12-12).
+const SAFE_BORDER = /^(?![\s\S]*(?:expression|url)\s*\()[0-9a-zA-Z#,.\s()]+$/i;
+
 const allowedStyles = {
   '*': {
     color: [SAFE_COLOR],
@@ -62,7 +66,13 @@ const allowedStyles = {
     'margin-bottom': [SAFE_LENGTH_OR_AUTO],
     'margin-left': [SAFE_LENGTH_OR_AUTO],
     'margin-right': [SAFE_LENGTH_OR_AUTO],
-    border: [/^[0-9a-zA-Z#,.\s()]+$/],
+    border: [SAFE_BORDER],
+    // One side only, same values as `border`: the Studio's DIVIDER block draws its line with `border-top`. Without these, the
+    // sanitiser dropped the line from every rendered e-mail, so a divider showed as empty space (found 2026-12-12).
+    'border-top': [SAFE_BORDER],
+    'border-bottom': [SAFE_BORDER],
+    'border-left': [SAFE_BORDER],
+    'border-right': [SAFE_BORDER],
     'border-radius': [SAFE_LENGTH],
     width: [SAFE_LENGTH_OR_AUTO],
     height: [SAFE_LENGTH_OR_AUTO],
@@ -239,10 +249,10 @@ const importedAllowedStyles = {
     'min-width': [IMPORTED_SAFE_LENGTH],
     'min-height': [IMPORTED_SAFE_LENGTH],
     'list-style': [/^[a-zA-Z-]+$/],
-    'border-top': [/^[0-9a-zA-Z#,.\s()]+$/],
-    'border-bottom': [/^[0-9a-zA-Z#,.\s()]+$/],
-    'border-left': [/^[0-9a-zA-Z#,.\s()]+$/],
-    'border-right': [/^[0-9a-zA-Z#,.\s()]+$/],
+    'border-top': [SAFE_BORDER],
+    'border-bottom': [SAFE_BORDER],
+    'border-left': [SAFE_BORDER],
+    'border-right': [SAFE_BORDER],
     'border-color': [SAFE_COLOR],
     'border-style': [/^(none|solid|dashed|dotted)$/],
     'border-width': [IMPORTED_SAFE_LENGTH],

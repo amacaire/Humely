@@ -8,9 +8,10 @@ import { Fit } from '../../../../components/marketing/home/Fit';
 import { HomeFaq } from '../../../../components/marketing/home/HomeFaq';
 import { MailScene, SCENE_W } from '../../../../components/marketing/home/journey-scenes';
 import { SimulationMotion } from '../../../../components/marketing/simulation/SimulationMotion';
-import { StageShot } from '../../../../components/marketing/simulation/StageShot';
+import { StudioDemo } from '../../../../components/marketing/simulation/StudioDemo';
+import { GuidedTourSection } from '../../../../components/marketing/tour/GuidedTourSection';
 import {
-  CONTEXTS, CREATE_MODES, FAQ, LESSON_PINS, PRINCIPLES, PROCESS, PROFILES, REASSURANCE, REPORT_POINTS, SIBLINGS, STUDIO_PINS,
+  CONTEXTS, CREATE_MODES, EDITOR_EXTRAS, FAQ, LESSON_PINS, PRINCIPLES, PROFILES, REASSURANCE, REPORT_POINTS, SIBLINGS,
 } from '../../../../components/marketing/simulation/content';
 import { OG_IMAGES } from '../../../../lib/marketing-og';
 import { SITE_URL } from '../../../../lib/site';
@@ -73,9 +74,6 @@ function Ctas({ className = '' }: { className?: string }) {
   );
 }
 
-/* Steps whose screen has its own section further down: on a phone, shown there only, not twice in a row. */
-const OWN_SECTION = new Set(['02', '05', '06']);
-
 function Pin({ n, x, y }: { n: number; x: number; y: number }) {
   return <span data-pin aria-hidden className="hm-pin bg-rose-600 shadow-[0_0_0_5px_rgba(225,29,72,0.2)] max-sm:h-6 max-sm:w-6 max-sm:text-[11px] max-sm:shadow-[0_0_0_3px_rgba(225,29,72,0.2)]" style={{ left: `${x}%`, top: `${y}%` }}>{n}</span>;
 }
@@ -103,6 +101,7 @@ export default function SimulationPage() {
                 Envoyez à vos équipes de faux messages crédibles. Voyez qui clique, qui saisit ses identifiants et qui signale. Et montrez à chacun, au moment du clic, ce qu’il fallait repérer.
               </p>
               <div data-hero-in="cta"><Ctas className="mt-9" /></div>
+              <p data-hero-in="meta" className="mt-5"><a href="#visite-guidee" className="hm-link hm-link--rose text-[15px] font-semibold">Faire la visite guidée de l’application</a> <span className="text-sm text-slate-500">· sans inscription</span></p>
               <ul data-hero-in="meta" className="mt-8 space-y-2 text-sm text-slate-600">
                 {REASSURANCE.map((r) => <li key={r} className="flex items-center gap-2.5"><Check size={15} aria-hidden className="text-rose-600" />{r}</li>)}
               </ul>
@@ -144,48 +143,8 @@ export default function SimulationPage() {
           </div>
         </section>
 
-        {/* ============ 3 · Le déroulé d'une campagne (scène fixe sur ordinateur) ============ */}
-        <section id="deroule" data-ps aria-labelledby="deroule-titre" className="scroll-mt-20">
-          <div className="mx-auto max-w-[78rem] px-5 pt-24 sm:px-8 lg:pt-28">
-            <Eyebrow>Comment ça se passe</Eyebrow>
-            <h2 id="deroule-titre" data-split className="hm-h2 mt-5 max-w-[18ch]">Une campagne, du premier clic au rapport.</h2>
-          </div>
-          <div className="mx-auto mt-12 max-w-[78rem] px-5 pb-24 sm:px-8 lg:mt-4 lg:grid lg:grid-cols-[minmax(0,0.72fr)_minmax(0,1.28fr)] lg:gap-14 lg:pb-28">
-            <ol data-ps-steps className="space-y-16 lg:space-y-0">
-              {PROCESS.map((s) => (
-                <li key={s.index} data-ps-step className="hm-jstep lg:flex lg:min-h-[78vh] lg:items-center">
-                  <div className="max-w-[25rem]">
-                    <p className="font-mono text-sm text-rose-600">{s.index}</p>
-                    <h3 className="mt-3 text-[clamp(1.5rem,2.4vw,2rem)] font-semibold leading-tight tracking-[-0.03em]">{s.title}</h3>
-                    <p className="mt-3 text-[1.05rem] leading-7 text-slate-600">{s.text}</p>
-                  </div>
-                  <div data-media="rise" className={`mt-7 lg:hidden ${OWN_SECTION.has(s.index) ? 'hidden' : ''}`}>
-                    {s.mail ? <Fit width={SCENE_W} minScale={0.62} focusX={1} className="rounded-[14px]"><MailScene /></Fit> : s.asset && <AppFrame asset={s.asset} title={s.label} caption={false} sizes="100vw" />}
-                  </div>
-                </li>
-              ))}
-            </ol>
-            <div className="hidden lg:block">
-              <div data-ps-stage className="sticky top-[12vh] h-[76vh] overflow-hidden rounded-[26px] border border-rose-100 bg-white/70">
-                <div aria-hidden className="hm-jdots pointer-events-none absolute inset-0 opacity-70" />
-                {PROCESS.map((s, i) => (
-                  <div key={s.index} data-ps-layer={i} className="absolute inset-0 flex items-center justify-center p-8">
-                    {s.mail
-                      ? <div style={{ width: 'min(100%, calc(62vh * 1.59))' }}><Fit width={SCENE_W}><MailScene /></Fit></div>
-                      : s.asset && <StageShot asset={s.asset} label={s.label} />}
-                  </div>
-                ))}
-                <p aria-hidden className="pointer-events-none absolute left-5 top-4 font-mono text-xs text-slate-500"><span data-ps-count className="text-rose-600">01</span> / 06</p>
-              </div>
-            </div>
-          </div>
-          <div className="mx-auto max-w-[78rem] px-5 pb-24 sm:px-8">
-            <div data-up className="flex flex-col gap-6 rounded-[22px] bg-ink px-7 py-8 text-white sm:flex-row sm:items-center sm:justify-between sm:px-10">
-              <p className="max-w-[40ch] text-xl font-semibold leading-snug tracking-tight">Votre première campagne peut partir aujourd’hui. Comptez une trentaine de minutes, réglage de l’envoi compris.</p>
-              <Link href="/signup" className="hm-btn hm-btn-rose shrink-0">Essayer 14 jours <ArrowRight size={16} aria-hidden /></Link>
-            </div>
-          </div>
-        </section>
+        {/* ============ 3 · Visite guidée : l'application elle-même, à explorer (données fictives, rien n'est envoyé) ============ */}
+        <GuidedTourSection />
 
         {/* ============ 4 · Créer : bibliothèque et éditeur ============ */}
         <section id="creer" aria-labelledby="creer-titre" className="scroll-mt-20 bg-white">
@@ -207,28 +166,26 @@ export default function SimulationPage() {
               </div>
             </div>
 
-            <div className="mt-28 lg:mt-36">
+            <div id="essayer-editeur" className="mt-28 scroll-mt-24 lg:mt-36">
               <div className="grid gap-8 lg:grid-cols-[1.2fr_1fr] lg:items-end lg:gap-16">
                 <div>
-                  <p className="font-mono text-xs uppercase tracking-[0.14em] text-rose-600">L’éditeur</p>
+                  <p className="font-mono text-xs uppercase tracking-[0.14em] text-rose-600">L’éditeur · à essayer ici</p>
                   <h3 className="mt-3 text-[clamp(1.6rem,2.6vw,2.2rem)] font-semibold leading-tight tracking-[-0.03em]">Votre propre scénario, sans développeur.</h3>
                 </div>
-                <p data-up className="max-w-[46ch] leading-7 text-slate-600">Quand un modèle ne colle pas à votre réalité, un prestataire que vous utilisez, un format interne, vous créez l’e-mail et la page de simulation vous-même.</p>
+                <p data-up className="max-w-[46ch] leading-7 text-slate-600">Choisissez une situation, mettez-y le nom de votre entreprise, regardez le résultat sur ordinateur et sur téléphone. Ce que vous voyez est le rendu réel de l’éditeur Humely, sans compte.</p>
               </div>
-              <div data-pins className="mt-12">
-                <AppFrame asset="sim-studio" motion="reveal" sizes="(min-width: 1248px) 1184px, 100vw">
-                  {STUDIO_PINS.map((p) => <Pin key={p.n} {...p} />)}
-                </AppFrame>
+              <div data-media="rise" className="mt-12">
+                <StudioDemo />
               </div>
-              <div className="mt-12 grid gap-10 lg:grid-cols-[1fr_1fr]">
-                <ol className="grid gap-6 sm:grid-cols-3 lg:col-span-1 lg:grid-cols-1">
-                  {STUDIO_PINS.map((p) => (
-                    <li key={p.n} data-up className="grid grid-cols-[2rem_1fr] gap-3">
-                      <span aria-hidden className="flex h-7 w-7 items-center justify-center rounded-full bg-rose-600 font-mono text-xs font-semibold text-white">{p.n}</span>
-                      <p className="leading-6 text-slate-600"><span className="font-semibold text-ink">{p.title}.</span> {p.text}</p>
-                    </li>
-                  ))}
-                </ol>
+              <div className="mt-14 grid gap-10 lg:grid-cols-[1fr_1fr]">
+                <div>
+                  <p className="font-mono text-xs uppercase tracking-[0.14em] text-slate-500">Dans l’application</p>
+                  <ul className="mt-4 space-y-4">
+                    {EDITOR_EXTRAS.map((m) => (
+                      <li key={m.title} data-up className="leading-6 text-slate-600"><span className="font-semibold text-ink">{m.title}.</span> {m.text}</li>
+                    ))}
+                  </ul>
+                </div>
                 <div className="lg:border-l lg:border-rose-100 lg:pl-10">
                   <p className="font-mono text-xs uppercase tracking-[0.14em] text-slate-500">Trois façons de créer</p>
                   <ul className="mt-4 space-y-4">

@@ -214,11 +214,15 @@ export class OrganizationsService {
       .select({
         name: organizations.name, sendingHours: organizations.sendingHours, trainingSettings: organizations.trainingSettings, privacySettings: organizations.privacySettings,
         gamificationSettings: organizations.gamificationSettings, requireMfa: organizations.requireMfa, aiAssistantSettings: organizations.aiAssistantSettings,
+        accountHasMfa: users.mfaEnabled,
       })
       .from(organizationMembers)
       .innerJoin(organizations, eq(organizations.id, organizationMembers.organizationId))
+      .innerJoin(users, eq(users.id, organizationMembers.userId))
       .where(and(eq(organizationMembers.userId, userId), eq(organizationMembers.organizationId, templateOrganizationId), eq(organizationMembers.status, 'ACTIVE'), inArray(organizationMembers.role, ['OWNER', 'ADMIN'])));
     if (!row) throw new NotFoundException('Organisation modèle introuvable.');
+    // Reading a model is acting in it: an organisation that requires MFA lends its settings to no account without it (audit 2026-12-11).
+    if (row.requireMfa && !row.accountHasMfa) throw new ForbiddenException({ code: 'MFA_SETUP_REQUIRED', message: 'Cette organisation modèle exige la double authentification : activez-la sur votre compte pour reprendre ses réglages.' });
     return { ...buildTemplatePatch(row), sourceName: row.name };
   }
 

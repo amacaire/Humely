@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import { Controller, Get, Param, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { Request } from 'express';
 import type { Response } from 'express';
@@ -23,6 +23,7 @@ import { buildRiskExportCsv, type RiskExportOverview } from './risk-export';
 import { EntitlementsService } from '../commercial/entitlements.service';
 import { toLiteOverview, toLiteTrend } from './overview-lite';
 import { FeatureGuard, RequireFeature } from '../commercial/feature.guard';
+import { individualAccessOf, type IndividualAccess } from './individual-access';
 
 type Req = Request & { user?: AuthenticatedUser };
 
@@ -56,6 +57,13 @@ export class RiskController {
     if (req.user!.isPlatformAdmin) return true;
     const permissions = await loadEffectivePermissions(this.database, req.user!.sub, organizationId);
     return permissions.includes('risk.individual.view');
+  }
+
+  /** The individual permission AND the group scope of the membership: what this reader may learn about named people (individual-access.ts). */
+  private async individualAccess(req: Req, organizationId: string): Promise<IndividualAccess> {
+    const isPlatformAdmin = Boolean(req.user!.isPlatformAdmin);
+    const permissions = isPlatformAdmin ? [] : await loadEffectivePermissions(this.database, req.user!.sub, organizationId);
+    return individualAccessOf({ hasIndividualPermission: permissions.includes('risk.individual.view'), isPlatformAdmin, scopedIds: await loadScopedEmployeeIds(this.database, req.user!.sub, organizationId) });
   }
 
   @Get()
@@ -132,7 +140,9 @@ export class RiskController {
   @RequirePermissions('risk.view')
   async actionCenter(@Req() req: Req) {
     const organizationId = this.tenantService.requireTenantId(req.user);
-    return this.insights.actionCenter(organizationId, await this.canSeeIndividuals(req, organizationId));
+    // A member limited to some groups keeps « Voir les personnes » (their list is scoped), but not exact small counts about the whole organisation.
+    const access = await this.individualAccess(req, organizationId);
+    return this.insights.actionCenter(organizationId, access.canSeeIndividuals, access.exactCounts);
   }
 
   @Post('recommendations/:id/dismiss')
@@ -192,7 +202,9 @@ export class RiskController {
       resourceType: 'risk_individual_list',
       metadata: { resultCount: result.items.length, total: result.total, page: result.page, filters: { level, trend, support, reliability: filters.reliability, behavior, groupId, rule, search: Boolean(search) }, scoped: filters.scopedIds !== null },
     });
-    return result;
+    // A member limited to some groups reads THEIR people; the figures of the dashboards stay those of the whole organisation (protected by the threshold).
+    // The screen says so, from this flag.
+    return { ...result, limitedToGroups: filters.scopedIds !== null };
   }
 
   /** Consulting a named risk profile is auditable on its own, independently of any later export or
@@ -231,18 +243,6 @@ export class RiskController {
   async group(@Req() req: Req, @Param('groupId', LooseUuidPipe) groupId: string, @Query('period') period?: string) {
     const organizationId = this.tenantService.requireTenantId(req.user);
     return this.query.getGroup(organizationId, groupId, parsePeriod(period), await this.canSeeIndividuals(req, organizationId));
-  }
-
-  @Get('interventions')
-  @RequireFeature('risk.detail')
-  @RequirePermissions('risk.view')
-  async interventions(@Req() req: Req) {
-    const organizationId = this.tenantService.requireTenantId(req.user);
-    const individuals = await this.canSeeIndividuals(req, organizationId);
-    const result = await this.query.listInterventions(organizationId, individuals);
-    // With individual access the list names people: consulted like any other nominative data.
-    if (individuals && result.items) await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'RISK_INDIVIDUAL_INTERVENTIONS_VIEWED', resourceType: 'risk_interventions', metadata: { resultCount: result.items.length } });
-    return result;
   }
 
   @Get('model')

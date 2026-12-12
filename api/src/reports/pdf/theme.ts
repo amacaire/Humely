@@ -14,9 +14,6 @@ export const COLOR = {
   ink: '#0f172a',
   /** The navy of the Humely wordmark: cover and brand marks only. */
   navy: '#0f1b4d',
-  /** Cover paper (a warm-neutral off-white) and its faint chart motif. */
-  paper: '#f6f7fa',
-  paperMotif: '#dde3f3',
   ink2: '#1e293b',
   muted: '#475569',
   faint: '#64748b',
@@ -100,8 +97,6 @@ function readBrandAsset(name: string): Buffer | null {
 }
 
 export const TYPE = {
-  /** Cover title. */
-  cover: 34,
   /** Level-1 heading: one per page, opening a major section. */
   h1: 25,
   /** Level-2 heading, inside a section. */

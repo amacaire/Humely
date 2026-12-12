@@ -125,6 +125,8 @@ export default function ClientPage() {
       </header>
       {failure?.id === client.id && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800 dark:bg-rose-500/10 dark:text-rose-200">{failure.message}</p>}
 
+      {client.mfaRequired && <p role="note" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100"><strong className="font-semibold">Cette organisation exige la double authentification.</strong> Tant qu’elle n’est pas activée sur votre compte, son activité, son équipe et ses chiffres ne sont pas affichés ici. <Link href="/settings/account/security" className="font-semibold underline underline-offset-2">Activer la double authentification</Link></p>}
+
       {client.status !== 'ACTIVE' && <p role="note" className="rounded-xl bg-slate-100 px-4 py-3 text-sm text-slate-700 dark:bg-slate-800 dark:text-slate-200"><strong className="font-semibold">Organisation {STATUS_LABEL[client.status].toLowerCase()}.</strong> {STATUS_EFFECT[client.status]}</p>}
 
       {client.attention.length > 0 && (
@@ -136,7 +138,7 @@ export default function ClientPage() {
 
       {metrics.length > 0 && <MetricStrip label="La situation du client" items={metrics} />}
 
-      <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+      <div className="grid gap-6 lg:grid-cols-2 lg:items-start *:min-w-0">
         {client.team && (
           <section className={card} aria-labelledby="team-title">
             <div className="flex flex-wrap items-center justify-between gap-2">

@@ -84,7 +84,7 @@ describe('classifyImport', () => {
   it('never moves the department of a directory-synced person, and says so', () => {
     const plan = classifyImport(parseImportFile(csv('email,department', 'e@x.fr,Achats')), [person({ email: 'e@x.fr', externalId: 'ext', department: 'Finance' })], noGroups);
     expect(plan.updates).toHaveLength(0);
-    expect(plan.rows[0]).toMatchObject({ action: 'skip', warnings: [expect.stringContaining('Microsoft Entra')] });
+    expect(plan.rows[0]).toMatchObject({ action: 'skip', warnings: [expect.stringContaining('annuaire connecté')] });
   });
 
   it('puts people in existing hand-managed groups only, warning about the others', () => {
@@ -142,5 +142,45 @@ describe('what the preview tells beyond the outcome', () => {
   it('marks existing people and gives restored ones their codes', () => {
     const plan = classifyImport(parseImportFile(csv('email,department', 'here@x.fr,', 'gone@x.fr,Ventes', 'dept@x.fr,Finance')), [person({ email: 'here@x.fr' }), person({ email: 'gone@x.fr', deletedAt: new Date() }), person({ email: 'dept@x.fr', department: 'Ventes' })], noGroups);
     expect(plan.rows.map((r) => r.code)).toEqual(['ALREADY_PRESENT', 'RESTORED', 'UPDATED']);
+  });
+
+  // Audit of 2026-12-10 / decision of 2026-12-11: a member limited to some groups imports for their groups only.
+  const oneGroup = { manual: [{ id: 'g-a', name: 'Équipe A' }], automatic: [] };
+  const twoGroups = { manual: [{ id: 'g-a', name: 'Équipe A' }, { id: 'g-b', name: 'Équipe B' }], automatic: [] };
+  const withGroups: ImportGroups = { manual: new Map([['équipe a', { id: 'g-a', name: 'Équipe A' }], ['équipe b', { id: 'g-b', name: 'Équipe B' }]]), automaticNames: new Set() };
+
+  it('skips a line naming someone outside the scope, present or archived, and changes nothing for them', () => {
+    const inside = person({ email: 'in@x.fr', department: 'Ventes' });
+    const outside = person({ email: 'out@x.fr', department: 'Ventes' });
+    const archivedOutside = person({ email: 'gone@x.fr', deletedAt: new Date() });
+    const plan = classifyImport(parseImportFile(csv('email,department', 'in@x.fr,Finance', 'out@x.fr,Finance', 'gone@x.fr,', 'new@x.fr,')), [inside, outside, archivedOutside], noGroups, { employeeIds: [inside.id], placement: oneGroup });
+    expect(plan.rows.map((r) => [r.email, r.code])).toEqual([['in@x.fr', 'UPDATED'], ['out@x.fr', 'OUT_OF_SCOPE'], ['gone@x.fr', 'OUT_OF_SCOPE'], ['new@x.fr', 'NEW']]);
+    expect(plan.updates.map((u) => u.id)).toEqual([inside.id]);
+    expect(plan.restores).toEqual([]);
+    expect(plan.creates.map((c) => c.email)).toEqual(['new@x.fr']);
+  });
+
+  it('without a scope (null), everybody of the organisation can be updated or restored, and new people go where the file says', () => {
+    const plan = classifyImport(parseImportFile(csv('email,department', 'out@x.fr,Finance', 'gone@x.fr,', 'new@x.fr,')), [person({ email: 'out@x.fr', department: 'Ventes' }), person({ email: 'gone@x.fr', deletedAt: new Date() })], noGroups, null);
+    expect(plan.rows.map((r) => r.code)).toEqual(['UPDATED', 'RESTORED', 'NEW']);
+    expect(plan.creates[0].groupIds).toEqual([]);
+  });
+
+  it('a new person of a member with one group is put in it, and the line says so', () => {
+    const plan = classifyImport(parseImportFile(csv('email', 'new@x.fr')), [], noGroups, { employeeIds: [], placement: oneGroup });
+    expect(plan.creates[0].groupIds).toEqual(['g-a']);
+    expect(plan.rows[0].notes).toContainEqual({ code: 'GROUP_ADDED_FOR_SCOPE', value: 'Équipe A' });
+  });
+
+  it('a new person of a member with several groups needs one of them in the file, otherwise the line is refused', () => {
+    const plan = classifyImport(parseImportFile(csv('email,groups', 'named@x.fr,Équipe B', 'bare@x.fr,')), [], withGroups, { employeeIds: [], placement: twoGroups });
+    expect(plan.rows.map((r) => [r.email, r.action, r.code])).toEqual([['named@x.fr', 'create', 'NEW'], ['bare@x.fr', 'invalid', 'NO_GROUP_IN_SCOPE']]);
+    expect(plan.rows[1].message).toMatch(/Équipe A, Équipe B/);
+    expect(plan.creates.map((c) => c.email)).toEqual(['named@x.fr']);
+  });
+
+  it('an empty scope touches nobody already here and adds nobody', () => {
+    const plan = classifyImport(parseImportFile(csv('email', 'out@x.fr', 'new@x.fr')), [person({ email: 'out@x.fr' })], noGroups, { employeeIds: [], placement: { manual: [], automatic: [] } });
+    expect(plan.rows.map((r) => r.code)).toEqual(['OUT_OF_SCOPE', 'NO_GROUP_IN_SCOPE']);
   });
 });

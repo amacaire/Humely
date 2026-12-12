@@ -44,7 +44,7 @@ Le bouton « Comment est calculée la maturité ? » ouvre le détail du modèle
 
 - **Seuil** (3–50, 5 par défaut) appliqué par le serveur à **l'organisation comme aux groupes**, à toutes les sorties (écrans, exports, assistant, tableau de bord, portefeuille partenaire) : en dessous, « Données insuffisantes pour établir une mesure fiable ».
 - **Suppression complémentaire** (`api/src/risk/privacy-guard.ts`) : un groupe est masqué si, par différence avec un autre chiffre affiché (groupe emboîté, deux groupes qui reconstituent un troisième), il permettrait de retrouver moins de personnes que le seuil.
-- **Journal d'audit** des consultations nominatives : `RISK_INDIVIDUAL_LIST_VIEWED`, `RISK_INDIVIDUAL_SCORE_VIEWED`, `RISK_INDIVIDUAL_INTERVENTIONS_VIEWED`, `EXPOSURE_INDIVIDUAL_LIST_VIEWED` ; exports agrégés `RISK_REPORT_EXPORTED`. Aucune donnée sensible n'est stockée dans le journal.
+- **Journal d’audit** des consultations nominatives : `RISK_INDIVIDUAL_LIST_VIEWED`, `RISK_INDIVIDUAL_SCORE_VIEWED`, `RISK_INDIVIDUAL_INTERVENTIONS_VIEWED` (historique : route supprimée le 2026-12-10), `EXPOSURE_INDIVIDUAL_LIST_VIEWED` ; exports agrégés `RISK_REPORT_EXPORTED`. Aucune donnée sensible n'est stockée dans le journal.
 - L'accès aux données individuelles est une permission distincte, désactivable par utilisateur. Les données d'un employé effacé (RGPD) sont supprimées, y compris ses scores.
 - Limite connue : plusieurs chiffres sans lien entre eux, combinés à une connaissance externe de l'appartenance aux groupes, ne sont pas couverts.
 

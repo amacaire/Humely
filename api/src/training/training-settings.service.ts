@@ -1,8 +1,10 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, count, eq, gte, isNull, sql } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service';
 import { EmailService } from '../campaigns/email.service';
-import { employees, organizations } from '../db/schema';
+import { auditLogs, employees, organizations } from '../db/schema';
+import { allowedTestRecipients } from '../common/test-recipients';
+import { checkTestRecipient, testLimitReached } from '../common/template-compiler/email-document';
 import { CourseInviteService } from './course-invite.service';
 import { CourseLearningService } from './course-learning.service';
 import { TrainingRepository } from './training.repository';
@@ -86,14 +88,25 @@ export class TrainingSettingsService {
     return { subject: mail.subject, html: mail.html };
   }
 
-  async sendTestCourseEmail(organizationId: string, raw: unknown, variant: 'invitation' | 'reminder', toEmail: string) {
+  /**
+   * A course e-mail as typed on the page, sent once as a test: only to the person asking or to a member of the organisation (the text is free
+   * and, without the organisation's own SMTP, leaves through Humely's server — an open recipient was a relay for outside mail), and at most
+   * TEST_SENDS_PER_HOUR an hour for the organisation. The caller records the COURSE_EMAIL_TEST_SENT entry the cap counts.
+   */
+  async sendTestCourseEmail(organizationId: string, actorEmail: string, raw: unknown, variant: 'invitation' | 'reminder', toEmail: string) {
+    const verdict = checkTestRecipient(toEmail, await allowedTestRecipients(this.database, organizationId, actorEmail));
+    if (!verdict.ok) throw new BadRequestException(verdict.reason);
+    const since = new Date(Date.now() - 60 * 60 * 1000);
+    const [{ n }] = await this.db.select({ n: count() }).from(auditLogs)
+      .where(and(eq(auditLogs.organizationId, organizationId), eq(auditLogs.action, 'COURSE_EMAIL_TEST_SENT'), gte(auditLogs.createdAt, since)));
+    if (testLimitReached(Number(n))) throw new BadRequestException('Trop de messages de test envoyés depuis une heure : réessayez un peu plus tard.');
     const { settings, mail } = await this.renderDraft(organizationId, raw, variant);
     const result = await this.email.sendTransactional({
-      organizationId, to: toEmail, subject: mail.subject, html: mail.html, text: mail.text,
+      organizationId, to: verdict.address, subject: mail.subject, html: mail.html, text: mail.text,
       fromNameOverride: settings.senderName, fromEmailOverride: settings.senderEmail,
     });
     if (!result.delivered) throw new BadRequestException('Aucun serveur d’envoi configuré : configurez l’e-mail (SMTP) de l’organisation avant d’envoyer un test.');
-    return { sent: true };
+    return { sent: true, to: verdict.address };
   }
 
   /** The "Envoyer un rappel unique maintenant" button: same recipients and cadence rule as the automatic cron

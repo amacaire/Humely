@@ -7,7 +7,7 @@ import { generateSecureToken, hashToken } from '../common/tokens';
 import { DatabaseService } from '../db/database.service';
 import { GamificationService } from '../gamification/gamification.service';
 import { RiskQueueService } from '../risk/risk-queue.service';
-import { employeeGroups, employees, groups, organizations, trainingAcknowledgements, trainingAssignments, trainingAttempts, trainingModules, trainingVersions } from '../db/schema';
+import { employeeGroups, employees, groups, organizations, riskInterventions, trainingAcknowledgements, trainingAssignments, trainingAttempts, trainingModules, trainingVersions } from '../db/schema';
 import { effectiveSettings, type CourseDocument } from './course-content';
 import { assetIdsOf } from './course-file';
 import { CourseFileService } from './course-file.service';
@@ -412,7 +412,12 @@ export class CourseLearningService {
       .where(and(eq(trainingAssignments.id, assignmentId), eq(trainingAssignments.organizationId, organizationId), isNotNull(trainingAssignments.versionId)));
     if (!row) throw new NotFoundException('Assignation introuvable.');
     if (row.status !== 'ASSIGNED' || Number(row.attempts) > 0) throw new ConflictException('Cette personne a déjà commencé le cours : ses résultats sont conservés.');
-    await this.db.delete(trainingAssignments).where(and(eq(trainingAssignments.id, row.id), eq(trainingAssignments.status, 'ASSIGNED')));
+    // Human Risk mirrors every assignment as an intervention (RiskInterventionService.syncFromTraining). Taken back, the course is no intervention any more:
+    // its mirror goes with it, in the same transaction — it used to stay « Formation assignée » for ever in the interventions list (audit of 2026-12-10).
+    await this.db.transaction(async (tx) => {
+      const removed = await tx.delete(trainingAssignments).where(and(eq(trainingAssignments.id, row.id), eq(trainingAssignments.status, 'ASSIGNED'))).returning({ id: trainingAssignments.id });
+      if (removed.length > 0) await tx.delete(riskInterventions).where(and(eq(riskInterventions.organizationId, organizationId), eq(riskInterventions.source, 'TRAINING_ASSIGNMENT'), eq(riskInterventions.sourceId, row.id), eq(riskInterventions.status, 'ASSIGNED')));
+    });
     return { assignmentId: row.id, removed: true };
   }
 

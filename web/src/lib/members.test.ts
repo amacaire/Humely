@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PAGE_SIZE, buildList, canActOn, paginate, parseEmails, type InvitationRow, type MemberRow } from './members';
+import { PAGE_SIZE, buildList, canActOn, mayEndElevated, paginate, parseEmails, type InvitationRow, type MemberRow } from './members';
 
 const member = (id: string, name: string, role: MemberRow['role'] = 'ANALYST'): MemberRow => ({ id, name, email: `${id}@example.com`, role, customRoleId: null });
 const invitation = (id: string, state: InvitationRow['state']): InvitationRow => ({ id, email: `${id}@example.com`, role: 'ANALYST', customRoleId: null, state, invitedByName: 'X', expiresAt: '', lastSentAt: '', sendCount: 1, canResend: true });
@@ -68,5 +68,16 @@ describe('buildList by role', () => {
   it('combines with the search and the status', () => {
     expect(buildList(members, invitations, 'new', 'ALL', 'custom:r1').map((e) => e.key)).toEqual(['inv-i1']);
     expect(buildList(members, invitations, '', 'MEMBERS', 'custom:r1').map((e) => e.key)).toEqual(['c']);
+  });
+});
+
+describe('mayEndElevated — demoting or removing an ADMIN or OWNER needs « Gérer les rôles »', () => {
+  it('lets anyone allowed act on an ANALYST', () => {
+    expect(mayEndElevated('ANALYST', false)).toBe(true);
+  });
+  it('requires the key for an ADMIN or an OWNER', () => {
+    expect(mayEndElevated('ADMIN', false)).toBe(false);
+    expect(mayEndElevated('OWNER', false)).toBe(false);
+    expect(mayEndElevated('ADMIN', true)).toBe(true);
   });
 });

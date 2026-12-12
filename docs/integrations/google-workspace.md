@@ -211,3 +211,8 @@ L'effacement RGPD d'une personne retire aussi son unité organisationnelle et so
 | `REAUTH_REQUIRED` | Autorisation retirée chez Google ou administrateur parti : « Reconnecter » |
 | `CUSTOMER_ALREADY_LINKED` | Le Workspace est relié à une autre organisation Humely |
 | `NOT_CONFIGURED` au retour | Secret client incorrect ou supprimé |
+
+## Décisions du 2026-12-11
+
+- **Personnes effacées (RGPD)** : l'effacement laisse sur la ligne anonymisée deux empreintes non réversibles, salées par l'organisation, de l'adresse et de l'identité dans l'annuaire (`api/src/employees/erasure-keys.ts`). Le sélecteur affiche ces personnes « Données effacées à sa demande » (`ERASED`, non importable), et un import les ignore même si elles sont cochées. La synchronisation ne les ramenait déjà pas. L'ajout à la main reste possible si la personne revient.
+- **Accès** : connecter, importer, synchroniser et déconnecter l'annuaire exigent un accès à toute l'organisation (`WholeOrganizationGuard`). Un membre limité à certains groupes ne peut pas agir par l'annuaire sur des personnes hors de ses groupes. Il peut toujours lire l'état de la connexion.

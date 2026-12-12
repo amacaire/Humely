@@ -128,7 +128,9 @@ export function activityLabel(iso: string | null, now: Date = new Date()): strin
 // ── The client summary (GET /portfolio/:id) ───────────────────────────────────────────────────────────────────────────────────────────
 
 export type ClientSummary = {
-  id: string; name: string; status: OrgStatus; createdAt: string; country: string; timezone: string; logoUrl: string | null; role: Role; customRoleName: string | null; memberCount: number;
+  /** The client requires MFA and the account has none: the API tells nothing but its name and status (audit of 2026-12-11). */
+  mfaRequired?: boolean;
+  id: string; name: string; status: OrgStatus; createdAt: string; country: string | null; timezone: string | null; logoUrl: string | null; role: Role; customRoleName: string | null; memberCount: number;
   subscription: PortfolioItem['subscription']; deletionScheduledAt: string | null; attention: Signal[]; employeeCount: number | null;
   risk: { suppressed: true } | { suppressed: false; score: number | null; level: string | null; trend: string; dataState: string; calculatedOn: string } | null;
   recentCampaigns: Array<{ id: string; name: string; status: string; createdAt: string }> | null;

@@ -15,6 +15,7 @@ type PickerKind = 'scenario' | 'email-template' | 'page-template';
 
 export type PickedItem = { id: string; name: string };
 
+export type PickerItem = RawItem;
 type RawItem = {
   id: string;
   name: string;
@@ -82,6 +83,7 @@ export function TemplateLibraryPicker({
   onClose,
   onSelect,
   scope = 'all',
+  source,
 }: {
   kind: PickerKind;
   open: boolean;
@@ -89,6 +91,11 @@ export function TemplateLibraryPicker({
   onSelect: (item: PickedItem) => void;
   /** 'library' restricts to Humely system items (Option B); 'mine' to the org's own (Option A). */
   scope?: 'all' | 'library' | 'mine';
+  /**
+   * The items and their renders, already at hand: the public guided tour (/demo/simulation), which has no session. Nothing is fetched, and
+   * « Dupliquer » (which creates a copy in the organisation) is not offered. Unset in the application.
+   */
+  source?: { items: RawItem[]; render: (item: RawItem) => { html: string; subject?: string } };
 }) {
   const t = useT();
   const titleId = useId();
@@ -136,11 +143,15 @@ export function TemplateLibraryPicker({
   const queryClient = useQueryClient();
   const toast = useToast();
 
-  const { data: items = [], isLoading, isError, refetch } = useQuery<RawItem[]>({
+  const query = useQuery<RawItem[]>({
     queryKey: ['library-picker', kind],
     queryFn: () => apiFetch(ENDPOINTS[kind]),
-    enabled: open,
+    enabled: open && !source,
   });
+  const items = useMemo(() => (source ? source.items : query.data ?? []), [source, query.data]);
+  const isLoading = source ? false : query.isLoading;
+  const isError = source ? false : query.isError;
+  const refetch = query.refetch;
 
   // Only scenarios support "Dupliquer" today — the global-vs-custom-copy distinction this task
   // introduced. Duplicating creates a fully independent, immediately-editable organization-owned
@@ -166,6 +177,12 @@ export function TemplateLibraryPicker({
 
   function openPreview(item: RawItem) {
     setPreviewing(item);
+    if (source) {
+      const rendered = source.render(item);
+      setPreviewHtml(rendered.html);
+      setPreviewSubject(rendered.subject ?? '');
+      return;
+    }
     setPreviewHtml('');
     previewMutation.mutate(item);
   }
@@ -227,7 +244,7 @@ export function TemplateLibraryPicker({
               return (
                 <li key={item.id} className="flex flex-col overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
                   <div className="h-28 w-full overflow-hidden border-b border-slate-100 bg-slate-50 dark:border-slate-800 dark:bg-slate-800">
-                    <TemplateThumbnail template={{ id: item.id, ...normalizePreviewPayload(kind, item) }} remotePath={previewPath(kind, item.id) ?? undefined} />
+                    <TemplateThumbnail template={{ id: item.id, ...normalizePreviewPayload(kind, item) }} remotePath={previewPath(kind, item.id) ?? undefined} html={source ? source.render(item).html : undefined} />
                   </div>
                   <div className="flex flex-1 flex-col p-4">
                     <div className="flex items-start justify-between gap-3">
@@ -241,7 +258,7 @@ export function TemplateLibraryPicker({
                     <p className="mt-2 line-clamp-2 flex-1 text-sm leading-5 text-slate-600 dark:text-slate-300">{item.description || item.subject || t('Aucune description.')}</p>
                     <div className="mt-4 flex flex-wrap gap-2">
                       <button type="button" onClick={() => openPreview(item)} aria-label={t('Aperçu : {name}', { name: item.name })} className={secondary}><Eye size={14} aria-hidden />{t('Aperçu')}</button>
-                      {kind === 'scenario' && item.organizationId === null && (
+                      {kind === 'scenario' && item.organizationId === null && !source && (
                         <button type="button" onClick={() => duplicateMutation.mutate(item.id)} disabled={duplicateMutation.isPending} aria-label={t('Dupliquer : {name}', { name: item.name })} title={t('Créer une copie personnalisée que vous pouvez modifier')} className={secondary}>
                           <Copy size={14} aria-hidden />{t('Dupliquer')}
                         </button>

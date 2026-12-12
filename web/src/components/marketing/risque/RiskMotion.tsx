@@ -64,7 +64,7 @@ export function RiskMotion() {
       /* ---------- Problem: from scattered figures to a pilot's questions ---------- */
       const scene = document.querySelector('[data-frag-scene]');
       if (scene) {
-        const tl = gsap.timeline({ scrollTrigger: { trigger: scene, start: 'top 72%', once: true } });
+        const tl = gsap.timeline({ scrollTrigger: { trigger: scene, start: 'top 72%' } });
         tl.from('[data-frag]', { opacity: 0, x: () => gsap.utils.random(-50, 50), y: () => gsap.utils.random(-30, 30), duration: 0.9, stagger: 0.07, ease: 'power3.out' })
           .fromTo('[data-answer-bar]', { scaleY: 0 }, { scaleY: 1, duration: 0.5, stagger: 0.22, ease: 'power2.out' }, 0.7)
           .from('[data-answer]', { opacity: 0.25, duration: 0.5, stagger: 0.22 }, 0.7);
@@ -76,14 +76,14 @@ export function RiskMotion() {
       /* ---------- Confidentiality: who is measured, then what is shown ---------- */
       const th = document.querySelector('[data-th]');
       if (th) {
-        const tl = gsap.timeline({ scrollTrigger: { trigger: th, start: 'top 75%', once: true } });
+        const tl = gsap.timeline({ scrollTrigger: { trigger: th, start: 'top 75%' } });
         tl.from(th.querySelectorAll('[data-th-dot]'), { scale: 0, opacity: 0, duration: 0.45, stagger: 0.08, ease: 'back.out(2)' })
           .from(th.querySelectorAll('[data-th-result]'), { opacity: 0, y: 12, duration: 0.6, stagger: 0.25, ease: 'power2.out' }, '+=0.1');
       }
 
       /* ---------- Loop: the three products come in order ---------- */
       const hub = document.querySelector('[data-loop-hub]');
-      if (hub) gsap.from(hub.querySelectorAll('[data-loop-node]'), { opacity: 0, y: 24, duration: 0.8, stagger: 0.18, ease: 'power3.out', scrollTrigger: { trigger: hub, start: 'top 80%', once: true } });
+      if (hub) gsap.from(hub.querySelectorAll('[data-loop-node]'), { opacity: 0, y: 24, duration: 0.8, stagger: 0.18, ease: 'power3.out', scrollTrigger: { trigger: hub, start: 'top 80%' } });
 
       return () => cleanups.forEach((f) => f());
     });

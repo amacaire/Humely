@@ -44,7 +44,7 @@ import { buildGroupsHistory } from './group-history';
 import { groupCampaignMarkers, groupInterventionMarkers, withoutHiddenBehaviors } from './group-scope';
 import { BAND_LABELS, BEHAVIORS, BEHAVIOR_ACTIONS, BEHAVIOR_KEYS, bandOf, behaviorToWorkOn, behaviorsFromDimensions, describeObservations, maturityOf, type BehaviorKey } from './engine/behaviors';
 import { ORGANIZATION_ID, countIsRevealing, evaluateSuppression, type SuppressionVerdict } from './privacy-guard';
-import { EVOLUTION_LABELS, SUPPORT_LABELS, buildBehaviorCards, buildCoverageBlock, buildEffectsBlock, buildMaturityBlock, reliabilityOf, supportNeedOf, type Evolution } from './risk-presentation';
+import { SUPPORT_LABELS, buildBehaviorCards, buildCoverageBlock, buildMaturityBlock, reliabilityOf, supportNeedOf, type Evolution } from './risk-presentation';
 
 export const RISK_PERIODS = { '30d': 30, '90d': 90, '180d': 180, '1y': 365 } as const;
 export type RiskPeriodKey = keyof typeof RISK_PERIODS;
@@ -367,7 +367,7 @@ export class RiskQueryService {
         measured: agg.measuredEmployees,
       },
       series,
-      markers: await this.markers(organizationId, from, groupId ? { groupId, min } : null),
+      markers: await this.markers(organizationId, from, min, groupId),
       distribution: { counts: levelCounts, percent: levelPercent },
       dimensions: DIMENSION_KEYS.map((k) => ({ key: k, label: DIMENSION_LABELS[k], value: agg.dimensions[k], configDependent: k === 'credential' && creditsCredentialAtPrior(agg.dimensions) })),
       topRiskDrivers: drivers(agg.topRiskDrivers).map((d) => ({ ...d, label: factorLabel(d.type) })),
@@ -388,32 +388,43 @@ export class RiskQueryService {
    * The events drawn under the curve. For the organisation: every completed campaign and every measured intervention. For a group: only what happened to the group
    * (a campaign it received, interventions of its members), and only when enough members stand behind it — see group-scope.ts.
    */
-  private async markers(organizationId: string, fromDay: string, group: { groupId: string; min: number } | null = null) {
+  private async markers(organizationId: string, fromDay: string, min: number, groupId: string | null = null) {
     const from = new Date(`${fromDay}T00:00:00Z`);
-    const [done, outcomes] = group ? await this.groupMarkerRows(organizationId, from, group) : await Promise.all([
+    const [done, days] = groupId ? await this.groupMarkerRows(organizationId, from, { groupId, min }) : await Promise.all([
       this.database.client.select({ name: campaigns.name, at: campaigns.completedAt }).from(campaigns).where(and(eq(campaigns.organizationId, organizationId), eq(campaigns.status, 'COMPLETED'), gte(campaigns.completedAt, from))).orderBy(desc(campaigns.completedAt)).limit(20),
-      this.database.client.select({ at: riskInterventionOutcomes.measuredAt, reduction: riskInterventionOutcomes.riskReduction }).from(riskInterventionOutcomes).where(and(eq(riskInterventionOutcomes.organizationId, organizationId), eq(riskInterventionOutcomes.significance, 'SIGNIFICANT'), gte(riskInterventionOutcomes.measuredAt, from))).limit(50),
+      this.outcomeDays(organizationId, from),
     ]);
-    const byDay = new Map<string, { n: number; total: number }>();
-    for (const o of outcomes) {
-      const d = dayString(o.at);
-      const e = byDay.get(d) ?? { n: 0, total: 0 };
-      e.n += 1;
-      e.total += o.reduction ?? 0;
-      byDay.set(d, e);
-    }
-    const days = [...byDay.entries()].map(([date, e]) => ({ date, people: e.n, totalReduction: e.total }));
-    const shownDays = group ? groupInterventionMarkers(days, group.min) : days;
+    // A day's average reduction behind fewer people than the threshold is their own result: hidden on the organisation's curve exactly as on a group's
+    // (it used to be shown there for any reader with risk.view, « 1 intervention mesurée, −12 pts » — audit of 2026-12-10).
+    const shownDays = groupInterventionMarkers(days, min);
     return [
       ...done.filter((c) => c.at).map((c) => ({ date: dayString(c.at!), type: 'CAMPAIGN' as const, label: c.name })),
       ...shownDays.map((e) => ({ date: e.date, type: 'INTERVENTION' as const, label: `${e.people} intervention(s) mesurée(s), ${e.totalReduction >= 0 ? '−' : '+'}${Math.abs(Math.round(e.totalReduction / e.people))} pts en moyenne` })),
     ];
   }
 
+  /**
+   * The measured interventions of the period, one line per day (people, total reduction) — of the whole organisation, or of the members of one group. Counted
+   * in SQL over EVERY outcome of the period: the rows used to be read with an unordered `limit` (50, or 200 for a group), so past that many the curve showed an
+   * arbitrary subset of days with averages over part of them (audit of 2026-12-10). People removed from the organisation are left out, as in every list.
+   */
+  private async outcomeDays(organizationId: string, from: Date, groupId: string | null = null) {
+    const day = sql<string>`to_char(${riskInterventionOutcomes.measuredAt}, 'YYYY-MM-DD')`;
+    const query = this.database.client
+      .select({ date: day, people: sql<number>`count(*)::int`, totalReduction: sql<number>`coalesce(sum(${riskInterventionOutcomes.riskReduction}), 0)::int` })
+      .from(riskInterventionOutcomes)
+      .innerJoin(employees, and(eq(employees.id, riskInterventionOutcomes.employeeId), eq(employees.organizationId, organizationId), isNull(employees.deletedAt)));
+    const conditions = [eq(riskInterventionOutcomes.organizationId, organizationId), eq(riskInterventionOutcomes.calculationVersion, MODEL), eq(riskInterventionOutcomes.significance, 'SIGNIFICANT'), gte(riskInterventionOutcomes.measuredAt, from)];
+    const rows = groupId
+      ? await query.innerJoin(employeeGroups, and(eq(employeeGroups.employeeId, riskInterventionOutcomes.employeeId), eq(employeeGroups.groupId, groupId))).where(and(...conditions)).groupBy(day).orderBy(day)
+      : await query.where(and(...conditions)).groupBy(day).orderBy(day);
+    return rows.map((r) => ({ date: r.date, people: Number(r.people), totalReduction: Number(r.totalReduction) }));
+  }
+
   /** The campaigns a group received (with how many of its members did) and the measured interventions of its members. */
   private async groupMarkerRows(organizationId: string, from: Date, group: { groupId: string; min: number }) {
     const members = and(eq(employeeGroups.groupId, group.groupId), eq(employees.organizationId, organizationId), isNull(employees.deletedAt));
-    const [received, outcomes] = await Promise.all([
+    const [received, days] = await Promise.all([
       this.database.client
         .select({ name: campaigns.name, at: campaigns.completedAt, members: sql<number>`count(distinct ${campaignRecipients.employeeId})::int` })
         .from(campaigns)
@@ -424,16 +435,10 @@ export class RiskQueryService {
         .groupBy(campaigns.id, campaigns.name, campaigns.completedAt)
         .orderBy(desc(campaigns.completedAt))
         .limit(20),
-      this.database.client
-        .select({ at: riskInterventionOutcomes.measuredAt, reduction: riskInterventionOutcomes.riskReduction })
-        .from(riskInterventionOutcomes)
-        .innerJoin(employeeGroups, eq(employeeGroups.employeeId, riskInterventionOutcomes.employeeId))
-        .innerJoin(employees, eq(employees.id, riskInterventionOutcomes.employeeId))
-        .where(and(eq(riskInterventionOutcomes.organizationId, organizationId), eq(riskInterventionOutcomes.significance, 'SIGNIFICANT'), gte(riskInterventionOutcomes.measuredAt, from), members))
-        .limit(200),
+      this.outcomeDays(organizationId, from, group.groupId),
     ]);
     const done = groupCampaignMarkers(received, group.min).map((c) => ({ name: c.name, at: c.at as Date | null }));
-    return [done, outcomes] as const;
+    return [done, days] as const;
   }
 
   private async groupRows(organizationId: string, day: string, privacy?: PrivacyContext) {
@@ -519,7 +524,9 @@ export class RiskQueryService {
     if (key === 'credentials') return sql`${dim('credential')} > 50`;
     if (key === 'report') return sql`${dim('reporting')} > 50`;
     const w = CURRENT_MODEL.dimensionWeights;
-    return sql`(coalesce((100 - ${dim('trainingEngagement')}) * ${w.trainingEngagement}, 0) + coalesce((100 - ${dim('improvement')}) * ${w.improvement}, 0)) / nullif((case when ${dim('trainingEngagement')} is null then 0 else ${w.trainingEngagement} end) + (case when ${dim('improvement')} is null then 0 else ${w.improvement} end), 0) < 50`;
+    // Rounded before the comparison, exactly as behaviorMastery() does for the profile and the cards: 49.67 reads « 50 — À pratiquer » there, so it must not be
+    // listed under « À renforcer » here (it was, before the audit of 2026-12-10).
+    return sql`round((coalesce((100 - ${dim('trainingEngagement')}) * ${w.trainingEngagement}, 0) + coalesce((100 - ${dim('improvement')}) * ${w.improvement}, 0)) / nullif((case when ${dim('trainingEngagement')} is null then 0 else ${w.trainingEngagement} end) + (case when ${dim('improvement')} is null then 0 else ${w.improvement} end), 0)) < 50`;
   }
 
   private supportCondition(need: string): SQL | null {
@@ -798,11 +805,14 @@ export class RiskQueryService {
     return { group, ...overview };
   }
 
+  /** What was observed after past interventions, over `days`. People removed from the organisation are left out, as in the interventions list itself
+   * (they used to be counted here and not there — audit of 2026-12-10). */
   async interventionSummary(organizationId: string, days: number) {
     const since = new Date(Date.now() - days * DAY_MS);
     const rows = await this.database.client
       .select({ significance: riskInterventionOutcomes.significance, reduction: riskInterventionOutcomes.riskReduction })
       .from(riskInterventionOutcomes)
+      .innerJoin(employees, and(eq(employees.id, riskInterventionOutcomes.employeeId), eq(employees.organizationId, organizationId), isNull(employees.deletedAt)))
       .where(and(eq(riskInterventionOutcomes.organizationId, organizationId), eq(riskInterventionOutcomes.calculationVersion, MODEL), gte(riskInterventionOutcomes.measuredAt, since)));
     const significant = rows.filter((r) => r.significance === 'SIGNIFICANT' && r.reduction !== null);
     return {
@@ -812,20 +822,6 @@ export class RiskQueryService {
       improved: significant.filter((r) => (r.reduction ?? 0) > 0).length,
       averageReduction: significant.length ? Math.round(significant.reduce((a, r) => a + (r.reduction ?? 0), 0) / significant.length) : null,
     };
-  }
-
-  async listInterventions(organizationId: string, canSeeIndividuals: boolean) {
-    const summary = await this.interventionSummary(organizationId, 365);
-    if (!canSeeIndividuals) return { summary, items: null };
-    const rows = await this.database.client
-      .select({ i: riskInterventions, o: riskInterventionOutcomes, firstName: employees.firstName, lastName: employees.lastName })
-      .from(riskInterventions)
-      .innerJoin(employees, and(eq(employees.id, riskInterventions.employeeId), eq(employees.organizationId, organizationId)))
-      .leftJoin(riskInterventionOutcomes, and(eq(riskInterventionOutcomes.interventionId, riskInterventions.id), eq(riskInterventionOutcomes.calculationVersion, MODEL)))
-      .where(and(eq(riskInterventions.organizationId, organizationId), isNull(employees.deletedAt)))
-      .orderBy(desc(riskInterventions.startedAt))
-      .limit(50);
-    return { summary, items: rows.map((r) => ({ id: r.i.id, employeeId: r.i.employeeId, employee: `${r.firstName} ${r.lastName}`.trim(), type: r.i.type, status: r.i.status, startedAt: r.i.startedAt, completedAt: r.i.completedAt, outcome: r.o })) };
   }
 
   async model(organizationId: string) {

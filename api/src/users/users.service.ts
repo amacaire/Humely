@@ -7,7 +7,7 @@ import { AuditService } from '../audit/audit.service';
 import { PERMISSION_CATALOG, ROLE_DEFAULT_PERMISSIONS, effectivePermissions, isValidPermissionKey, type Role } from '../auth/permissions';
 import { ChangeUserEmailDto, UpdateUserDto } from './dto';
 import { SecurityAlertsService } from '../organizations/security-alerts.service';
-import { customRoleAssignmentViolation, hierarchyViolation, lastOwnerViolation, permissionEditViolation, roleChangeViolation, sameScope, scopeAssignmentViolation, selfTargetViolation } from './user-authorization-rules';
+import { accountTakeoverViolation, customRoleAssignmentViolation, elevatedRemovalViolation, hierarchyViolation, lastOwnerViolation, permissionEditViolation, roleChangeViolation, sameScope, scopeAssignmentViolation, selfTargetViolation } from './user-authorization-rules';
 import type { ActingUser } from './user-authorization-rules';
 import { loadScopedGroupIds } from '../employees/employee-scope';
 import { fullName } from './person-name';
@@ -213,7 +213,7 @@ export class UsersService {
       await this.recordDenial(organizationId, actor, id, 'SELF_MODIFICATION_DENIED', { attemptedRole: changingRole ? input.role : undefined, attemptedPermissionChange: changingPermissions || undefined });
       throw new ForbiddenException(selfViolation);
     }
-    if (changingRole) await this.assertRoleChangeAllowed(organizationId, actor, input.role!, id);
+    if (changingRole) await this.assertRoleChangeAllowed(organizationId, actor, input.role!, id, existing.role as Role);
     if (changingPermissions) {
       this.assertValidKeys(input.permissionGrants, input.permissionRevokes);
       await this.assertPermissionEditAllowed(organizationId, actor, input.permissionGrants, input.permissionRevokes, id);
@@ -313,6 +313,13 @@ export class UsersService {
     const [account] = await this.database.client.select({ isPlatformAdmin: users.isPlatformAdmin }).from(users).where(eq(users.id, id));
     if (account?.isPlatformAdmin) throw new ForbiddenException('Ce compte est géré par l’équipe Humely : son adresse ne peut pas être modifiée ici.');
     if (await this.belongsElsewhere(organizationId, id)) throw new ConflictException('Ce compte appartient aussi à une autre organisation : son adresse ne peut pas être modifiée depuis celle-ci.');
+    if (id !== actor.sub) {
+      const takeover = accountTakeoverViolation(actor.permissions, this.effectiveOf(target), await loadScopedGroupIds(this.database, actor.sub, organizationId), (target.scopedGroupIds as string[] | null) ?? null);
+      if (takeover) {
+        await this.recordDenial(organizationId, actor, id, 'SENSITIVE_PERMISSION_DENIED', { attemptedEmailChange: true });
+        throw new ForbiddenException(takeover);
+      }
+    }
 
     const [actorAccount] = await this.database.client.select({ passwordHash: users.passwordHash }).from(users).where(eq(users.id, actor.sub));
     // 403, not 401: a 401 makes the app drop the session — a mistyped password must not sign the actor out.
@@ -353,6 +360,11 @@ export class UsersService {
     }
     const existing = await this.findOrThrow(organizationId, id);
     await this.assertOutranks(organizationId, actor, existing);
+    const elevated = elevatedRemovalViolation(actor, existing.role as Role);
+    if (elevated) {
+      await this.recordDenial(organizationId, actor, id, 'ROLE_ASSIGNMENT_DENIED', { attemptedRemoval: true, currentRole: existing.role });
+      throw new ForbiddenException(elevated);
+    }
 
     const blocked = await this.database.client.transaction(async (tx) => {
       if (existing.role === 'OWNER') {
@@ -381,7 +393,7 @@ export class UsersService {
 
   /**
    * What `remove()` WOULD say, without writing anything — not even the denial entries remove() keeps (a preview is not an attempt). The same
-   * rules in the same order: not yourself, an active member, the hierarchy (the actor's rank read afresh), the last owner. The last-owner count
+   * rules in the same order: not yourself, an active member, the hierarchy (the actor's rank read afresh), « Gérer les rôles » for an OWNER or ADMIN, the last owner. The last-owner count
    * here is not under the lock `remove()` takes: a preview is advice, the real removal re-decides.
    */
   async previewRemove(organizationId: string, actor: ActingUser, id: string): Promise<{ outcome: 'OK' | 'SKIPPED' | 'REFUSED'; message: string; role?: Role }> {
@@ -394,6 +406,8 @@ export class UsersService {
     const role = target.role as Role;
     const hierarchy = hierarchyViolation(actorRole, role);
     if (hierarchy) return { outcome: 'REFUSED', message: hierarchy, role };
+    const elevated = elevatedRemovalViolation(actor, role);
+    if (elevated) return { outcome: 'REFUSED', message: elevated, role };
     if (role === 'OWNER') {
       const owners = await this.database.client.select({ userId: organizationMembers.userId, active: users.isActive }).from(organizationMembers).innerJoin(users, eq(users.id, organizationMembers.userId))
         .where(and(eq(organizationMembers.organizationId, organizationId), eq(organizationMembers.role, 'OWNER'), eq(organizationMembers.status, 'ACTIVE')));
@@ -403,10 +417,10 @@ export class UsersService {
     return { outcome: 'OK', message: 'Accès retiré.', role };
   }
 
-  private async assertRoleChangeAllowed(organizationId: string, actor: ActingUser, role: Role, targetId?: string) {
-    const violation = roleChangeViolation(actor, role);
+  private async assertRoleChangeAllowed(organizationId: string, actor: ActingUser, role: Role, targetId?: string, currentRole?: Role) {
+    const violation = roleChangeViolation(actor, role, currentRole);
     if (violation) {
-      await this.recordDenial(organizationId, actor, targetId, 'ROLE_ASSIGNMENT_DENIED', { attemptedRole: role });
+      await this.recordDenial(organizationId, actor, targetId, 'ROLE_ASSIGNMENT_DENIED', { attemptedRole: role, ...(currentRole ? { currentRole } : {}) });
       throw new ForbiddenException(violation);
     }
   }

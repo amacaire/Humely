@@ -115,6 +115,7 @@ export type RowStory = { tone: RowTone; text: string; fix?: string };
 export function rowStatus(row: ImportRow, t: Translator = inFrench): RowStatus {
   if (row.action === 'invalid') return { tone: 'error', label: t('Erreur') };
   if (isDuplicate(row)) return { tone: 'muted', label: t('Ignoré') };
+  if (row.code === 'OUT_OF_SCOPE') return { tone: 'muted', label: t('Hors de vos groupes') };
   if (row.action === 'skip') return { tone: 'muted', label: t('Déjà présent') };
   if (row.action === 'update') return { tone: 'info', label: t('Mis à jour') };
   if (row.action === 'restore') return { tone: 'info', label: t('Restauré') };
@@ -158,6 +159,12 @@ export function explainRow(row: ImportRow, t: Translator = inFrench): RowStory[]
     case 'RESTORED':
       stories.push({ tone: 'info', text: t('Ancien employé : il est réactivé avec son historique (formations, résultats).') });
       break;
+    case 'NO_GROUP_IN_SCOPE':
+      stories.push({ tone: 'error', text: row.message, fix: t('Indiquez l’un de vos groupes dans la colonne groups de cette ligne.') });
+      break;
+    case 'OUT_OF_SCOPE':
+      stories.push({ tone: 'muted', text: t('Cette personne est dans Humely, en dehors des groupes que vous gérez : la ligne est ignorée, rien ne change pour elle.'), fix: t('Demandez à un administrateur de l’organisation de l’importer s’il faut la modifier.') });
+      break;
     case 'NEW':
       break;
     default:
@@ -169,7 +176,8 @@ export function explainRow(row: ImportRow, t: Translator = inFrench): RowStory[]
       if (note.code === 'NAME_MISSING') stories.push({ tone: 'warn', text: t('{what} : la fiche est créée « à compléter » (« — » en attendant).', { what: missingNames(note.fields, t) }), fix: t('Complétez-la ensuite dans Employés, ou renseignez la colonne dans le fichier.') });
       else if (note.code === 'GROUP_UNKNOWN') stories.push({ tone: 'warn', text: t('Le groupe « {group} » n’existe pas : la personne est importée sans ce groupe.', { group: note.value }), fix: t('Créez-le dans Groupes, puis réimportez le fichier : la personne y sera ajoutée.') });
       else if (note.code === 'GROUP_AUTOMATIC') stories.push({ tone: 'warn', text: t('« {group} » est un groupe automatique : il suit le département, il est ignoré ici.', { group: note.value }), fix: t('Renseignez la colonne department à la place.') });
-      else if (note.code === 'DEPARTMENT_MANAGED') stories.push({ tone: 'warn', text: t('Son département est géré par Microsoft Entra : celui du fichier est ignoré.') });
+      else if (note.code === 'GROUP_ADDED_FOR_SCOPE') stories.push({ tone: 'info', text: t('Votre accès est limité à certains groupes : la personne est ajoutée à votre groupe « {group} ».', { group: note.value }) });
+      else if (note.code === 'DEPARTMENT_MANAGED') stories.push({ tone: 'warn', text: t('Son département est géré par l’annuaire connecté (Microsoft 365 ou Google Workspace) : celui du fichier est ignoré.') });
     }
   } else {
     for (const warning of row.warnings) stories.push({ tone: 'warn', text: warning });

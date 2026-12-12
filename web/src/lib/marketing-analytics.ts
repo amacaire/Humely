@@ -23,7 +23,7 @@ function getSessionId(): string | null {
   }
 }
 
-export type MarketingEventName = 'page_view' | 'pricing_cta_clicked' | 'pricing_advisor_completed' | 'signup_submitted' | 'signup_succeeded' | 'signup_failed' | 'contact_submitted';
+export type MarketingEventName = 'page_view' | 'pricing_cta_clicked' | 'pricing_advisor_completed' | 'signup_submitted' | 'signup_succeeded' | 'signup_failed' | 'contact_submitted' | 'studio_demo_used' | 'studio_demo_cta_clicked' | 'simulation_tour_started' | 'simulation_tour_finished' | 'simulation_tour_cta_clicked';
 
 /** Fire-and-forget: never throws, never blocks the UI, never delays a navigation. `keepalive` lets the request
  * survive the page already unloading (e.g. a pricing CTA that navigates to /signup in the same click). The server

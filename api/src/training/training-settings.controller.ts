@@ -88,8 +88,12 @@ export class TrainingSettingsController {
 
   @Post('settings/training/emails/test')
   @RequirePermissions('organization.settings.manage')
-  sendTestCourseEmail(@Req() req: AuthedRequest, @Body() body: { settings?: Record<string, unknown>; variant?: string; to?: string }) {
+  async sendTestCourseEmail(@Req() req: AuthedRequest, @Body() body: { settings?: Record<string, unknown>; variant?: string; to?: string }) {
     if (typeof body.to !== 'string' || !EMAIL_RE.test(body.to)) throw new BadRequestException('Adresse e-mail de test invalide.');
-    return this.settings.sendTestCourseEmail(this.tenant.requireTenantId(req.user), body.settings ?? {}, requireVariant(body.variant), body.to);
+    const organizationId = this.tenant.requireTenantId(req.user);
+    const variant = requireVariant(body.variant);
+    const result = await this.settings.sendTestCourseEmail(organizationId, req.user!.email, body.settings ?? {}, variant, body.to);
+    await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'COURSE_EMAIL_TEST_SENT', resourceType: 'organization', resourceId: organizationId, metadata: { to: result.to, variant } });
+    return result;
   }
 }

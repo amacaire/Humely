@@ -64,7 +64,7 @@ export function SensibilisationMotion() {
 
       /* ---------- Problem: the "avec Humely" line sweeps in, row by row ---------- */
       gsap.utils.toArray<HTMLElement>('[data-sweep]').forEach((el) => {
-        gsap.fromTo(el, { scaleX: 0 }, { scaleX: 1, duration: 1.1, ease: 'expo.out', scrollTrigger: { trigger: el.parentElement ?? el, start: 'top 80%', once: true } });
+        gsap.fromTo(el, { scaleX: 0 }, { scaleX: 1, duration: 1.1, ease: 'expo.out', scrollTrigger: { trigger: el.parentElement ?? el, start: 'top 80%' } });
       });
 
       /* ---------- Formats: the stage grows into place (desktop) ---------- */

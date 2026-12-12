@@ -8,6 +8,7 @@ import { EmployeesService } from '../employees/employees.service';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { InvitationsService } from '../users/invitations.service';
 import { loadAccess } from '../portfolio/portfolio-access';
+import { loadScopedGroupIds, resolveScopedEmployeeIds } from '../employees/employee-scope';
 import { BrandService } from '../portfolio/brand.service';
 import { PortfolioBulkService } from '../portfolio/portfolio-bulk.service';
 import { hasScope, type PartnerScope } from './partner-keys';
@@ -97,7 +98,9 @@ export class PartnerApiService {
     if (!access.permissions.has('employees.create')) throw new ForbiddenException({ code: 'REFUSED', message: 'Vous n’avez pas le droit d’importer des collaborateurs dans cette organisation.' });
     if (access.status !== 'ACTIVE') throw new ForbiddenException({ code: 'REFUSED', message: 'Organisation suspendue ou archivée.' });
     if (access.requireMfa && !mfaEnabled) throw new ForbiddenException({ code: 'REFUSED', message: 'Cette organisation exige la double authentification : activez-la sur le compte du revendeur.' });
-    const job = await this.employees.importCsv(organizationId, p.userId, csv, p.email);
+    // The key's account may be limited to some groups there: the same scope as an import from the interface (EmployeesController.scopeOf).
+    const scopedGroupIds = await loadScopedGroupIds(this.database, p.userId, organizationId);
+    const job = await this.employees.importCsv(organizationId, p.userId, csv, p.email, { access: { scopedGroupIds, scopedIds: await resolveScopedEmployeeIds(this.database, scopedGroupIds) } });
     await this.audit.record({ organizationId, actorEmail: p.email, action: 'EMPLOYEE_IMPORTED', resourceType: 'import_job', resourceId: job.id, metadata: { successCount: job.successCount, failureCount: job.failureCount, viaApiKey: p.keyId, ...job.breakdown } });
     const { breakdown: _b, ...publicJob } = job;
     void _b;

@@ -4,7 +4,7 @@ import { CacheService } from '../common/cache.service';
 import { DatabaseService } from '../db/database.service';
 import { challengeProgress, employeeBadges, gamificationChallenges, employees, gamificationActivityEvents, gamificationBadges, gamificationProfiles, gamificationXpEvents, organizations } from '../db/schema';
 import {
-  XP_LABELS, WEEKLY_CAPS, buildFacts, capWeeklyAgainstJournal, withPlan, currentPeriodKey, evaluateChallenge, dedupeAwards, deriveAwards, effectiveSettings, levelForXp, newUnlocks, sanitizeGamificationSettings,
+  XP_LABELS, WEEKLY_CAPS, buildFacts, capWeeklyAgainstJournal, mergeGamificationSettings, withPlan, currentPeriodKey, evaluateChallenge, dedupeAwards, deriveAwards, effectiveSettings, levelForXp, newUnlocks, sanitizeGamificationSettings,
   type BadgeCriteria, type BadgeTier, type ChallengeObjective, type EmployeeFacts, type GamificationSettings, type XpAward, type XpEventType,
 } from './engine';
 import { GamificationFactsService, type EmployeeHistory } from './gamification-facts.service';
@@ -104,7 +104,9 @@ export class GamificationService {
   /** `enabledAt` records when the feature was switched on (basis of a future with/without comparison). */
   async updateSettings(organizationId: string, raw: unknown): Promise<{ settings: GamificationSettings; before: GamificationSettings }> {
     const before = await this.getSettings(organizationId);
-    const next = sanitizeGamificationSettings({ ...(raw as object), enabledAt: undefined });
+    // What the request does not name keeps its stored value (mergeGamificationSettings).
+    const next = mergeGamificationSettings(before, raw);
+    delete next.enabledAt;
     const wasOn = effectiveSettings(before).enabled;
     const isOn = effectiveSettings(next).enabled;
     if (isOn) next.enabledAt = before.enabledAt && wasOn ? before.enabledAt : new Date().toISOString();

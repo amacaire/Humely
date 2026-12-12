@@ -7,8 +7,11 @@ describe('buildTemplatePatch — what a new client inherits from a model', () =>
     expect(buildTemplatePatch(source())).toEqual({ patch: {}, applied: [] });
   });
   it('copies the working preferences and says what it applied', () => {
-    const { patch, applied } = buildTemplatePatch(source({ sendingHours: { days: [1, 2], start: 8, end: 17 }, privacySettings: { minGroupSize: 8 }, gamificationSettings: { enabled: true }, requireMfa: true, aiAssistantSettings: { enabled: false } }));
-    expect(patch).toEqual({ sendingHours: { days: [1, 2], start: 8, end: 17 }, privacySettings: { minGroupSize: 8 }, gamificationSettings: { enabled: true }, requireMfa: true, aiAssistantSettings: { enabled: false } });
+    const now = new Date('2026-12-11T10:00:00Z');
+    const { patch, applied } = buildTemplatePatch(source({ sendingHours: { days: [1, 2], start: 8, end: 17 }, privacySettings: { minGroupSize: 8 }, gamificationSettings: { enabled: true }, requireMfa: true, aiAssistantSettings: { enabled: false } }), now);
+    const { gamificationSettings, ...rest } = patch;
+    expect(rest).toEqual({ sendingHours: { days: [1, 2], start: 8, end: 17 }, privacySettings: { minGroupSize: 8 }, requireMfa: true, aiAssistantSettings: { enabled: false } });
+    expect(gamificationSettings).toMatchObject({ enabled: true, enabledAt: now.toISOString() });
     expect(applied).toEqual(['Horaires d’envoi', 'Confidentialité des chiffres', 'Cyber League', 'Double authentification obligatoire', 'Assistant Humely']);
   });
   it('copies training settings but NEVER the mandatory-course ids (they are the model\'s own courses)', () => {
@@ -74,6 +77,21 @@ describe('applying a model to existing clients', () => {
     expect(out.patch.gamificationSettings).toBeUndefined();
     expect(out.missing).toEqual(['Cyber League']);
     expect(out.changed).toEqual(['Horaires d’envoi']);
+  });
+
+  it('copies the League switches but never the model\'s activation date (audit 2026-12-11)', () => {
+    const now = new Date('2026-12-11T10:00:00Z');
+    const leagueModel = { ...model, gamificationSettings: { enabled: true, displayMode: 'NAMES', enabledAt: '2024-01-01T00:00:00.000Z' } };
+    // A client whose League was off: it starts today.
+    const off = buildBulkPatch(leagueModel, { ...target, gamificationSettings: { enabled: false } }, ['LEAGUE'], now);
+    expect(off.patch.gamificationSettings).toMatchObject({ enabled: true, displayMode: 'NAMES', enabledAt: now.toISOString() });
+    // A client whose League has been on since its own date: that date stays.
+    const on = buildBulkPatch(leagueModel, { ...target, gamificationSettings: { enabled: true, enabledAt: '2025-06-01T00:00:00.000Z' } }, ['LEAGUE'], now);
+    expect(on.patch.gamificationSettings).toMatchObject({ displayMode: 'NAMES', enabledAt: '2025-06-01T00:00:00.000Z' });
+    expect(JSON.stringify([off.patch, on.patch])).not.toContain('2024-01-01');
+    // Same switches, other date: nothing to write.
+    const same = buildBulkPatch(leagueModel, { ...target, gamificationSettings: { enabled: true, displayMode: 'NAMES', enabledAt: '2025-06-01T00:00:00.000Z' } }, ['LEAGUE'], now);
+    expect(same.patch).toEqual({});
   });
 
   it('never carries a column outside the three offered', () => {

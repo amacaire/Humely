@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { and, count, desc, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service';
-import { auditLogs, campaigns, emailTemplates, organizationMembers, scenarios, scenarioVersions, users } from '../db/schema';
+import { auditLogs, campaigns, emailTemplates, scenarios, scenarioVersions } from '../db/schema';
 import { escapeHtml, sanitizeTemplateHtmlAllowingStyle } from '../common/html-sanitizer';
 import { compileEmailHtml } from '../common/template-compiler/email-compiler';
 import { collectAssetIds, validateBlockDocument } from '../common/template-compiler/block-schema';
@@ -10,6 +10,7 @@ import { renderPlainTemplate, renderTemplate, SAMPLE_TEMPLATE_VARIABLES } from '
 import { checkTestRecipient, TEST_SUBJECT_PREFIX, testBanner, testLimitReached, testText, wrapEmailDocument } from '../common/template-compiler/email-document';
 import { hashText, plainTextOf, plainTextState, renderBlocksToPlainText } from '../common/template-compiler/plain-text';
 import { EmailService } from '../campaigns/email.service';
+import { allowedTestRecipients } from '../common/test-recipients';
 import { SmtpConfigService } from '../smtp/smtp-config.service';
 import { StudioService } from '../studio/studio.service';
 import { CreateEmailTemplateDto, UpdateEmailTemplateDto } from './dto';
@@ -95,15 +96,6 @@ export class EmailTemplatesService {
   }
 
   /** Who a test message may go to: the author, and the active members of the organisation. */
-  private async allowedTestRecipients(organizationId: string, authorEmail: string): Promise<string[]> {
-    const rows = await this.database.client
-      .select({ email: users.email })
-      .from(organizationMembers)
-      .innerJoin(users, eq(users.id, organizationMembers.userId))
-      .where(and(eq(organizationMembers.organizationId, organizationId), eq(organizationMembers.status, 'ACTIVE')));
-    return [authorEmail, ...rows.map((r) => r.email)];
-  }
-
   /**
    * A real test message, separate from any campaign: sent through the organisation's own SMTP with the transactional path (no tracking
    * pixel, no click rewriting, no phishing-report header, no campaign event), clearly marked as a test, only to the author or a member of
@@ -113,7 +105,7 @@ export class EmailTemplatesService {
     if (!actorPermissions.includes('templates.edit_org') && !actorPermissions.includes('templates.edit_own')) {
       throw new ForbiddenException('Vous n’avez pas le droit d’envoyer un message de test.');
     }
-    const verdict = checkTestRecipient(input.to, await this.allowedTestRecipients(organizationId, actorEmail));
+    const verdict = checkTestRecipient(input.to, await allowedTestRecipients(this.database, organizationId, actorEmail));
     if (!verdict.ok) throw new BadRequestException(verdict.reason);
 
     const since = new Date(Date.now() - 60 * 60 * 1000);

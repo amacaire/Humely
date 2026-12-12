@@ -9,7 +9,7 @@ import { tr, tx, useT } from '../../lib/i18n';
 import { jobSummary, useDirectoryJob } from './useMicrosoftJob';
 import { DIRECTORY_PROVIDERS, directoryMessage, providerOf, type DirectoryConnection } from './directory-providers';
 
-type PickerStatus = 'NEW' | 'ALREADY_IN_HUMELY' | 'REMOVED_IN_HUMELY' | 'SAME_EMAIL_EXISTS' | 'DISABLED' | 'NO_EMAIL';
+type PickerStatus = 'NEW' | 'ALREADY_IN_HUMELY' | 'REMOVED_IN_HUMELY' | 'ERASED' | 'SAME_EMAIL_EXISTS' | 'DISABLED' | 'NO_EMAIL';
 type PickerUser = { externalId: string | null; displayName: string | null; email: string | null; jobTitle: string | null; company: string | null; orgUnitPath?: string | null; status: PickerStatus; importable: boolean };
 type PickerPage = { users: PickerUser[]; nextCursor: string | null };
 
@@ -19,6 +19,8 @@ const STATUS: Record<PickerStatus, { label: string; className: string }> = {
   NEW: { label: tx('Nouveau'), className: 'bg-violet-50 text-violet-700' },
   ALREADY_IN_HUMELY: { label: tx('Déjà dans Humely'), className: 'bg-emerald-50 text-emerald-700' },
   REMOVED_IN_HUMELY: { label: tx('Sera recréé'), className: 'bg-amber-50 text-amber-800' },
+  // Erased at their request (GDPR): never imported again from the directory; adding them by hand stays possible if they come back.
+  ERASED: { label: tx('Données effacées à sa demande'), className: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300' },
   SAME_EMAIL_EXISTS: { label: tx('Adresse déjà présente'), className: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300' },
   DISABLED: { label: tx('Compte désactivé'), className: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400' },
   NO_EMAIL: { label: tx('Pas d’adresse exploitable'), className: 'bg-rose-50 text-rose-700' },

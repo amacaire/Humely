@@ -1,5 +1,5 @@
 import { COMMERCIAL_RULES } from '../commercial/catalog';
-import { buildWholesaleStatement, isPeriod, listPriceCents, periodOf, previousPeriod, wholesaleEligibility, type WholesaleClient } from './wholesale';
+import { buildWholesaleStatement, closablePeriod, statementCsv, isPeriod, listPriceCents, periodOf, previousPeriod, wholesaleEligibility, type WholesaleClient } from './wholesale';
 
 const client = (over: Partial<WholesaleClient> = {}): WholesaleClient => ({ organizationId: 'o', name: 'A', plan: 'pro', billableSeats: 40, seatCap: null, resaleMonthlyCents: null, operating: true, ...over });
 
@@ -127,5 +127,22 @@ describe('portfolio/wholesale — the margin guard (founder decision: a minimum 
     const s = buildWholesaleStatement([client({ organizationId: 'a', name: 'A', plan: 'essentiel', billableSeats: 100 }), client({ organizationId: 'b', name: 'B', plan: 'pro', billableSeats: 100 })], [guardedTier], 'CLIENTS');
     expect(s.lines.find((l) => l.name === 'A')?.guarded).toBe(true);
     expect(s.lines.find((l) => l.name === 'B')?.guarded).toBe(false);
+  });
+});
+
+describe('audit of the Organisation module (2026-12-11)', () => {
+  it('a client named like a formula stays text in the statement CSV', () => {
+    const csv = statementCsv(buildWholesaleStatement([client({ name: '=HYPERLINK("http://evil.example","x")' })], [], 'CLIENTS', 'EUR'), '2026-11');
+    const line = csv.split('\r\n').find((l) => l.includes('HYPERLINK'))!;
+    expect(line.startsWith(`"'=HYPERLINK`)).toBe(true);
+    expect(csv.charCodeAt(0)).toBe(0xfeff);
+  });
+  it('a month can be closed once begun, never ahead', () => {
+    const now = new Date('2026-12-11T10:00:00Z');
+    expect(closablePeriod('2026-11', now)).toBe(true);
+    expect(closablePeriod('2026-12', now)).toBe(true);
+    expect(closablePeriod('2027-01', now)).toBe(false);
+    expect(closablePeriod('2030-06', now)).toBe(false);
+    expect(closablePeriod('nope', now)).toBe(false);
   });
 });

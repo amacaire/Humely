@@ -1,3 +1,4 @@
+import { erasedDirectoryPeople } from '../directory/erased-people';
 import { isSeatLimitError } from '../../commercial/seats';
 import { Injectable, Logger } from '@nestjs/common';
 import { CacheService } from '../../common/cache.service';
@@ -38,7 +39,7 @@ export type JobKind = 'SYNC' | 'IMPORT';
 export type SyncCounts = { fetched: number; created: number; updated: number; linked: number; deactivated: number; skipped: number; missing: number; errors: number; held: number };
 export const emptyCounts = (): SyncCounts => ({ fetched: 0, created: 0, updated: 0, linked: 0, deactivated: 0, skipped: 0, missing: 0, errors: 0, held: 0 });
 
-export type PickerStatus = 'NEW' | 'ALREADY_IN_HUMELY' | 'REMOVED_IN_HUMELY' | 'SAME_EMAIL_EXISTS' | 'DISABLED' | 'NO_EMAIL';
+export type PickerStatus = 'NEW' | 'ALREADY_IN_HUMELY' | 'REMOVED_IN_HUMELY' | 'ERASED' | 'SAME_EMAIL_EXISTS' | 'DISABLED' | 'NO_EMAIL';
 type Actor = { userId: string; email: string };
 /** A job may also be started by the scheduler, which is nobody: no user id. */
 type JobActor = { userId: string | null; email: string };
@@ -244,6 +245,8 @@ export class MicrosoftIntegrationService {
       .from(employees)
       .where(and(eq(employees.organizationId, organizationId), inArray(employees.email, emails)));
     const emailTaken = new Set(sameEmail.filter((row) => !row.externalId).map((row) => row.email));
+    // Erased at their request (opposition list): never offered as « new » again.
+    const erased = await erasedDirectoryPeople(this.database, organizationId, PROVIDER, people.flatMap(({ person }) => (person ? [person] : [])));
 
     return {
       users: people.map(({ raw, person }) => {
@@ -251,6 +254,7 @@ export class MicrosoftIntegrationService {
         const status: PickerStatus =
           active.has(person.externalId) ? 'ALREADY_IN_HUMELY'
           : removed.has(person.externalId) ? 'REMOVED_IN_HUMELY'
+          : erased.has(person.externalId) ? 'ERASED'
           : !person.active ? 'DISABLED'
           : emailTaken.has(person.email) ? 'SAME_EMAIL_EXISTS'
           : 'NEW';
@@ -454,8 +458,11 @@ export class MicrosoftIntegrationService {
       .from(employees)
       .where(and(eq(employees.organizationId, organizationId), eq(employees.externalProvider, PROVIDER), inArray(employees.externalId, people.map((p) => p.externalId))));
     const byExternalId = new Map(linked.map((row) => [row.externalId ?? '', row]));
+    const erased = kind === 'IMPORT' ? await erasedDirectoryPeople(this.database, organizationId, PROVIDER, people) : new Set<string>();
     let seatRefused = 0;
     for (const person of people) {
+      // A person erased at their request is not imported again from the directory, even if selected (decision of 2026-12-11).
+      if (erased.has(person.externalId) && !byExternalId.has(person.externalId)) { counts.skipped += 1; continue; }
       try {
         if (kind === 'SYNC') await this.refreshLinked(organizationId, tenantId, person, byExternalId.get(person.externalId), counts);
         else await this.importSelected(organizationId, tenantId, person, byExternalId.get(person.externalId), counts);
@@ -496,9 +503,9 @@ export class MicrosoftIntegrationService {
     counts.updated += 1;
   }
 
-  /** Import: exactly the selected people. Linking an existing manual person never duplicates them. A GDPR erasure also
-   * removes the directory link (EmployeesService.eraseData), so selecting that person again in a later import creates a
-   * new person, exactly like adding their address by hand; a sync never brings them back. */
+  /** Import: exactly the selected people. Linking an existing manual person never duplicates them. A GDPR erasure removes the directory link
+   * (EmployeesService.eraseData) but leaves fingerprints (opposition list, erasure-keys.ts): an erased person is shown as such in the picker and is
+   * skipped here even if selected (apply()); a sync never brings them back. Adding them by hand stays possible if they really come back. */
   private async importSelected(organizationId: string, tenantId: string, person: DirectoryPerson, row: typeof employees.$inferSelect | undefined, counts: SyncCounts) {
     if (row) {
       if (isErased(row)) { counts.skipped += 1; return; }

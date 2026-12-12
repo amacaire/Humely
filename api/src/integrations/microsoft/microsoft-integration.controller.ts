@@ -11,6 +11,7 @@ import { MicrosoftIntegrationError } from './microsoft-errors';
 import { MAX_IMPORT_SELECTION, MicrosoftIntegrationService } from './microsoft-integration.service';
 import { MicrosoftSyncQueueService } from './microsoft-sync.queue';
 import { microsoftConfig } from './microsoft.config';
+import { WholeOrganizationGuard } from '../../auth/whole-organization.guard';
 import { FeatureGuard, RequireFeature } from '../../commercial/feature.guard';
 
 type Req_ = Request & { user?: AuthenticatedUser; activeSession?: { isPlatformAdmin: boolean } };
@@ -75,7 +76,7 @@ export class MicrosoftIntegrationController {
 
   @Post('connect')
   @RequireFeature('directory.sync')
-  @UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard, WholeOrganizationGuard)
   @RequirePermissions('organization.settings.manage')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   async connect(@Req() req: Req_, @Body() body: ConnectBody) {
@@ -103,7 +104,7 @@ export class MicrosoftIntegrationController {
 
   @Get('connections/:id/users')
   @RequireFeature('directory.sync')
-  @UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard, WholeOrganizationGuard)
   @RequirePermissions('organization.settings.manage')
   async picker(@Req() req: Req_, @Param('id', ParseUUIDPipe) id: string, @Query() query: PickerQuery) {
     try {
@@ -115,7 +116,7 @@ export class MicrosoftIntegrationController {
 
   @Post('connections/:id/import')
   @RequireFeature('directory.sync')
-  @UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard, WholeOrganizationGuard)
   @RequirePermissions('organization.settings.manage')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   async importSelected(@Req() req: Req_, @Param('id', ParseUUIDPipe) id: string, @Body() body: ImportBody) {
@@ -130,7 +131,7 @@ export class MicrosoftIntegrationController {
 
   @Post('connections/:id/sync')
   @RequireFeature('directory.sync')
-  @UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard, WholeOrganizationGuard)
   @RequirePermissions('organization.settings.manage')
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   async sync(@Req() req: Req_, @Param('id', ParseUUIDPipe) id: string) {
@@ -146,7 +147,7 @@ export class MicrosoftIntegrationController {
   /** Automatic sync of one directory: on/off and how often. */
   @Patch('connections/:id/auto-sync')
   @RequireFeature('directory.sync')
-  @UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard, WholeOrganizationGuard)
   @RequirePermissions('organization.settings.manage')
   async autoSync(@Req() req: Req_, @Param('id', ParseUUIDPipe) id: string, @Body() body: AutoSyncBody) {
     try {
@@ -168,7 +169,7 @@ export class MicrosoftIntegrationController {
   }
 
   @Delete('connections/:id')
-  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard, WholeOrganizationGuard)
   @RequirePermissions('organization.settings.manage')
   async disconnect(@Req() req: Req_, @Param('id', ParseUUIDPipe) id: string) {
     try {

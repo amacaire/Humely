@@ -243,7 +243,7 @@ export default function CourseEmailSettingsPage() {
 
             <div id="emails-test">
               <h3 className="text-[15px] font-semibold text-slate-950 dark:text-slate-100">{t('Envoyer un e-mail de test')}</h3>
-              <p className="mt-1 text-[13px] leading-5 text-slate-600 dark:text-slate-400">{variant === 'invitation' ? t('Envoie l’invitation telle qu’elle est à l’écran, même non enregistrée, par le serveur d’envoi de votre organisation.') : t('Envoie le rappel tel qu’il est à l’écran, même non enregistré, par le serveur d’envoi de votre organisation.')}</p>
+              <p className="mt-1 text-[13px] leading-5 text-slate-600 dark:text-slate-400">{variant === 'invitation' ? t('Envoie l’invitation telle qu’elle est à l’écran, même non enregistrée, par le serveur d’envoi de votre organisation.') : t('Envoie le rappel tel qu’il est à l’écran, même non enregistré, par le serveur d’envoi de votre organisation.')} {t('Il ne peut partir que vers vous-même ou un membre de l’organisation.')}</p>
               <div className="mt-3 flex flex-wrap items-start gap-2">
                 <div className="min-w-0 flex-1 basis-72">
                   <label htmlFor="emails-test-to" className="sr-only">{t('Adresse qui recevra l’e-mail de test')}</label>

@@ -1,5 +1,5 @@
 import type { CourseDocument } from '../training/course-content';
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { copyFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -13,7 +13,7 @@ import { PageTemplatesService } from '../page-templates/page-templates.service';
 import { ScenariosService } from '../scenarios/scenarios.service';
 import { TrainingService } from '../training/training.service';
 import { reasonOf } from './bulk-actions';
-import { loadAccess } from './portfolio-access';
+import { MFA_REQUIRED_MESSAGE, loadAccess } from './portfolio-access';
 import { applyScope, type Scope } from './portfolio-scope';
 import { PortfolioBulkService, ok, refused, skipped, type Actor, type BulkRun, type OrgContext, type OrgVerdict } from './portfolio-bulk.service';
 import {
@@ -60,6 +60,7 @@ export class PortfolioLibraryService {
     const { byId } = await loadAccess(this.database, userId, [sourceOrganizationId]);
     const access = byId.get(sourceOrganizationId);
     if (!access) throw new NotFoundException('Organisation introuvable.');
+    if (access.mfaBlocked) throw new ForbiddenException({ code: 'MFA_SETUP_REQUIRED', message: MFA_REQUIRED_MESSAGE });
     return access;
   }
 

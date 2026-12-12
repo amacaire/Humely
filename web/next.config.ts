@@ -60,6 +60,25 @@ const revealPageCsp = [tokenPageCsp, 'frame-src https://www.youtube-nocookie.com
 // domain) or Vimeo in an isolated frame. The other personal-link pages (simulations, portal, league…) keep the narrower policy above.
 const coursePageCsp = [tokenPageCsp, `media-src 'self' blob: ${apiOrigin}${devApi}`, 'frame-src https://www.youtube-nocookie.com https://player.vimeo.com'].join('; ');
 
+// The public guided tour (/demo/simulation), framed by the marketing page: the product's components with fictional data, built in advance
+// (web/scripts/simulation-tour-data.ts). It needs nothing from the outside — so it is allowed nothing: `connect-src 'self'` keeps the API out
+// of reach (no session, no data, no call, even by mistake), `form-action 'none'` keeps the simulated login forms inert even if the page's own
+// interception failed, and only this site may frame it.
+const tourCsp = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ''}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  `connect-src 'self'${dev ? ' ws:' : ''}`,
+  // The lesson's explainer video, played only when pressed, from the privacy-enhanced domain — as on the real /s page.
+  "frame-src 'self' https://www.youtube-nocookie.com",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'none'",
+  "frame-ancestors 'self'",
+].join('; ');
+
 const nextConfig: NextConfig = {
   // NEXT_OUTPUT=standalone only for the container images (web/Dockerfile): a self-contained server, traced from the monorepo
   // root (dependencies are hoisted there). Unset, `next dev` / `next build` behave exactly as before.
@@ -106,6 +125,16 @@ const nextConfig: NextConfig = {
           { key: 'X-Robots-Tag', value: 'noindex' },
         ],
       })),
+      {
+        source: '/demo/:path*',
+        headers: [
+          { key: 'Content-Security-Policy', value: tourCsp },
+          { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
+      },
       // The public password tester: a secret is typed in this page, so it gets the tight policy above. The page carries no secret itself
       // (the visitor's input never leaves the browser), so it stays cacheable and indexable.
       {

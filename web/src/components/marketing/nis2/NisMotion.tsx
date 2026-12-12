@@ -53,18 +53,18 @@ export function NisMotion() {
       /* ---------- Article 21 board ---------- */
       const board = document.querySelector('[data-measures]');
       if (board) {
-        const tl = gsap.timeline({ scrollTrigger: { trigger: board, start: 'top 78%', once: true } });
+        const tl = gsap.timeline({ scrollTrigger: { trigger: board, start: 'top 78%' } });
         tl.from(board.querySelectorAll('[data-measure]'), { opacity: 0, y: 18, duration: 0.6, stagger: 0.05, ease: 'power3.out' })
           .from(board.querySelectorAll('[data-measure-mark]'), { opacity: 0, x: -8, duration: 0.45, stagger: 0.08, ease: 'power2.out' }, '-=0.2');
       }
 
       /* ---------- Ladder and calendar ---------- */
       gsap.utils.toArray<HTMLElement>('[data-ladder]').forEach((l) => {
-        gsap.from(l.querySelectorAll('[data-rung]'), { opacity: 0, y: 16, duration: 0.6, stagger: 0.16, ease: 'power3.out', scrollTrigger: { trigger: l, start: 'top 78%', once: true } });
+        gsap.from(l.querySelectorAll('[data-rung]'), { opacity: 0, y: 16, duration: 0.6, stagger: 0.16, ease: 'power3.out', scrollTrigger: { trigger: l, start: 'top 78%' } });
       });
       const tlEl = document.querySelector('[data-timeline]');
       if (tlEl) {
-        const tl = gsap.timeline({ scrollTrigger: { trigger: tlEl, start: 'top 78%', once: true } });
+        const tl = gsap.timeline({ scrollTrigger: { trigger: tlEl, start: 'top 78%' } });
         tl.fromTo(tlEl.querySelector('[data-timeline-line]'), { scaleY: 0 }, { scaleY: 1, duration: 1.4, ease: 'power2.inOut' })
           .from(tlEl.querySelectorAll('[data-tl-item]'), { opacity: 0, x: -10, duration: 0.5, stagger: 0.18, ease: 'power2.out' }, 0.1);
       }

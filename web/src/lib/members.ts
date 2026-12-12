@@ -7,6 +7,8 @@ const RANK: Record<MemberRole, number> = { OWNER: 3, ADMIN: 2, ANALYST: 1 };
 
 /** Mirror of the API's hierarchy rule: nobody acts on a member ranked above them (an ADMIN never on an OWNER). */
 export const canActOn = (actor: MemberRole | undefined, target: MemberRole): boolean => (actor ? RANK[actor] >= RANK[target] : false);
+/** Taking the OWNER or ADMIN status away — a demotion or a removal — needs « Gérer les rôles », like conferring it (the API enforces it too, rule of 2026-12-11). */
+export const mayEndElevated = (target: MemberRole, canManageRoles: boolean): boolean => target === 'ANALYST' || canManageRoles;
 
 export type InvitationState = 'PENDING' | 'EXPIRED';
 export type InvitationRow = { id: string; email: string; role: MemberRole; customRoleId: string | null; state: InvitationState; invitedByName: string; expiresAt: string; lastSentAt: string; sendCount: number; canResend: boolean };

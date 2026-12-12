@@ -21,7 +21,7 @@ const ROLE_ICON: Record<Role, typeof Crown> = { OWNER: Crown, ADMIN: ShieldCheck
  * Changing the role resets adjustments on purpose: adjustments are relative to a role, and carrying
  * them over silently to a different role is exactly the kind of surprise this screen exists to avoid.
  */
-export function AccessEditor({ catalog, customRoles, value, onChange, canManageRoles, canManagePermissions, myPermissions, readOnly }: {
+export function AccessEditor({ catalog, customRoles, value, onChange, canManageRoles, canManagePermissions, myPermissions, readOnly, savedRole }: {
   catalog: Catalog;
   customRoles: CustomRole[];
   value: AccessValue;
@@ -30,6 +30,8 @@ export function AccessEditor({ catalog, customRoles, value, onChange, canManageR
   canManagePermissions: boolean;
   myPermissions: Set<string>;
   readOnly?: boolean;
+  /** The person's role as saved: taking OWNER or ADMIN away needs « Gérer les rôles » too (absent when inviting). */
+  savedRole?: Role;
 }) {
   const t = useT();
   const baseline = baselineOf(value.choice, catalog, customRoles);
@@ -66,6 +68,9 @@ export function AccessEditor({ catalog, customRoles, value, onChange, canManageR
   };
 
   const holdsAll = (keys: string[]) => keys.every((k) => myPermissions.has(k));
+  // An OWNER or ADMIN without the key: every other choice would take that status away.
+  const keepsElevated = savedRole !== undefined && savedRole !== 'ANALYST' && !canManageRoles;
+  const leaveReason = keepsElevated ? (savedRole === 'OWNER' ? t('Retirer le rôle Propriétaire nécessite le droit « Gérer les rôles »') : t('Retirer le rôle Administrateur nécessite le droit « Gérer les rôles »')) : null;
 
   return (
     <div className="space-y-6">
@@ -73,11 +78,11 @@ export function AccessEditor({ catalog, customRoles, value, onChange, canManageR
         <h2 className="text-base font-semibold text-slate-950 dark:text-slate-100">{t('Rôle')}</h2>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{t('Le rôle définit ce que la personne peut faire. C’est souvent le seul choix nécessaire.')}</p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {(['ANALYST', 'ADMIN', 'OWNER'] as Role[]).map((r) => roleCard(r, t(ROLE_LABEL[r]), t(ROLE_DESCRIPTION[r]), ROLE_ICON[r], r !== 'ANALYST' && !canManageRoles ? t('Nécessite le droit « Gérer les rôles »') : null))}
+          {(['ANALYST', 'ADMIN', 'OWNER'] as Role[]).map((r) => roleCard(r, t(ROLE_LABEL[r]), t(ROLE_DESCRIPTION[r]), ROLE_ICON[r], r !== 'ANALYST' && !canManageRoles ? t('Nécessite le droit « Gérer les rôles »') : r !== savedRole ? leaveReason : null))}
           {customRoles.map((cr) => {
             const s = summarize(catalog.catalog, new Set(cr.permissions));
             const description = s.manage.length ? t('Gère : {list}', { list: names(s.manage) }) : s.view.length ? t('Consulte : {list}', { list: names(s.view) }) : t('Aucun droit pour l’instant');
-            const reason = !canManagePermissions ? t('Nécessite le droit « Gérer les permissions »') : !holdsAll(cr.permissions) ? t('Contient des droits que vous n’avez pas') : null;
+            const reason = leaveReason ?? (!canManagePermissions ? t('Nécessite le droit « Gérer les permissions »') : !holdsAll(cr.permissions) ? t('Contient des droits que vous n’avez pas') : null);
             return roleCard(`custom:${cr.id}`, cr.name, description, Sparkles, reason);
           })}
         </div>

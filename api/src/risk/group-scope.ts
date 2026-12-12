@@ -5,7 +5,8 @@
  *    measured on fewer people than the threshold, its figure is hidden everywhere, so the recommendation is too. Recommendations that do not quote a behaviour's
  *    score (pending trainings, stale data, progress) are untouched.
  *  - An event marker on a group's curve says « this happened to the group ». A campaign counts for a group only when at least `min` of its members received it
- *    (fewer would point at those people), and measured interventions are summed by day only when at least `min` people stand behind the day's figure.
+ *    (fewer would point at those people), and measured interventions are summed by day only when at least `min` people stand behind the day's figure — on the
+ *    organisation's curve too (groupInterventionMarkers is applied to both since the audit of 2026-12-10).
  */
 
 import type { BehaviorKey } from './engine/behaviors';
@@ -33,7 +34,7 @@ export function groupCampaignMarkers(rows: CampaignParticipation[], minGroupSize
 
 export type InterventionDay = { date: string; people: number; totalReduction: number };
 
-/** A day of measured interventions is a marker for the group only when `min` people or more stand behind its average. */
+/** A day of measured interventions is a marker (of a group, or of the organisation) only when `min` people or more stand behind its average. */
 export function groupInterventionMarkers(days: InterventionDay[], minGroupSize: number): Array<{ date: string; people: number; totalReduction: number }> {
   return days.filter((d) => d.people >= minGroupSize);
 }

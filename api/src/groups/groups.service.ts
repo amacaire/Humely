@@ -68,7 +68,9 @@ export class GroupsService {
 
   /** Creates the group and, when `employeeIds` is given, its first members in the same request. Foreign / erased ids are ignored.
    * With `departmentRule`, it is an automatic group instead: its members are everyone of that department, now and later. */
-  async create(organizationId: string, name: string, employeeIds: string[] = [], departmentRule?: string | null, actorEmail?: string) {
+  /** `scopedIds` (null = unrestricted): the people a member limited to some groups may act on. Anybody else named in `employeeIds` is left out, exactly
+   * like an id of another organisation (audit of 2026-12-10: they used to be added, with an entry in their history). */
+  async create(organizationId: string, name: string, employeeIds: string[] = [], departmentRule?: string | null, actorEmail?: string, scopedIds: string[] | null = null) {
     await this.assertNameFree(organizationId, name);
     const rule = normalizeDepartment(departmentRule);
     if (departmentRule !== undefined && departmentRule !== null && !rule) throw new BadRequestException('Indiquez le département du groupe automatique.');
@@ -82,11 +84,13 @@ export class GroupsService {
     const [created] = await uniquely(() => this.database.client.insert(groups).values({ organizationId, name }).returning());
 
     let memberCount = 0;
-    if (employeeIds.length > 0) {
+    const allowed = scopedIds === null ? null : new Set(scopedIds);
+    const named = [...new Set(employeeIds)].filter((id) => allowed === null || allowed.has(id));
+    if (named.length > 0) {
       const valid = await this.database.client
         .select({ id: employees.id })
         .from(employees)
-        .where(and(eq(employees.organizationId, organizationId), isNull(employees.deletedAt), inArray(employees.id, [...new Set(employeeIds)])));
+        .where(and(eq(employees.organizationId, organizationId), isNull(employees.deletedAt), inArray(employees.id, named)));
       if (valid.length > 0) {
         await this.database.client.insert(employeeGroups).values(valid.map((e) => ({ employeeId: e.id, groupId: created.id }))).onConflictDoNothing();
         await this.history.record(valid.map((e) => ({ organizationId, employeeId: e.id, action: 'GROUPS_CHANGED' as const, source: 'USER' as const, actorEmail, changes: { groupsAdded: [{ id: created.id, name: created.name }] } })));

@@ -47,6 +47,10 @@ export function AddEmployeeDialog({ open, onClose, groups }: { open: boolean; on
   // The departments that really exist: people are in them, or an automatic group follows them.
   const { data: inUse = [], isLoading: departmentsLoading } = useQuery<Department[]>({ queryKey: ['employees', 'departments'], queryFn: () => apiFetch('/employees/departments'), enabled: open, staleTime: 60_000 });
   const known = useMemo(() => knownDepartments(inUse, groups), [inUse, groups]);
+  // A member limited to some groups adds people INTO those groups (the server enforces it): say where the person will land, before the click.
+  const { data: placement } = useQuery<{ limited: boolean; groups: Array<{ id: string; name: string; automatic: boolean }> }>({ queryKey: ['employees', 'placement'], queryFn: () => apiFetch('/employees/placement'), enabled: open, staleTime: 60_000 });
+  const scopeGroups = placement?.limited ? placement.groups : [];
+  const onlyGroup = scopeGroups.length === 1 && !scopeGroups[0].automatic ? scopeGroups[0] : null;
 
   const missing = missingFields({ firstName, lastName, email });
   const ready = missing.length === 0;
@@ -76,18 +80,19 @@ export function AddEmployeeDialog({ open, onClose, groups }: { open: boolean; on
     mutationFn: () => {
       const typed = matchDepartment(department, known);
       const stored = typed.kind === 'empty' ? '' : typed.canonical;
-      return apiFetch<{ restored?: boolean }>('/employees', { method: 'POST', body: JSON.stringify({ email: extractEmail(email), firstName: firstName.trim(), lastName: lastName.trim(), groupIds, ...(stored ? { department: stored } : {}) }) });
+      return apiFetch<{ restored?: boolean; placedIn?: string | null }>('/employees', { method: 'POST', body: JSON.stringify({ email: extractEmail(email), firstName: firstName.trim(), lastName: lastName.trim(), groupIds, ...(stored ? { department: stored } : {}) }) });
     },
     onSuccess: (created) => {
       const name = `${firstName.trim()} ${lastName.trim()}`;
+      const said = created?.restored ? t('{name} est de retour, avec son historique.', { name }) : created?.placedIn ? t('{name} a rejoint votre organisation, dans le groupe « {group} ».', { name, group: created.placedIn }) : t('{name} a rejoint votre organisation.', { name });
       void queryClient.invalidateQueries({ queryKey: ['employees'] });
       void queryClient.invalidateQueries({ queryKey: ['groups'] });
       reset();
       if (another) {
-        setAdded(created?.restored ? t('{name} est de retour, avec son historique.', { name }) : t('{name} a rejoint votre organisation.', { name }));
+        setAdded(said);
         requestAnimationFrame(() => firstNameRef.current?.focus());
       } else {
-        toast.success(created?.restored ? t('{name} est de retour, avec son historique.', { name }) : t('{name} a rejoint votre organisation.', { name }));
+        toast.success(said);
         onClose();
       }
     },
@@ -173,6 +178,15 @@ export function AddEmployeeDialog({ open, onClose, groups }: { open: boolean; on
             <DepartmentCombobox id="add-department" value={department} onChange={setDepartment} known={known} loading={departmentsLoading} />
           </Field>
           {manualGroups.length > 0 && <GroupPicker groups={manualGroups} selected={groupIds} onToggle={toggle} onClear={() => setGroupIds([])} />}
+          {placement?.limited && (
+            <p role="note" className="rounded-lg bg-violet-50 px-3 py-2 text-[13px] leading-5 text-violet-900 dark:bg-violet-500/10 dark:text-violet-200">
+              {onlyGroup
+                ? t('Votre accès est limité au groupe « {group} » : la personne y sera ajoutée.', { group: onlyGroup.name })
+                : scopeGroups.length > 0
+                  ? t('Votre accès est limité à certains groupes : placez la personne dans l’un d’eux ({groups}).', { groups: scopeGroups.map((g) => g.name).join(', ') })
+                  : t('Votre accès ne couvre aucun groupe : vous ne pouvez pas ajouter de personne.')}
+            </p>
+          )}
         </section>
 
         <ArrivalCoursesNotice people={1} />

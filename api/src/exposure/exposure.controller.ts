@@ -13,6 +13,8 @@ import { AuthenticatedUser, TenantService } from '../tenant/tenant.service';
 import { ExposureQueueService } from './exposure-queue.service';
 import { ExposureService } from './exposure.service';
 import { FeatureGuard, RequireFeature } from '../commercial/feature.guard';
+import { loadScopedEmployeeIds } from '../employees/employee-scope';
+import { individualAccessOf, type IndividualAccess } from '../risk/individual-access';
 
 type Req_ = Request & { user?: AuthenticatedUser };
 
@@ -38,27 +40,34 @@ export class ExposureController {
     private readonly database: DatabaseService,
   ) {}
 
-  private async canSeeIndividuals(req: Req_, organizationId: string) {
-    if (req.user!.isPlatformAdmin) return true;
-    return (await loadEffectivePermissions(this.database, req.user!.sub, organizationId)).includes('risk.individual.view');
+  /** The individual permission AND the group scope of the membership — the same rule as the rest of Human Risk (risk/individual-access.ts). */
+  private async individualAccess(req: Req_, organizationId: string): Promise<IndividualAccess> {
+    const isPlatformAdmin = Boolean(req.user!.isPlatformAdmin);
+    const permissions = isPlatformAdmin ? [] : await loadEffectivePermissions(this.database, req.user!.sub, organizationId);
+    return individualAccessOf({ hasIndividualPermission: permissions.includes('risk.individual.view'), isPlatformAdmin, scopedIds: await loadScopedEmployeeIds(this.database, req.user!.sub, organizationId) });
   }
 
   @Get('overview')
   @RequirePermissions('risk.view')
   async overview(@Req() req: Req_) {
     const organizationId = this.tenant.requireTenantId(req.user);
-    return this.exposure.overview(organizationId, await this.canSeeIndividuals(req, organizationId));
+    // The counts are about the whole organisation: exact small ones only for a reader who may see every named person of it.
+    const access = await this.individualAccess(req, organizationId);
+    return this.exposure.overview(organizationId, access.exactCounts, access.canSeeIndividuals);
   }
 
   @Get('employees')
   @RequirePermissions('risk.individual.view')
   async employees(@Req() req: Req_, @Query('level') level?: string, @Query('search') search?: string, @Query('page') page?: string, @Query('limit') limit?: string) {
     const organizationId = this.tenant.requireTenantId(req.user);
-    const result = await this.exposure.list(organizationId, { level, search, page: toInt(page), limit: toInt(limit) });
+    // A member limited to some groups reads the people of those groups only (the people list of Human Risk does the same).
+    const { scopedIds } = await this.individualAccess(req, organizationId);
+    const result = await this.exposure.list(organizationId, { level, search, page: toInt(page), limit: toInt(limit), scopedIds });
     // Named people and the leaks tied to their address: a consultation of nominative data, recorded like the people list of Human Risk (who, when, how many — never a name or a search text).
     const count = (result as { items?: unknown[] }).items?.length ?? 0;
-    await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'EXPOSURE_INDIVIDUAL_LIST_VIEWED', resourceType: 'exposure_list', metadata: { resultCount: count, filters: { level, search: Boolean(search) }, page: toInt(page) ?? 1 } });
-    return result;
+    await this.audit.record({ organizationId, actorEmail: req.user!.email, action: 'EXPOSURE_INDIVIDUAL_LIST_VIEWED', resourceType: 'exposure_list', metadata: { resultCount: count, filters: { level, search: Boolean(search) }, page: toInt(page) ?? 1, scoped: scopedIds !== null } });
+    // The list holds the reader's groups only; the counts of the page are the whole organisation's. The screen says so, from this flag.
+    return { ...result, limitedToGroups: scopedIds !== null };
   }
 
   /** Turning it on sends the employees' e-mail addresses to a third party: it needs the organisation-settings permission AND an explicit acknowledgement. */

@@ -572,9 +572,15 @@ export const employees = pgTable(
     department: varchar('department', { length: 255 }),
     // Google Workspace organisational unit (`orgUnitPath`, e.g. "/Ventes/Paris"). Read from the directory only; null for everyone else.
     orgUnitPath: varchar('org_unit_path', { length: 255 }),
+    // Opposition list of an ERASED person (employees/erasure-keys.ts): one-way fingerprints, salted with the organisation, of their address and of
+    // their directory identity. Null for everyone else. The directory picker shows such a person as erased and never imports them again.
+    erasedEmailHash: varchar('erased_email_hash', { length: 64 }),
+    erasedDirectoryHash: varchar('erased_directory_hash', { length: 64 }),
   },
   (table) => [
     uniqueIndex('employees_org_email_idx').on(table.organizationId, table.email),
+    index('employees_erased_email_idx').on(table.organizationId, table.erasedEmailHash).where(sql`${table.erasedEmailHash} is not null`),
+    index('employees_erased_directory_idx').on(table.organizationId, table.erasedDirectoryHash).where(sql`${table.erasedDirectoryHash} is not null`),
     // Trigram indexes (pg_trgm) for the "contains" search of the Employees page (ILIKE '%…%' on these four columns), which
     // otherwise reads the whole table — noticeable from a few tens of thousands of people. Terms under 3 characters still scan.
     index('employees_first_name_trgm_idx').using('gin', table.firstName.op('gin_trgm_ops')),

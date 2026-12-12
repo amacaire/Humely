@@ -34,7 +34,9 @@ export class GroupsController {
   @RequirePermissions('groups.create')
   async create(@Req() req: Request & { user?: AuthenticatedUser }, @Body() body: CreateGroupDto) {
     const organizationId = this.tenantService.requireTenantId(req.user);
-    const group = await this.groupsService.create(organizationId, body.name, body.employeeIds, body.departmentRule, req.user!.email);
+    // People named by a member limited to some groups are taken from those groups only (like every bulk action on people).
+    const scopedIds = body.employeeIds?.length ? await loadScopedEmployeeIds(this.database, req.user!.sub, organizationId) : null;
+    const group = await this.groupsService.create(organizationId, body.name, body.employeeIds, body.departmentRule, req.user!.email, scopedIds);
     await this.audit.record({
       organizationId,
       actorEmail: req.user!.email,

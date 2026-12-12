@@ -135,6 +135,65 @@ Audit de la page `/mon-espace` réalisé, puis corrections appliquées et vérif
 
 ## Dernière tâche réalisée
 
+### Visite guidée sur /produits/simulation (2026-12-12)
+
+Nouvelle section « Visite guidée » (après « Pourquoi simuler »), en dev, non commitée. Elle remplace le déroulé en captures « Comment ça se passe » (mêmes six étapes, statiques).
+- **Ce que fait le visiteur** : six chapitres (Scénario, Destinataires, Envoi, Réception, Leçon, Résultats) dans l'application elle-même : vrai assistant de campagne, vrai sélecteur de scénarios, boîte de réception (illustration) avec le vrai e-mail, fausse page de connexion, vraie expérience après le clic (quiz compris), vrai rapport de campagne et son PDF d'exemple. Navigation libre, recommencer, guide contextuel.
+- **Architecture** : document isolé `/demo/simulation` dans un cadre ; données générées par `web/scripts/simulation-tour-data.ts` avec les moteurs purs de l'API (6 scénarios réels, organisation fictive « Exemple SAS »). Détail : `TECHNICAL_DECISIONS.md` (« Vitrine Simulation : visite guidée »).
+- **Tests** : navigateur 175/175 sur 5 écrans, page 15/15, démo éditeur 72/72, Vitest 1826 (2 échecs i18n connus, inchangés), Jest événements 14/14, tsc web et API. Application réelle revérifiée avec une organisation jetable (effacée).
+- **Reste** : reconstruire l'image `admin-web` pour voir les 2 indicateurs de la visite ; relancer le générateur après tout changement d'un scénario, du moteur pédagogique, des règles du rapport ou des rendus.
+
+### Démonstration de l'éditeur sur /produits/simulation (2026-12-12)
+
+Section « Créer » : l'éditeur se teste sans compte, en dev, non commité.
+- **Ce que fait le visiteur** : choisir une situation (facture, document partagé, alerte), saisir son entreprise et un prénom, choisir une couleur, passer de l'ordinateur au téléphone et de l'édition à la réception, cliquer un bloc. Les rendus sont ceux du vrai moteur, générés par un script.
+- **Conversion** : le bouton « Créer le mien » ouvre l'inscription préremplie, et deux nouveaux événements de mesure suivent l'usage.
+- **Défaut corrigé en route** : le sanitiseur supprimait le trait des séparateurs dans tous les e-mails.
+- **Tests** : navigateur 72/72 (ordinateur, tablette, téléphone tactile, animations réduites), page entière 15/15, Vitest 8 et Jest +2. Smoke principal : 1 087 réussis / 20 échecs, tous connus.
+
+
+### Audit du module Organisation (2026-12-11)
+
+Rapport : `docs/audits/AUDIT_ORGANISATION_HUMELY.md`. L'URL `/organization` n'existe pas : le module audité est `/organizations`, la console multi-organisations (14 routes web, 71 routes API). 8 défauts corrigés en dev, non commités :
+- O1 : la console contournait la MFA exigée par un client (lecture de l'équipe, suspension, partage) ;
+- O7 : l'import par l'API partenaire ignorait le périmètre de groupes ;
+- O6 : SSRF des webhooks par adresse IPv6 hexadécimale et nouvelle résolution DNS ;
+- O2 : date d'activation de la Ligue copiée depuis un modèle ;
+- O4 : formules dans le CSV de facturation de gros ;
+- O3 : nom d'expéditeur du cabinet sans le droit requis ;
+- O5 : clôture d'un mois futur ;
+- O8 : débordement de la fiche client à 390 px.
+
+Tests : `api/test/organization-audit-smoke.mjs` 61/61, navigateur 30/30, Jest 2 652, smokes Configuration 92/92, droits 62/62, Ligue 46/46, Employés 91/91 ; smoke principal 1 085/22, soit 1 écart avec la référence, sur le journal d'un import : non reproduit isolément, probablement un refus pour débit. Mesure : `api/test/organization-perf-check.mjs` (30 clients, toutes les lectures sous la seconde).
+
+
+### Audit de la Configuration de l'organisation (2026-12-11)
+
+Rapport : `docs/audits/AUDIT_CONFIGURATION_HUMELY.md`. 34 routes (27 pages et 7 redirections). 5 défauts corrigés en dev, non commités :
+- S4 : un enregistrement partiel remettait les autres réglages à zéro (conservation RGPD effacée), cause globale des DTO corrigée dans le pipe ;
+- S6 : prise de contrôle d'un compte mieux doté par changement d'adresse ;
+- S3 : e-mail de test de formation vers n'importe quelle adresse (relais) ;
+- S5 : assistant IA réactivé par un enregistrement partiel ;
+- S2 : 500 sur des noms trop longs.
+
+Tests : `api/test/settings-audit-smoke.mjs` 89/89, navigateur 27 pages × 2 tailles et analyste, Jest 2 635, smoke principal identique à la référence (1 086 / 21), smokes Employés 91/91, Ligue 46/46 et Risque humain 53/53. Mesure : `api/test/settings-perf-check.mjs`, toutes les lectures sous 100 ms. Règle S1 appliquée le même jour à la demande : rétrograder ou retirer un ADMIN ou un OWNER exige « Gérer les rôles » (smoke 92/92, `rbac-smoke` 62/62, navigateur 13/13, Jest 2 637).
+
+
+### Audit de la Cyber League (2026-12-11)
+
+Rapport : `docs/audits/AUDIT_CYBER_LEAGUE_HUMELY.md`. 3 défauts reproduits puis corrigés en dev, non commités : une mise à jour partielle des réglages réactivait la Ligue ; un responsable limité à des groupes envoyait le récapitulatif à toute l'organisation ; logo cassé dans l'aperçu du récapitulatif. Plafond hebdomadaire sous concurrence : non reproduit (2 × 10 confirmations simultanées). Tests : `api/test/league-audit-smoke.mjs` 46/46 (41/45 avant), navigateur 9 pages 22/22, Jest 2 623.
+
+
+### Audit du module Employés (2026-12-10 / 11)
+
+Rapport : `docs/audits/AUDIT_EMPLOYES_HUMELY.md`. 7 défauts reproduits puis corrigés en dev, non commités : périmètre de groupe contourné par « Ajouter un employé » (restauration), par l'import et par la création d'un groupe ; export RGPD qui contournait les permissions Simulations/Formation ; 500 sur des identifiants mal formés ; import de 2 000 lignes en 18,5 s (désormais 2,4 s). Tests : `api/test/employees-audit-smoke.mjs` 70/70 (56 avant), smokes Employés existants 56/56 et 91/91, Jest 2 604, navigateur 7 pages + parcours d'import. Mesure : `api/test/employees-perf-check.mjs`. Règles métier tranchées le 2026-12-11 (§J) : placement des nouvelles personnes d'un membre restreint dans ses groupes, liste d'opposition des personnes effacées (migration additive 0116, appliquée en dev), annuaires réservés aux accès à toute l'organisation. Smoke Google contre le faux Google : 73/73.
+
+
+### Audit du module Risque humain (2026-12-10)
+
+Rapport : `docs/audits/AUDIT_RISQUE_HUMAIN_HUMELY.md` ; décisions : `TECHNICAL_DECISIONS.md` (« Module Risque humain : audit… »). 10 défauts reproduits puis corrigés en dev, non commités : 4 fuites de confidentialité internes à l'organisation (interventions et fuites nominatives hors périmètre de groupe, effectifs exacts pour un membre restreint, résultat individuel sur la courbe de l'organisation), la file de recalcul bloquée après un échec, une intervention orpheline après le retrait d'un cours, trois chiffres faux (repères limités à 50 lignes, personnes supprimées comptées, arrondi du filtre « se former ») et un débordement à 390 px. Tests : `api/test/risk-audit-smoke.mjs` (55, 44 avant), `risk-refonte-smoke.mjs` 61/61, `training-audit-smoke.mjs` 49/49, Jest 2 597, navigateur 9 pages. Mesure : `api/test/risk-perf-check.mjs` (2 000 personnes : calcul 5,9 s, lectures < 1,3 s). Suites décidées le jour même : orphelin de dev nettoyé ; agrégats d'organisation gardés pour un membre restreint, ses listes le disent (`limitedToGroups`) ; `GET /risk/interventions` supprimée.
+
+
 **Galeries « Pages de simulation » (/page-templates) et « Modèles d'e-mails » (/email-templates) refaites (2026-11-22, non commité), un seul composant configuré.** Cartes centrées sur la page réelle (3 colonnes), barre d'outils lisible (portées avec nombres, favoris, catégories en pastilles ou liste), aperçu navigable, états vide/erreur/chargement, favoris persistés (mécanisme existant). Aucun changement d'API. Détail : `TECHNICAL_DECISIONS.md` (« Galerie Pages de simulation »).
 
 **Bibliothèque de modèles /campaigns/library refaite (2026-11-22, non commité).** Cartes centrées sur l'e-mail réel (miniature, expéditeur, objet), filtres lisibles, favoris de scénarios (persistés, nouveau `kind` côté API), aperçu navigable, états vide/erreur/chargement. 3 ajouts d'API additifs. Détail : `TECHNICAL_DECISIONS.md` (« Bibliothèque de modèles de campagnes »).

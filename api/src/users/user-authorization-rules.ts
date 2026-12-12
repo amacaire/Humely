@@ -21,10 +21,25 @@ export function selfTargetViolation(actorSub: string, targetId: string, changing
 
 /** Assigning OWNER/ADMIN is itself a permission-system decision (it hands out every default
  * permission for that role), so it requires the same key as editing permissions directly —
- * otherwise a plain "users.edit" grant would be a backdoor into full admin access. */
-export function roleChangeViolation(actor: ActingUser, role: Role): string | null {
-  if (ELEVATED_ROLES.has(role) && !actor.permissions.includes('administration.roles.manage')) {
-    return 'Seul un titulaire de « Gérer les rôles » peut attribuer le rôle OWNER ou ADMIN.';
+ * otherwise a plain "users.edit" grant would be a backdoor into full admin access. Taking that
+ * status AWAY is the same decision (product rule of 2026-12-11): without the key, an ADMIN could
+ * push their fellow ADMINs aside. `currentRole` is the target's role before the change (absent for
+ * an invitation, where nothing is taken away). */
+export function roleChangeViolation(actor: ActingUser, role: Role, currentRole?: Role): string | null {
+  const touchesElevated = ELEVATED_ROLES.has(role) || (currentRole !== undefined && currentRole !== role && ELEVATED_ROLES.has(currentRole));
+  if (touchesElevated && !actor.permissions.includes('administration.roles.manage')) {
+    return currentRole !== undefined && ELEVATED_ROLES.has(currentRole) && !ELEVATED_ROLES.has(role)
+      ? 'Seul un titulaire de « Gérer les rôles » peut retirer le rôle Propriétaire ou Administrateur.'
+      : 'Seul un titulaire de « Gérer les rôles » peut attribuer le rôle OWNER ou ADMIN.';
+  }
+  return null;
+}
+
+/** Removing an OWNER or ADMIN from the organisation ends that status too, so it needs the same key
+ * as demoting them (`roleChangeViolation`) — otherwise removal would be the way around the rule. */
+export function elevatedRemovalViolation(actor: ActingUser, targetRole: Role): string | null {
+  if (ELEVATED_ROLES.has(targetRole) && !actor.permissions.includes('administration.roles.manage')) {
+    return 'Seul un titulaire de « Gérer les rôles » peut retirer un administrateur ou un propriétaire de l’organisation.';
   }
   return null;
 }
@@ -108,4 +123,19 @@ export function lastOwnerViolation(removesOwnerStatus: boolean, otherActiveOwner
   if (!removesOwnerStatus) return null;
   if (otherActiveOwnersRemaining > 0) return null;
   return 'Impossible : cette personne est la seule propriétaire active de l’organisation. Désignez d’abord un autre propriétaire avant de continuer.';
+}
+
+/**
+ * Changing someone's sign-in address hands their account to whoever controls the new address (a password reset is enough). So it is only
+ * allowed to an actor who already holds everything that account holds: every permission key and at least the same reach. Otherwise an
+ * ADMIN without « Gérer les rôles » could move a fellow ADMIN's address — one granted that key — to a mailbox of theirs and inherit the key,
+ * the very escalation `permissionEditViolation` closes for direct grants (audit of the Configuration, 2026-12-11). Rank alone
+ * (`hierarchyViolation`) does not see it: peers of the same rank can hold very different keys.
+ */
+export function accountTakeoverViolation(actorPermissions: string[], targetPermissions: string[], actorScope: string[] | null, targetScope: string[] | null): string | null {
+  const held = new Set(actorPermissions);
+  const beyond = targetPermissions.filter((key) => !held.has(key));
+  if (beyond.length > 0) return `Ce compte détient des droits que vous n’avez pas (${beyond.join(', ')}) : seul un membre qui les détient aussi, ou un propriétaire, peut corriger son adresse.`;
+  if (scopeAssignmentViolation(actorScope, targetScope)) return 'Ce compte voit des groupes hors de votre périmètre : seul un membre qui les voit aussi peut corriger son adresse.';
+  return null;
 }

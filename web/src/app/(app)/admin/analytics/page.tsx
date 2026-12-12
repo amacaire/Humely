@@ -7,7 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../../../../lib/api';
 import { useAuth } from '../../../../lib/auth-context';
 
-type EventName = 'page_view' | 'pricing_cta_clicked' | 'pricing_advisor_completed' | 'signup_submitted' | 'signup_succeeded' | 'signup_failed';
+type EventName = 'page_view' | 'pricing_cta_clicked' | 'pricing_advisor_completed' | 'signup_submitted' | 'signup_succeeded' | 'signup_failed' | 'studio_demo_used' | 'studio_demo_cta_clicked' | 'simulation_tour_started' | 'simulation_tour_finished' | 'simulation_tour_cta_clicked';
 type Summary = {
   rangeDays: number;
   totalsByEvent: { name: EventName; count: number }[];
@@ -99,7 +99,7 @@ export default function AdminAnalyticsPage() {
         <p className="text-sm text-slate-400 dark:text-slate-500">Chargement…</p>
       ) : (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <KpiCard icon={MousePointerClick} label="Pages vues" value={String(byName.get('page_view') ?? 0)} />
             <KpiCard icon={Link2} label="Clics sur un CTA de prix" value={String(byName.get('pricing_cta_clicked') ?? 0)} />
             <KpiCard icon={Wand2} label="Questionnaire « quelle offre » terminé" value={String(byName.get('pricing_advisor_completed') ?? 0)} />
@@ -109,6 +109,10 @@ export default function AdminAnalyticsPage() {
               value={funnel?.conversionRate != null ? `${Math.round(funnel.conversionRate * 100)}%` : '—'}
               hint={funnel ? `${funnel.succeeded} réussie(s) sur ${funnel.submitted} tentative(s)${funnel.failed ? `, ${funnel.failed} échec(s)` : ''}` : undefined}
             />
+            <KpiCard icon={Wand2} label="Démonstration de l’éditeur essayée" value={String(byName.get('studio_demo_used') ?? 0)} hint="Page Simulation, première action du visiteur" />
+            <KpiCard icon={UserPlus} label="Inscriptions lancées depuis la démonstration" value={String(byName.get('studio_demo_cta_clicked') ?? 0)} hint="Clics sur « Créer le mien »" />
+            <KpiCard icon={Wand2} label="Visite guidée commencée" value={String(byName.get('simulation_tour_started') ?? 0)} hint={`Page Simulation · ${byName.get('simulation_tour_finished') ?? 0} menée(s) jusqu’au bout`} />
+            <KpiCard icon={UserPlus} label="Appels à l’action depuis la visite" value={String(byName.get('simulation_tour_cta_clicked') ?? 0)} hint="Essai ou devis, depuis la section « Visite guidée »" />
           </div>
 
           <div className="grid gap-4 lg:grid-cols-3">

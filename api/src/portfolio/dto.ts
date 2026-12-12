@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { COMMERCIAL_STATUSES, MAX_NOTE_LENGTH, MAX_TAGS, MAX_TAG_LENGTH } from './portfolio-rules';
 
 /** The person's private note and tags about a client. What is absent is left as it is; the service cleans both (portfolio-rules.ts). */

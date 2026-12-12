@@ -8,7 +8,7 @@ import { DatabaseService } from '../db/database.service';
 import { organizationMembers, organizations, partnerClientBilling, partnerOffers, partnerStatements, users } from '../db/schema';
 import { loadAccess } from './portfolio-access';
 import { partnerView, type Tier } from './portfolio-pricing';
-import { buildWholesaleStatement, isPeriod, periodOf, previousPeriod, wholesaleEligibility, type TierBasis, type WholesaleClient, type WholesaleStatement } from './wholesale';
+import { buildWholesaleStatement, closablePeriod, statementCsv, isPeriod, periodOf, previousPeriod, wholesaleEligibility, type TierBasis, type WholesaleClient, type WholesaleStatement } from './wholesale';
 
 const LIVE = ['active', 'trialing', 'past_due', 'incomplete'];
 
@@ -140,6 +140,7 @@ export class PartnerBillingService {
   /** Freezes the statement for `period`. Idempotent in the right way: a month already closed is never recomputed or overwritten (409). */
   async close(partnerUserId: string, period: string, actorEmail: string) {
     if (!isPeriod(period)) throw new BadRequestException('Période invalide (AAAA-MM).');
+    if (!closablePeriod(period, new Date())) throw new BadRequestException('Ce mois n’a pas encore commencé : il ne peut pas être clôturé à l’avance.');
     const { offer, statement } = await this.currentStatement(partnerUserId);
     if (statement.lines.length === 0) throw new ConflictException({ code: 'NOTHING_TO_CLOSE', message: 'Aucun client en facturation de gros : rien à clôturer.' });
     const inserted = await this.database.client.insert(partnerStatements)
@@ -159,12 +160,7 @@ export class PartnerBillingService {
 
   /** CSV of a closed month (or of the current estimate when `period` is null): the base the reseller's invoice is made from. Semicolon, BOM, like the other exports. */
   csv(statement: WholesaleStatement, period: string | null): string {
-    const euros = (cents: number | null) => (cents === null ? '' : (cents / 100).toFixed(2).replace('.', ','));
-    const header = ['Client', 'Offre', 'Collaborateurs facturables', 'Prix public (€ HT / mois)', 'Remise (€)', 'Net à facturer par Humely (€ HT / mois)', 'Facturé ce mois'];
-    const rows = statement.lines.map((l) => [l.name, l.plan, l.billableSeats, euros(l.listCents), euros(l.discountCents), euros(l.netCents), l.billed ? 'oui' : 'non (organisation suspendue ou archivée)']);
-    const cell = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-    const total = ['TOTAL', '', statement.billedCollaborators, euros(statement.listCents), euros(statement.discountCents), euros(statement.netCents), ''];
-    return `﻿${[[`Relevé de facturation de gros${period ? ` ${period}` : ' (estimation)'}`], header, ...rows, total].map((r) => r.map(cell).join(';')).join('\r\n')}\r\n`;
+    return statementCsv(statement, period);
   }
 
   /** On the 1st of each month, 02:00 UTC: close the month that just ended for every reseller that has wholesale clients. Idempotent. */

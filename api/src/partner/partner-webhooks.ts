@@ -6,7 +6,11 @@
 // local addresses are accepted so that a developer can test against a local receiver.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { lookup as dnsLookup, type LookupAddress, type LookupOptions } from 'node:dns';
+import http from 'node:http';
+import https from 'node:https';
 import { isIP } from 'node:net';
+import { isNonPublicAddress } from '../smtp/smtp-host-guard';
 
 export const WEBHOOK_EVENTS = ['organization.created', 'organization.status_changed', 'member.invited', 'employees.imported', 'ping'] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
@@ -56,24 +60,55 @@ export const DISABLE_AFTER_FAILURES = 20;
 
 // ── Which addresses may be called ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Private, loopback, link-local, unique-local, multicast, carrier-grade NAT, documentation and unspecified addresses (IPv4 and IPv6). */
+/**
+ * Private, loopback, link-local (cloud metadata), unique-local, multicast, carrier-grade NAT, NAT64, IPv4-compatible and unspecified addresses —
+ * the SMTP guard's rule (smtp-host-guard.isNonPublicAddress), which reads IPv6 in its CANONICAL form. The URL parser writes https://[::ffff:127.0.0.1]/
+ * as [::ffff:7f00:1]: the dotted-only check this replaced let it through, and with it the cloud metadata address (audit of the Organisation module,
+ * 2026-12-11). A host NAME is not an address: false here, its resolution is checked when the call is made (`publicOnlyLookup`).
+ */
 export function isPrivateAddress(address: string): boolean {
   const ip = address.replace(/^\[|\]$/g, '').toLowerCase();
-  const version = isIP(ip);
-  if (version === 4) {
-    const [a, b] = ip.split('.').map(Number);
-    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 192 && b === 0) || (a === 198 && (b === 18 || b === 19)) || a >= 224;
-  }
-  if (version === 6) {
-    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(ip);
-    if (mapped) return isPrivateAddress(mapped[1]);
-    return ip === '::' || ip === '::1' || ip.startsWith('fc') || ip.startsWith('fd') || ip.startsWith('fe8') || ip.startsWith('fe9') || ip.startsWith('fea') || ip.startsWith('feb') || ip.startsWith('ff');
-  }
-  return false;
+  return isIP(ip) !== 0 && isNonPublicAddress(ip);
+}
+
+type LookupCallback = (error: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void;
+
+/**
+ * The `lookup` of the connection that delivers a webhook: the name is resolved ONCE, by the connection itself, and refused if any address is not public.
+ * Checking the name first and letting the HTTP client resolve it again left a window (DNS rebinding: public at the check, internal at the connection).
+ * `allowPrivate` outside production, where a developer's receiver is local. An IP literal never reaches a lookup: `checkWebhookUrl` refuses it.
+ */
+export function publicOnlyLookup(allowPrivate: boolean, resolve: typeof dnsLookup = dnsLookup) {
+  return (hostname: string, options: LookupOptions | number | undefined, callback: LookupCallback) => {
+    const all = typeof options === 'object' && options !== null && options.all === true;
+    resolve(hostname, { all: true }, (error, addresses) => {
+      if (error) return callback(error, '');
+      const list = addresses as unknown as LookupAddress[];
+      if (list.length === 0 || (!allowPrivate && list.some((a) => isNonPublicAddress(a.address)))) return callback(Object.assign(new Error('adresse non publique'), { code: 'EHOSTREFUSED' }), '');
+      if (all) return callback(null, list);
+      callback(null, list[0].address, list[0].family);
+    });
+  };
+}
+
+/**
+ * One delivery: a POST, no redirect followed (node's http does not follow them), the answer's body never read, an overall time limit. Resolves with
+ * the HTTP status. The connection uses `lookup` (publicOnlyLookup in production).
+ */
+export function postWebhook(url: URL, headers: Record<string, string>, body: string, timeoutMs: number, lookup: ReturnType<typeof publicOnlyLookup>): Promise<number> {
+  const client = url.protocol === 'https:' ? https : http;
+  return new Promise((resolve, reject) => {
+    const request = client.request(url, { method: 'POST', headers: { ...headers, 'Content-Length': String(Buffer.byteLength(body)) }, lookup: lookup as never, signal: AbortSignal.timeout(timeoutMs) }, (response) => {
+      resolve(response.statusCode ?? 0);
+      response.destroy();
+    });
+    request.on('error', (error) => reject((error as Error).name === 'AbortError' ? Object.assign(new Error('délai dépassé'), { name: 'TimeoutError' }) : error));
+    request.end(body);
+  });
 }
 
 export type UrlCheck = { ok: true; url: URL } | { ok: false; reason: string };
-/** The URL as typed: syntax, scheme, credentials, and a host that is not obviously internal. (The server also checks what the name RESOLVES to before each call.) */
+/** The URL as typed: syntax, scheme, credentials, and a host that is not obviously internal. (What a name RESOLVES to is checked by the connection itself: `publicOnlyLookup`.) */
 export function checkWebhookUrl(raw: unknown, allowInsecure: boolean): UrlCheck {
   if (typeof raw !== 'string' || raw.length > 2000) return { ok: false, reason: 'Adresse invalide.' };
   let url: URL;

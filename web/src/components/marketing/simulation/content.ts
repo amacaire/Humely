@@ -1,5 +1,3 @@
-import type { AssetKey } from '../../../lib/marketing-assets';
-
 /**
  * Copy of the Humely Simulation page. Every statement is checked against the application: the campaign wizard
  * (4 steps; send now, schedule, or keep as draft; optional training offered to those who click; PDF report e-mailed at
@@ -10,16 +8,6 @@ import type { AssetKey } from '../../../lib/marketing-assets';
 
 export const REASSURANCE = ['Une vingtaine de modèles prêts à l’emploi', 'Essai de 14 jours sans carte bancaire', 'Aucun compte pour vos collaborateurs'];
 
-/** The campaign, step by step. `asset` is a real capture; `mail` is the illustrative inbox (the message lands in the collaborator's own mailbox). */
-export const PROCESS: { index: string; title: string; text: string; asset?: AssetKey; mail?: true; label: string }[] = [
-  { index: '01', title: 'Créer la campagne', label: 'Nouvelle campagne', asset: 'sim-wizard', text: 'Quatre étapes : le message, les destinataires, l’envoi, la vérification. Lancez tout de suite, programmez une date, ou gardez-la en brouillon.' },
-  { index: '02', title: 'Choisir un scénario', label: 'Choisir un scénario', asset: 'sim-picker', text: 'L’e-mail, la page affichée après le clic et le parcours pédagogique sont déjà prêts. Prévisualisez sans rien envoyer, ou partez de vos propres modèles.' },
-  { index: '03', title: 'Le message arrive', label: 'Messagerie du collaborateur · illustration', mail: true, text: 'Vos collaborateurs le reçoivent dans leur messagerie habituelle, comme n’importe quel autre e-mail. Rien ne leur signale qu’il s’agit d’un exercice.' },
-  { index: '04', title: 'Le clic devient une leçon', label: 'Juste après le clic', asset: 'post-simulation', text: 'Celui qui clique arrive sur une page qui lui montre ce qu’il fallait repérer, indice par indice, sur le message même qu’il a reçu.' },
-  { index: '05', title: 'Vous voyez ce que chacun a fait', label: 'Rapport · comportements', asset: 'sim-behaviours', text: 'Signalé avant tout clic, aucune action, clic, identifiants saisis. Chaque personne est comptée une fois, selon son action la plus significative.' },
-  { index: '06', title: 'Vous savez quoi faire ensuite', label: 'Rapport · synthèse', asset: 'sim-report', text: 'Le rapport relève ce qui fonctionne, ce qui demande de l’attention et l’action à mener en premier. Il peut partir en PDF à la fin de la période d’observation.' },
-];
-
 export const CONTEXTS = ['Microsoft 365', 'Finance et factures', 'Ressources humaines', 'IT et sécurité', 'Livraison', 'Visioconférence', 'Partage de documents', 'Signature électronique', 'Outils métier'];
 
 export const CREATE_MODES = [
@@ -28,10 +16,11 @@ export const CREATE_MODES = [
   { title: 'Code HTML', text: 'Collez ou écrivez votre propre HTML, pour reproduire exactement un format interne.' },
 ];
 
-export const STUDIO_PINS = [
-  { n: 1, x: 22, y: 24.5, title: 'Des blocs prêts à poser', text: 'Titres, textes, boutons, encadrés d’alerte, cartes de document.' },
-  { n: 2, x: 55.5, y: 8.8, title: 'Ordinateur ou mobile', text: 'Le rendu se vérifie dans les deux formats avant l’envoi.' },
-  { n: 3, x: 28, y: 29.5, title: 'Le message, tel qu’il sera reçu', text: 'Vous modifiez directement le contenu, variables comprises.' },
+/** What the full editor adds to what the demonstration shows (each point checked in the Creator Studio). */
+export const EDITOR_EXTRAS = [
+  { title: 'Des blocs prêts à poser', text: 'Titres, textes, boutons, encadrés d’alerte, cartes de document, tableaux, colonnes. Glissez, déplacez, dupliquez.' },
+  { title: 'Des situations toutes faites', text: 'Facture, document partagé, alerte de sécurité, colis, réunion : une section complète en un clic, que vous adaptez.' },
+  { title: 'Vérifié avant l’envoi', text: 'Rendu sur ordinateur et sur mobile, version texte, et un vrai message de test dans votre boîte.' },
 ];
 
 /** Pins on the guided investigation (hero-indices): the four parts of each clue. */

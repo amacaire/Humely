@@ -9,7 +9,7 @@ import { BrandingService } from '../organizations/branding.service';
 import { CURRENT_MODEL } from '../risk/engine/config';
 import { RISK_LEVEL_LABELS } from '../risk/engine/explain';
 import { appBaseUrl } from '../training/course-invite.service';
-import { loadAccess } from './portfolio-access';
+import { MFA_REQUIRED_MESSAGE, loadAccess } from './portfolio-access';
 import { MAX_SHARES_PER_CLIENT, SHARE_UNAVAILABLE, cleanShareLabel, clampShareDays, shareExpiry, shareState } from './client-share';
 import { PortfolioInsightsService } from './portfolio-insights.service';
 
@@ -35,6 +35,7 @@ export class ClientShareService {
     const { byId } = await loadAccess(this.database, userId, [organizationId]);
     const access = byId.get(organizationId);
     if (!access) throw new NotFoundException('Organisation introuvable.');
+    if (access.mfaBlocked) throw new ForbiddenException({ code: 'MFA_SETUP_REQUIRED', message: MFA_REQUIRED_MESSAGE });
     if (access.role !== 'OWNER' && access.role !== 'ADMIN') throw new ForbiddenException('Réservé aux propriétaires et administrateurs du client.');
     if (!access.permissions.has('risk.view') || !access.permissions.has('reports.view')) throw new ForbiddenException('Il faut pouvoir voir le risque humain et les rapports de ce client.');
     return access;

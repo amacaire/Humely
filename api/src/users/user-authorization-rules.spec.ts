@@ -1,4 +1,4 @@
-import { customRoleAssignmentViolation, lastOwnerViolation, permissionEditViolation, roleChangeViolation, sameScope, scopeAssignmentViolation, selfTargetViolation, type ActingUser } from './user-authorization-rules';
+import { accountTakeoverViolation, customRoleAssignmentViolation, elevatedRemovalViolation, lastOwnerViolation, permissionEditViolation, roleChangeViolation, sameScope, scopeAssignmentViolation, selfTargetViolation, type ActingUser } from './user-authorization-rules';
 
 describe('sameScope', () => {
   it('treats two unrestricted scopes as equal, and unrestricted vs restricted as different', () => {
@@ -61,8 +61,23 @@ describe('roleChangeViolation', () => {
   it('requires administration.roles.manage to assign ADMIN', () => {
     expect(roleChangeViolation(plainAdmin, 'ADMIN')).not.toBeNull();
   });
-  it('does not gate assigning ANALYST', () => {
+  it('does not gate assigning ANALYST (an invitation, or a change between non-elevated roles)', () => {
     expect(roleChangeViolation(plainAdmin, 'ANALYST')).toBeNull();
+    expect(roleChangeViolation(plainAdmin, 'ANALYST', 'ANALYST')).toBeNull();
+  });
+  it('requires administration.roles.manage to take the ADMIN or OWNER role away (rule of 2026-12-11)', () => {
+    expect(roleChangeViolation(plainAdmin, 'ANALYST', 'ADMIN')).toMatch(/retirer/);
+    expect(roleChangeViolation(plainAdmin, 'ADMIN', 'OWNER')).not.toBeNull();
+    expect(roleChangeViolation(owner, 'ANALYST', 'ADMIN')).toBeNull();
+  });
+});
+
+describe('elevatedRemovalViolation', () => {
+  it('requires administration.roles.manage to remove an ADMIN or an OWNER, not an ANALYST', () => {
+    expect(elevatedRemovalViolation(plainAdmin, 'ADMIN')).not.toBeNull();
+    expect(elevatedRemovalViolation(plainAdmin, 'OWNER')).not.toBeNull();
+    expect(elevatedRemovalViolation(plainAdmin, 'ANALYST')).toBeNull();
+    expect(elevatedRemovalViolation(owner, 'ADMIN')).toBeNull();
   });
 });
 
@@ -134,5 +149,21 @@ describe('customRoleAssignmentViolation (docs/audits/permissions-audit.md §J ac
     expect(customRoleAssignmentViolation('OWNER', null)).toBeNull();
     expect(customRoleAssignmentViolation('ADMIN', undefined)).toBeNull();
     expect(customRoleAssignmentViolation('ANALYST', null)).toBeNull();
+  });
+});
+
+describe('accountTakeoverViolation (changing a member\'s sign-in address)', () => {
+  const admin = ['users.view', 'users.edit', 'users.create'];
+  it('refuses when the account holds a key the actor lacks — the escalation the audit reproduced', () => {
+    expect(accountTakeoverViolation(admin, [...admin, 'administration.roles.manage'], null, null)).toMatch(/administration\.roles\.manage/);
+  });
+  it('allows a peer holding the same keys, or more', () => {
+    expect(accountTakeoverViolation(admin, admin, null, null)).toBeNull();
+    expect(accountTakeoverViolation([...admin, 'billing.manage'], admin, null, null)).toBeNull();
+  });
+  it('refuses a scoped actor over an account that sees the whole organisation or other groups', () => {
+    expect(accountTakeoverViolation(admin, admin, ['g1'], null)).toMatch(/périmètre/);
+    expect(accountTakeoverViolation(admin, admin, ['g1'], ['g2'])).toMatch(/périmètre/);
+    expect(accountTakeoverViolation(admin, admin, ['g1', 'g2'], ['g2'])).toBeNull();
   });
 });

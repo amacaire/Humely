@@ -17,7 +17,7 @@ import { PeopleOverview } from '../../../../components/risk/people/PeopleOvervie
 import { PersonSheet } from '../../../../components/risk/people/PersonSheet';
 import { PrivacyNote } from '../../../../components/risk/PrivacyNote';
 
-type ListResponse = { items: EmployeeRow[]; total: number; page: number; limit: number; calculatedOn: string | null; summary?: PeopleSummary };
+type ListResponse = { items: EmployeeRow[]; total: number; page: number; limit: number; calculatedOn: string | null; summary?: PeopleSummary; limitedToGroups?: boolean };
 
 /**
  * Accompagnement individuel: who needs support, which behaviour to work on, how things move — to help people progress, never to rank them. The page is its address:
@@ -82,6 +82,8 @@ function EmployeesRisk() {
         <h2 className="text-3xl font-bold tracking-tight text-slate-950 dark:text-slate-100">Accompagnement individuel</h2>
         <p className="mt-1.5 max-w-2xl text-sm leading-6 text-slate-600 dark:text-slate-400">Comprenez les comportements observés, identifiez les besoins d’accompagnement et suivez les progrès de vos collaborateurs.</p>
         <p className="mt-2.5 flex max-w-2xl items-start gap-2 text-[13px] leading-5 text-slate-700 dark:text-slate-300"><Lock size={13} aria-hidden className="mt-1 shrink-0 text-slate-500" />Une évaluation décrit des comportements en simulation. Elle aide à accompagner, elle ne juge pas la personne.</p>
+        {/* The server limits the list to the reader's groups when their access is (limitedToGroups); the dashboards keep the figures of the whole organisation. */}
+        {data?.limitedToGroups && <p role="note" className="mt-2 max-w-2xl rounded-lg bg-violet-50 px-3 py-2 text-[13px] leading-5 text-violet-900 dark:bg-violet-500/10 dark:text-violet-200">Votre accès est limité à certains groupes : cette liste ne montre que leurs membres. Les chiffres d’ensemble du module portent sur toute l’organisation.</p>}
       </header>
 
       {data?.summary ? <PeopleOverview summary={data.summary} query={query} onFilter={change} /> : isLoading ? <div role="status" aria-label="Chargement" className="h-60 animate-pulse rounded-2xl bg-slate-100 motion-reduce:animate-none dark:bg-slate-800" /> : null}

@@ -5,6 +5,7 @@
  *   classifyImport()   — those entries against the people already in the organisation → create / restore / update / skip.
  */
 import { detectDelimiter, parseCsv } from '../common/csv';
+import { placeInScope, placementRefusal, type PlacementScope } from './scope-placement';
 import { normalizeDepartment } from '../groups/department-rules';
 
 export const MAX_IMPORT_ROWS = 2000;
@@ -142,13 +143,15 @@ export type ImportGroups = { manual: Map<string, { id: string; name: string }>; 
 
 export type ImportAction = 'create' | 'restore' | 'update' | 'skip' | 'invalid';
 /** Why a line has its outcome: the reasons of a refused / skipped line (ImportIssueCode) or the plain outcome of an accepted one. */
-export type ImportRowCode = ImportIssueCode | 'NEW' | 'RESTORED' | 'UPDATED' | 'ALREADY_PRESENT';
+export type ImportRowCode = ImportIssueCode | 'NEW' | 'RESTORED' | 'UPDATED' | 'ALREADY_PRESENT' | 'OUT_OF_SCOPE' | 'NO_GROUP_IN_SCOPE';
 /** The same warnings as `warnings`, structured: the screen words them and says what to do. */
 export type ImportNote =
   | { code: 'NAME_MISSING'; fields: Array<'firstName' | 'lastName'> }
   | { code: 'GROUP_UNKNOWN'; value: string }
   | { code: 'GROUP_AUTOMATIC'; value: string }
-  | { code: 'DEPARTMENT_MANAGED' };
+  | { code: 'DEPARTMENT_MANAGED' }
+  /** A member limited to some groups: the new person is put in their only group (scope-placement.ts). */
+  | { code: 'GROUP_ADDED_FOR_SCOPE'; value: string };
 export type ImportRowReport = {
   row: number;
   email: string;
@@ -174,7 +177,18 @@ export type ImportPlan = {
   counts: { create: number; restore: number; update: number; skip: number; invalid: number; toComplete: number };
 };
 
-export function classifyImport(parsed: ParsedImport, existing: ExistingPerson[], groups: ImportGroups): ImportPlan {
+/** What a member limited to some groups may do in an import: act on these people, and add new ones into these groups. */
+export type ImportScope = { employeeIds: string[]; placement: PlacementScope };
+
+/**
+ * `scope` (null = a member with access to the whole organisation):
+ *  - a line naming someone already here — present or archived — but outside the scope is skipped (OUT_OF_SCOPE): neither updated nor restored
+ *    (audit of 2026-12-10; it used to change their department and groups, or bring them back);
+ *  - a new person must land in one of the member's groups (decision of 2026-12-11, scope-placement.ts): put in their only group, or the line is
+ *    refused (NO_GROUP_IN_SCOPE) when the file names none of their groups and they have several.
+ */
+export function classifyImport(parsed: ParsedImport, existing: ExistingPerson[], groups: ImportGroups, scope: ImportScope | null = null): ImportPlan {
+  const allowed = scope === null ? null : new Set(scope.employeeIds);
   const present = new Map(existing.filter((e) => e.deletedAt === null).map((e) => [e.email, e]));
   const archived = new Map(existing.filter((e) => e.deletedAt !== null).map((e) => [e.email, e]));
   const plan: ImportPlan = { creates: [], restores: [], updates: [], rows: [], counts: { create: 0, restore: 0, update: 0, skip: 0, invalid: 0, toComplete: 0 } };
@@ -198,11 +212,17 @@ export function classifyImport(parsed: ParsedImport, existing: ExistingPerson[],
     const person = { firstName: entry.firstName === MISSING_NAME ? '' : entry.firstName, lastName: entry.lastName === MISSING_NAME ? '' : entry.lastName, department: entry.department, groups: entry.groupNames };
     const nameNote = missing.length > 0 ? `${missing.join(' et ')} manquant${missing.length > 1 ? 's' : ''} : la fiche sera à compléter` : null;
 
+    const known = present.get(entry.email) ?? archived.get(entry.email);
+    if (known && allowed && !allowed.has(known.id)) {
+      reports.push({ row: entry.row, email: entry.email, action: 'skip', code: 'OUT_OF_SCOPE', message: 'Personne en dehors de vos groupes : ligne ignorée, rien ne change pour elle', warnings: [], notes: [], person });
+      continue;
+    }
+
     const here = present.get(entry.email);
     if (here) {
       const changesDepartment = entry.department !== null && entry.department !== here.department;
       if (changesDepartment && here.externalId) {
-        warnings.push("Département ignoré : il est géré par Microsoft Entra.");
+        warnings.push("Département ignoré : il est géré par l'annuaire connecté (Microsoft 365 ou Google Workspace).");
         notes.push({ code: 'DEPARTMENT_MANAGED' });
       }
       const department = changesDepartment && !here.externalId ? { from: here.department, to: entry.department! } : null;
@@ -223,6 +243,15 @@ export function classifyImport(parsed: ParsedImport, existing: ExistingPerson[],
       continue;
     }
 
+    if (scope) {
+      const placement = placeInScope({ groupIds: resolved.groupIds, department: entry.department }, scope.placement);
+      if (!placement.ok) {
+        reports.push({ row: entry.row, email: entry.email, action: 'invalid', code: 'NO_GROUP_IN_SCOPE', message: placementRefusal(placement.choices), warnings: [], notes: [], person });
+        continue;
+      }
+      resolved.groupIds = placement.groupIds;
+      if (placement.added) { warnings.push(`Ajoutée à votre groupe « ${placement.added.name} ».`); notes.push({ code: 'GROUP_ADDED_FOR_SCOPE', value: placement.added.name }); }
+    }
     plan.creates.push(resolved);
     if (nameNote) { warnings.unshift(nameNote); notes.unshift({ code: 'NAME_MISSING', fields: missingFields }); plan.counts.toComplete += 1; }
     reports.push({ row: entry.row, email: entry.email, action: 'create', code: 'NEW', message: 'Nouvel employé', warnings, notes, person });

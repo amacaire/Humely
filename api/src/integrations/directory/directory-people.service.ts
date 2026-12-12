@@ -11,6 +11,7 @@ import { GroupsService } from '../../groups/groups.service';
 import { groupKeys } from '../../notifications/notification-rules';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { planDepartures, statusAfterSync } from '../microsoft/microsoft-sync-rules';
+import { erasedDirectoryPeople } from './erased-people';
 import { type DirectoryPerson, type JobKind, type PickerStatus, type SyncCounts, isImportable, pickerStatus } from './directory-person';
 
 /** Which directory a run writes for. `provider` is employees.external_provider, `source` is employees.source, `tenantId` the directory's own id. */
@@ -81,6 +82,7 @@ export class DirectoryPeopleService {
       active: new Set(linked.filter((row) => !row.deletedAt).map((row) => row.externalId ?? '')),
       removed: new Set(linked.filter((row) => row.deletedAt).map((row) => row.externalId ?? '')),
       emailTaken: new Set(sameEmail.filter((row) => !row.externalId).map((row) => row.email)),
+      erased: await erasedDirectoryPeople(this.database, organizationId, provider, people),
     };
     for (const person of people) {
       const status = pickerStatus(person, known);
@@ -97,8 +99,11 @@ export class DirectoryPeopleService {
       .from(employees)
       .where(and(eq(employees.organizationId, ctx.organizationId), eq(employees.externalProvider, ctx.provider), inArray(employees.externalId, people.map((p) => p.externalId))));
     const byExternalId = new Map(linked.map((row) => [row.externalId ?? '', row]));
+    const erased = kind === 'IMPORT' ? await erasedDirectoryPeople(this.database, ctx.organizationId, ctx.provider, people) : new Set<string>();
     let seatRefused = 0;
     for (const person of people) {
+      // A person erased at their request is not imported again from the directory, even if selected (decision of 2026-12-11).
+      if (erased.has(person.externalId) && !byExternalId.has(person.externalId)) { counts.skipped += 1; continue; }
       try {
         if (kind === 'SYNC') await this.refreshLinked(ctx, person, byExternalId.get(person.externalId), counts);
         else await this.importSelected(ctx, person, byExternalId.get(person.externalId), counts);

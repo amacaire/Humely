@@ -227,6 +227,7 @@ const LABELS: Record<string, string> = {
   ENTITLEMENT_REVOKED: tx('Droit retiré à l’organisation'),
   TRIAL_EXTENDED: tx('Essai gratuit prolongé'),
   EMAIL_TEST_SENT: tx('E-mail de test envoyé'),
+  COURSE_EMAIL_TEST_SENT: tx('E-mail de formation de test envoyé'),
   EXPOSURE_INDIVIDUAL_LIST_VIEWED: tx('Liste individuelle des fuites consultée'),
   PROGRAM_RESTORED: tx('Programme restauré'),
   PROGRAM_RUN_NOW: tx('Cycle de programme lancé immédiatement'),

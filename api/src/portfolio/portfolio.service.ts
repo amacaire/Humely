@@ -6,7 +6,7 @@ import { auditLogs, campaigns, customRoles, employees, googleWorkspaceConnection
 import { AuditService } from '../audit/audit.service';
 import { loadEffectivePermissions } from '../auth/permissions.guard';
 import { CURRENT_MODEL } from '../risk/engine/config';
-import { loadAccess } from './portfolio-access';
+import { MFA_REQUIRED_MESSAGE, loadAccess, mfaBlocks } from './portfolio-access';
 import { hasProductAccess } from '../modules/subscription-access';
 import { logoPathFromVersion } from '../organizations/branding';
 import { computeScheduledDeletionAt } from '../organizations/deletion-schedule';
@@ -14,7 +14,6 @@ import { OrganizationsService } from '../organizations/organizations.service';
 import { SecurityAlertsService } from '../organizations/security-alerts.service';
 import { STATUS_LABEL, type OrganizationStatus } from '../organizations/organization-status';
 import { UsersService, type ActingUser } from '../users/users.service';
-import { ALL_CLIENTS, applyScope, type Scope } from './portfolio-scope';
 import { PartnerWebhooksService } from '../partner/partner-webhooks.service';
 import {
   FAILED_CAMPAIGN_DAYS, attentionQueue, duplicateNameIds, attentionSignals, filterAndSort, normalizeCommercialStatus, normalizeNote, normalizeTags, paginate, parsePortfolioQuery, portfolioCounters, subscriptionState,
@@ -26,7 +25,7 @@ const SAFETY_LIMIT = 1000;
 const DAY = 24 * 60 * 60 * 1000;
 const manages = (role: string) => role === 'OWNER' || role === 'ADMIN';
 
-type Authority = { role: Role; organization: typeof organizations.$inferSelect };
+type Authority = { role: Role; organization: typeof organizations.$inferSelect; mfaBlocked: boolean };
 
 /**
  * The reseller's portfolio: every organisation the account belongs to, with what a person managing several clients needs at a glance, and a
@@ -86,7 +85,10 @@ export class PortfolioService {
     if (rows.length === 0) return [];
 
     const ids = rows.map((r) => r.id);
-    const managed = rows.filter((r) => manages(r.role)).map((r) => r.id);
+    // Rights read with the client's MFA policy applied (loadAccess): a client that requires MFA tells an account without it nothing but its name.
+    const { byId: access } = await loadAccess(this.database, userId);
+    const blocked = (id: string) => access.get(id)?.mfaBlocked ?? true;
+    const managed = rows.filter((r) => manages(r.role) && !blocked(r.id)).map((r) => r.id);
     const cutoff = new Date(now.getTime() - FAILED_CAMPAIGN_DAYS * DAY);
     const none = Promise.resolve([] as Array<{ organizationId: string; value: number }>);
     const count = sql<number>`count(*)::int`;
@@ -113,7 +115,6 @@ export class PortfolioService {
     ]);
 
     // Risk: the latest organisation-level snapshot of each client the caller may read the risk of, one query — hidden by the client's own threshold like the report.
-    const { byId: access } = await loadAccess(this.database, userId);
     const riskIds = rows.filter((r) => r.status === 'ACTIVE' && access.get(r.id)?.permissions.has('risk.view')).map((r) => r.id);
     const snapshots = riskIds.length === 0 ? [] : await this.database.client
       .selectDistinctOn([riskAggregateSnapshots.organizationId], { organizationId: riskAggregateSnapshots.organizationId, score: riskAggregateSnapshots.score, riskLevel: riskAggregateSnapshots.riskLevel, trend: riskAggregateSnapshots.trend, change30d: riskAggregateSnapshots.change30d, suppressed: riskAggregateSnapshots.suppressed, userCount: riskAggregateSnapshots.userCount, measuredCount: riskAggregateSnapshots.measuredCount, calculatedOn: riskAggregateSnapshots.calculatedOn })
@@ -141,7 +142,7 @@ export class PortfolioService {
     return rows.map((row): PortfolioItem => {
       const role = row.role as Role;
       const status = row.status as OrgStatus;
-      const isManager = manages(role);
+      const isManager = manages(role) && !blocked(row.id);
       const state = subscriptionState({ subscriptionStatus: row.subscriptionStatus, trialEndsAt: row.trialEndsAt, now });
       const last = isManager ? lastActivity.get(row.id) ?? null : null;
       return {
@@ -166,6 +167,7 @@ export class PortfolioService {
         commercialStatus: normalizeCommercialStatus(metaOf.get(row.id)?.commercialStatus),
         favorite: metaOf.get(row.id)?.favorite ?? false,
         lastAccessedAt: row.lastAccessedAt ? row.lastAccessedAt.toISOString() : null,
+        mfaRequired: blocked(row.id),
       };
     });
   }
@@ -175,20 +177,22 @@ export class PortfolioService {
   /** The caller's membership in THIS organisation — or a 404 (a stranger's id is never told apart from an unknown one). */
   private async authority(userId: string, organizationId: string): Promise<Authority> {
     const [row] = await this.database.client
-      .select({ role: organizationMembers.role, organization: organizations })
+      .select({ role: organizationMembers.role, organization: organizations, mfaEnabled: users.mfaEnabled })
       .from(organizationMembers)
       .innerJoin(organizations, eq(organizations.id, organizationMembers.organizationId))
+      .innerJoin(users, eq(users.id, organizationMembers.userId))
       .where(and(eq(organizationMembers.userId, userId), eq(organizationMembers.organizationId, organizationId), eq(organizationMembers.status, 'ACTIVE')));
     if (!row) throw new NotFoundException('Organisation introuvable.');
-    return { role: row.role as Role, organization: row.organization };
+    return { role: row.role as Role, organization: row.organization, mfaBlocked: mfaBlocks(row.organization.requireMfa, row.mfaEnabled) };
   }
 
   /** A summary of one client. Each section is present only when the caller's permissions IN THAT ORGANISATION allow it (null otherwise). */
   async detail(userId: string, organizationId: string, now: Date = new Date()) {
-    const { role, organization } = await this.authority(userId, organizationId);
-    const permissions = new Set(await loadEffectivePermissions(this.database, userId, organizationId));
+    const { role, organization, mfaBlocked } = await this.authority(userId, organizationId);
+    // Without the MFA the client requires, no right there: only its name, status and the caller's own private note are told.
+    const permissions = new Set(mfaBlocked ? [] : await loadEffectivePermissions(this.database, userId, organizationId));
     const can = (key: string) => permissions.has(key);
-    const isManager = manages(role);
+    const isManager = manages(role) && !mfaBlocked;
     const item = (await this.items(userId, now)).find((i) => i.id === organizationId);
     const db = this.database.client;
 
@@ -196,7 +200,7 @@ export class PortfolioService {
 
     const [risk] = can('risk.view')
       ? await db.select({ score: riskAggregateSnapshots.score, riskLevel: riskAggregateSnapshots.riskLevel, trend: riskAggregateSnapshots.trend, dataState: riskAggregateSnapshots.dataState, suppressed: riskAggregateSnapshots.suppressed, measuredCount: riskAggregateSnapshots.measuredCount, calculatedOn: riskAggregateSnapshots.calculatedOn })
-        .from(riskAggregateSnapshots).where(and(eq(riskAggregateSnapshots.organizationId, organizationId), isNull(riskAggregateSnapshots.groupId))).orderBy(desc(riskAggregateSnapshots.calculatedOn)).limit(1)
+        .from(riskAggregateSnapshots).where(and(eq(riskAggregateSnapshots.organizationId, organizationId), eq(riskAggregateSnapshots.calculationVersion, CURRENT_MODEL.version), isNull(riskAggregateSnapshots.groupId))).orderBy(desc(riskAggregateSnapshots.calculatedOn)).limit(1)
       : [];
 
     const recentCampaigns = can('campaigns.view')
@@ -223,8 +227,8 @@ export class PortfolioService {
       name: organization.name,
       status: organization.status as OrgStatus,
       createdAt: organization.createdAt.toISOString(),
-      country: organization.country,
-      timezone: organization.timezone,
+      country: mfaBlocked ? null : organization.country,
+      timezone: mfaBlocked ? null : organization.timezone,
       logoUrl: logoPathFromVersion(organization.id, organization.logoVersion),
       role,
       customRoleName: item?.customRoleName ?? null,
@@ -241,7 +245,8 @@ export class PortfolioService {
       activity,
       private: { note: meta?.note ?? '', tags: meta ? normalizeTags(meta.tags) : [], commercialStatus: normalizeCommercialStatus(meta?.commercialStatus), favorite: meta?.favorite ?? false },
       // What the caller may do here — the interface offers only these, the API re-checks each.
-      actions: { changeStatus: role === 'OWNER', leave: true },
+      actions: { changeStatus: role === 'OWNER' && !mfaBlocked, leave: true },
+      mfaRequired: mfaBlocked,
     };
   }
 
@@ -302,8 +307,9 @@ export class PortfolioService {
 
   /** Suspends, archives or reactivates a client. Its OWNER only, the role read afresh from the membership row (never the token's claim). */
   async changeStatus(userId: string, actorEmail: string, organizationId: string, status: OrganizationStatus) {
-    const { role } = await this.authority(userId, organizationId);
+    const { role, mfaBlocked } = await this.authority(userId, organizationId);
     if (role !== 'OWNER') throw new ForbiddenException('Seul le propriétaire peut suspendre, archiver ou réactiver l’organisation.');
+    if (mfaBlocked) throw new ForbiddenException({ code: 'MFA_SETUP_REQUIRED', message: MFA_REQUIRED_MESSAGE });
     const { changed, from } = await this.organizationsService.setStatus(organizationId, status);
     if (changed) {
       await this.audit.record({ organizationId, actorEmail, action: 'ORGANIZATION_STATUS_CHANGED', resourceType: 'organization', resourceId: organizationId, metadata: { from, to: status } });

@@ -133,7 +133,11 @@ export class RiskInsightsService {
     return out;
   }
 
-  async actionCenter(organizationId: string, canSeeIndividuals: boolean) {
+  /**
+   * `canSeeIndividuals` opens the way to the people (« Voir les personnes », whose list the server scopes). `exactCounts` — false for a reader limited to some
+   * groups — decides whether a small count about the WHOLE organisation may be shown as it is (individual-access.ts); it defaults to `canSeeIndividuals`.
+   */
+  async actionCenter(organizationId: string, canSeeIndividuals: boolean, exactCounts: boolean = canSeeIndividuals) {
     const key = `risk:organization:${organizationId}:action-center-v3`;
     let base = await this.cache.get<{ calculatedOn: string | null; population: number; measured: number; items: ActionItem[]; snoozed: SnoozedAction[]; resolved: ResolvedAction[] }>(key);
     if (!base) {
@@ -143,9 +147,9 @@ export class RiskInsightsService {
     const privacy = await this.query.privacyContext(organizationId);
     const minShown = privacy.minGroupSize;
     const orgHidden = privacy.org.verdict.suppressed;
-    // Too few measured people: a reader who cannot see individuals gets no finding — « 2 personnes ont… » would name them. Whoever may see individuals already can.
-    const items = (orgHidden && !canSeeIndividuals ? [] : base.items).map((item) => {
-      const hidden = !canSeeIndividuals && item.source !== 'ORGANIZATION' && item.affected !== null && countIsRevealing(item.affected, item.population, minShown);
+    // Too few measured people: a reader who cannot see every named person of the organisation gets no finding — « 2 personnes ont… » would name them.
+    const items = (orgHidden && !exactCounts ? [] : base.items).map((item) => {
+      const hidden = !exactCounts && item.source !== 'ORGANIZATION' && item.affected !== null && countIsRevealing(item.affected, item.population, minShown);
       return { ...item, affected: hidden ? null : item.affected, affectedHidden: hidden, reviewHref: canSeeIndividuals ? item.reviewHref : null };
     });
     const bands = Object.fromEntries(BANDS.map((b) => [b, items.filter((i) => i.priority.band === b).length])) as Record<PriorityBand, number>;
@@ -153,10 +157,10 @@ export class RiskInsightsService {
     return {
       calculatedOn: base.calculatedOn,
       population: base.population,
-      measured: orgHidden && !canSeeIndividuals ? null : base.measured,
+      measured: orgHidden && !exactCounts ? null : base.measured,
       items,
       // Set aside by an administrator: neither active nor resolved. Titles only — no count, so nothing here can point at anybody.
-      snoozed: orgHidden && !canSeeIndividuals ? [] : base.snoozed,
+      snoozed: orgHidden && !exactCounts ? [] : base.snoozed,
       resolved: base.resolved,
       bands,
       minGroupSize: minShown,

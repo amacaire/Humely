@@ -1,6 +1,6 @@
 import { BadRequestException, Inject, Injectable, Logger } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { and, asc, count, desc, eq, gt, ilike, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 import { CacheService } from '../common/cache.service';
 import { DatabaseService } from '../db/database.service';
 import { employeeExposureChecks, employees, organizations } from '../db/schema';
@@ -156,9 +156,11 @@ export class ExposureService {
 
   // ---- reading --------------------------------------------------------------------------------------------------------
 
-  async overview(organizationId: string, canSeeIndividuals: boolean) {
+  /** `exactCounts`: may read an exact small count about the whole organisation (individual permission and no group scope). `individualAccess` (defaults to it)
+   * only tells the screen whether to offer the named list, which the server scopes. */
+  async overview(organizationId: string, exactCounts: boolean, individualAccess: boolean = exactCounts) {
     const settings = await this.getSettings(organizationId);
-    const base = { enabled: settings.enabled, acknowledgedAt: settings.acknowledgedAt, acknowledgedBy: settings.enabled ? settings.acknowledgedBy : null, provider: this.provider.name, individualAccess: canSeeIndividuals };
+    const base = { enabled: settings.enabled, acknowledgedAt: settings.acknowledgedAt, acknowledgedBy: settings.enabled ? settings.acknowledgedBy : null, provider: this.provider.name, individualAccess };
     if (!settings.enabled) return { ...base, progress: null, levels: null, affected: null, affectedHidden: false, plainTextPasswords: null, lastCheckedAt: null };
 
     const eligible = (await this.activeEmployees(organizationId)).filter((p) => isCheckableEmail(p.email)).length;
@@ -185,7 +187,7 @@ export class ExposureService {
     // Same rule — and the same threshold, the organisation's (Paramètres → Human Risk) — as elsewhere in Human Risk: without the
     // individual permission, a tiny count would point at a person.
     const minGroupSize = await this.privacy.minGroupSize(organizationId);
-    const hidden = !canSeeIndividuals && affected > 0 && affected < minGroupSize;
+    const hidden = !exactCounts && affected > 0 && affected < minGroupSize;
     return {
       ...base,
       minGroupSize,
@@ -199,13 +201,15 @@ export class ExposureService {
   }
 
   /** The collaborators found in a breach. Names and figures only — no address, and nothing framed as a fault (it is not one). */
-  async list(organizationId: string, filters: { level?: string; search?: string; page?: number; limit?: number }) {
+  /** `scopedIds`: the group scope of the reader (null = the whole organisation; an empty list = nobody). */
+  async list(organizationId: string, filters: { level?: string; search?: string; page?: number; limit?: number; scopedIds?: string[] | null }) {
     const page = Math.max(1, filters.page ?? 1);
     const limit = Math.min(100, Math.max(1, filters.limit ?? 25));
     const conditions = [
       eq(employeeExposureChecks.organizationId, organizationId), eq(employeeExposureChecks.status, 'CHECKED'), gt(employeeExposureChecks.breachCount, 0),
       eq(employees.organizationId, organizationId), isNull(employees.deletedAt), eq(employees.status, 'ACTIVE'),
     ];
+    if (filters.scopedIds) conditions.push(filters.scopedIds.length ? inArray(employees.id, filters.scopedIds) : sql`false`);
     if (filters.level && (EXPOSURE_LEVELS as string[]).includes(filters.level) && filters.level !== 'NONE') conditions.push(eq(employeeExposureChecks.level, filters.level));
     const term = filters.search?.trim();
     if (term) {

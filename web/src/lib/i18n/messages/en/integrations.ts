@@ -108,6 +108,7 @@ export const INTEGRATIONS: Record<string, string> = {
   "Nous n’avons pas l’autorisation de lire les utilisateurs de votre annuaire.": "We are not allowed to read the users of your directory.",
   "Ouvrir la console Google Cloud": "Open the Google Cloud console",
   "Pas d’adresse exploitable": "No usable address",
+  "Données effacées à sa demande": "Data erased at their request",
   "Procédure détaillée, avec tous les liens et les erreurs courantes.": "Step-by-step procedure, with every link and the common errors.",
   "Prochaine : {date}": "Next: {date}",
   "Rechercher par nom ou e-mail": "Search by name or email",

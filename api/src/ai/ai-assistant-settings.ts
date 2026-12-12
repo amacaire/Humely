@@ -23,3 +23,20 @@ export function sanitizeAiAssistantSettings(raw: unknown): { settings: AiAssista
   if (typeof src.showWidget === 'boolean') settings.showWidget = src.showWidget;
   return { settings, errors: [] };
 }
+
+/**
+ * A save from Paramètres › Assistant IA: the page sends only the switches it changed, so what was not sent keeps its stored value. Replacing
+ * the whole shape from the body used to switch the assistant back ON when someone only hid the floating bubble (audit of the Configuration,
+ * 2026-12-11). A switch sent with a wrong type is an error, not a silent default.
+ */
+export function mergeAiAssistantSettings(current: AiAssistantSettings, raw: unknown): { settings: AiAssistantSettings; errors: string[] } {
+  if (!isPlainObject(raw)) return { settings: current, errors: ['Le corps de la requête doit être un objet.'] };
+  const errors: string[] = [];
+  const settings: AiAssistantSettings = { ...current };
+  for (const key of ['enabled', 'showWidget'] as const) {
+    if (raw[key] === undefined) continue;
+    if (typeof raw[key] === 'boolean') settings[key] = raw[key];
+    else errors.push(`« ${key} » doit valoir vrai ou faux.`);
+  }
+  return { settings, errors };
+}

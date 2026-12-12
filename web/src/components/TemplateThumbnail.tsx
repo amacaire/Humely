@@ -36,7 +36,7 @@ function contentBoxes(doc: Document): Box[] {
   return boxes;
 }
 
-export function TemplateThumbnail({ template, className = '', remotePath, designWidth = DESIGN_WIDTH, reflowPlain = false, lazy = false }: { template: ThumbnailSource; className?: string; /** Fetch the miniature only once it is about to be seen: a grid of many templates would otherwise ask the server for all of them at once (and hit its rate limit). */ lazy?: boolean; /** A short e-mail of plain text (no image, no table) is laid out again at half the width, as on a phone: its few lines then fill the frame at a readable size instead of sitting small in a corner. */ reflowPlain?: boolean; /** The width the document is laid out at before being scaled down: 1000 for a page, about 640 for an e-mail (their real width — a plain e-mail shown at 1000 would be a few unreadable lines in a corner). */ designWidth?: number; /** When set, the rendered HTML comes from this API path (`{ html }`) instead of `POST /templates/preview` (e.g. the template library). */ remotePath?: string }) {
+export function TemplateThumbnail({ template, className = '', remotePath, designWidth = DESIGN_WIDTH, reflowPlain = false, lazy = false, html }: { template: ThumbnailSource; className?: string; /** Fetch the miniature only once it is about to be seen: a grid of many templates would otherwise ask the server for all of them at once (and hit its rate limit). */ lazy?: boolean; /** A short e-mail of plain text (no image, no table) is laid out again at half the width, as on a phone: its few lines then fill the frame at a readable size instead of sitting small in a corner. */ reflowPlain?: boolean; /** The width the document is laid out at before being scaled down: 1000 for a page, about 640 for an e-mail (their real width — a plain e-mail shown at 1000 would be a few unreadable lines in a corner). */ designWidth?: number; /** When set, the rendered HTML comes from this API path (`{ html }`) instead of `POST /templates/preview` (e.g. the template library). */ remotePath?: string; /** The rendered HTML itself, already at hand (the public guided tour, which has no API session): nothing is fetched. */ html?: string }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [near, setNear] = useState(!lazy);
@@ -65,7 +65,7 @@ export function TemplateThumbnail({ template, className = '', remotePath, design
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const { data, isLoading, isError } = useQuery({
+  const query = useQuery({
     queryKey: ['template-preview', remotePath ?? template.id],
     queryFn: () =>
       remotePath
@@ -77,10 +77,13 @@ export function TemplateThumbnail({ template, className = '', remotePath, design
             body: JSON.stringify({ contentType: template.contentType, body: template.body, subject: template.subject, templateKind: template.templateKind ?? 'EMAIL' }),
           }),
     staleTime: 5 * 60 * 1000,
-    enabled: near,
+    enabled: near && html === undefined,
     // A miniature that cannot be loaded says so after two more tries (a second, then two), not after the default three (a grid of placeholders should not wait seven seconds to admit it).
     retry: 2,
   });
+  const data = html !== undefined ? { html } : query.data;
+  const isLoading = html !== undefined ? false : query.isLoading;
+  const isError = html !== undefined ? false : query.isError;
 
   const ready = !isLoading && data && containerWidth > 0;
 

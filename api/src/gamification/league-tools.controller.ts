@@ -1,3 +1,5 @@
+import { WholeOrganizationGuard } from '../auth/whole-organization.guard';
+import { withInlineLogoForPreview } from '../common/email-kit/humely-logo';
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { Request } from 'express';
 import { AuditService } from '../audit/audit.service';
@@ -89,7 +91,10 @@ export class LeagueToolsController {
   @Get('recap/preview')
   @RequirePermissions('gamification.manage')
   async recapPreview(@Req() req: Req_, @Query() query: RecapSeasonDto) {
-    return this.recap.preview(this.tenant.requireTenantId(req.user), query.season);
+    const rendered = await this.recap.preview(this.tenant.requireTenantId(req.user), query.season);
+    // A browser cannot load the `cid:` logo of an e-mail (it showed broken, ERR_UNKNOWN_URL_SCHEME): inlined for the preview only — the e-mail itself
+    // keeps its attachment (audit of 2026-12-11; same treatment as the course invitation preview).
+    return { ...rendered, html: withInlineLogoForPreview(rendered.html) };
   }
 
   @Post('recap/test')
@@ -103,6 +108,8 @@ export class LeagueToolsController {
   @Post('recap/send')
   @HttpCode(202)
   @RequirePermissions('gamification.manage')
+  // The recap goes to everyone of the organisation: a manager limited to some groups cannot send it (audit of 2026-12-11).
+  @UseGuards(WholeOrganizationGuard)
   async recapSend(@Req() req: Req_, @Body() body: SendRecapDto) {
     const organizationId = this.tenant.requireTenantId(req.user);
     const result = await this.recap.send(organizationId, body.season, { audience: body.audience, trackOpens: body.trackOpens, userId: req.user!.sub });

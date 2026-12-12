@@ -7,6 +7,7 @@
 import { ACTIVE_PRICE_BOOK, COMMERCIAL_RULES, type SelfServePlanId } from '../commercial/catalog';
 import { quote } from '../commercial/pricing-engine';
 import { guardedDiscount, nextTier, tierFor, type Tier } from './portfolio-pricing';
+import { csvCell } from '../common/csv';
 
 export type TierBasis = 'CLIENTS' | 'COLLABORATORS';
 
@@ -97,6 +98,9 @@ export function buildWholesaleStatement(clients: WholesaleClient[], tiers: Tier[
 /** `2026-11` for a date, in UTC (the closing period of a statement). */
 export const periodOf = (date: Date) => `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
 export const previousPeriod = (now: Date) => periodOf(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)));
+/** A month can be closed once it has begun, never ahead: a month closed in advance would freeze today's figures, and the automatic closing on the
+ * 1st would then be refused as « already closed » (audit of the Organisation module, 2026-12-11). Periods are AAAA-MM, so they compare as text. */
+export const closablePeriod = (period: string, now: Date): boolean => isPeriod(period) && period <= periodOf(now);
 export const isPeriod = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
 
 /** What the reseller sees when it asks to bill a client wholesale, and why a request is refused. */
@@ -111,4 +115,18 @@ export function wholesaleEligibility(input: {
   if (input.isHomeOrganization) return { ok: false, code: 'OWN_ORGANIZATION', message: 'Votre propre organisation ne peut pas être facturée en gros : la facturation de gros concerne vos clients.' };
   if (input.hasLiveStripeSubscription) return { ok: false, code: 'ALREADY_SUBSCRIBED', message: 'Ce client a déjà un abonnement en cours : résiliez-le d’abord, pour ne pas le facturer deux fois.' };
   return { ok: true };
+}
+
+/**
+ * The CSV of a statement (a closed month, or the current estimate when `period` is null): the base the reseller's invoice is made from. Semicolon and
+ * BOM like the other exports; every cell through `csvCell`, so a client's name — chosen by the client — stays text in the reseller's spreadsheet even
+ * when it reads « =HYPERLINK(…) » (it used to be quoted only: audit of the Organisation module, 2026-12-11).
+ */
+export function statementCsv(statement: WholesaleStatement, period: string | null): string {
+  const euros = (cents: number | null) => (cents === null ? '' : (cents / 100).toFixed(2).replace('.', ','));
+  const header = ['Client', 'Offre', 'Collaborateurs facturables', 'Prix public (€ HT / mois)', 'Remise (€)', 'Net à facturer par Humely (€ HT / mois)', 'Facturé ce mois'];
+  const rows = statement.lines.map((l) => [l.name, l.plan, l.billableSeats, euros(l.listCents), euros(l.discountCents), euros(l.netCents), l.billed ? 'oui' : 'non (organisation suspendue ou archivée)']);
+  const total = ['TOTAL', '', statement.billedCollaborators, euros(statement.listCents), euros(statement.discountCents), euros(statement.netCents), ''];
+  const cell = (v: string | number) => csvCell(v, ';');
+  return `\ufeff${[[`Relevé de facturation de gros${period ? ` ${period}` : ' (estimation)'}`], header, ...rows, total].map((r) => r.map(cell).join(';')).join('\r\n')}\r\n`;
 }

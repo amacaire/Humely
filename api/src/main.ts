@@ -3,16 +3,26 @@ import { join } from 'node:path';
 import { mkdirSync } from 'node:fs';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
-import { BadRequestException, Logger, ValidationPipe } from '@nestjs/common';
+import { ArgumentMetadata, BadRequestException, Logger, ValidationPipe } from '@nestjs/common';
 import helmet from 'helmet';
 import { json } from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/http-exception.filter';
+import { dropUndefined } from './common/drop-undefined';
 import { flattenValidationErrors } from './common/validation-errors';
 import { COURSE_IMAGES_DIR, UPLOADS_DIR } from './common/storage-paths';
 import { corsOrigins } from './common/cors-origins';
 import { trustProxyHops } from './common/throttler-tracker';
+
+/** The global ValidationPipe, plus: a field the client did not send is absent from the DTO, never present as `undefined` (see dropUndefined). */
+class DtoValidationPipe extends ValidationPipe {
+  async transform(value: unknown, metadata: ArgumentMetadata) {
+    const result = await super.transform(value, metadata);
+    // Only what the client sent: a custom parameter decorator (the signed-in user…) is left exactly as it is.
+    return metadata.type === 'body' || metadata.type === 'query' ? dropUndefined(result) : result;
+  }
+}
 
 async function bootstrap() {
   // rawBody: true makes the exact bytes of every request body available as req.rawBody, alongside the
@@ -68,7 +78,7 @@ async function bootstrap() {
   mkdirSync(COURSE_IMAGES_DIR, { recursive: true });
   app.useStaticAssets(UPLOADS_DIR, { prefix: '/uploads' });
   app.useGlobalPipes(
-    new ValidationPipe({
+    new DtoValidationPipe({
       whitelist: true,
       transform: true,
       forbidNonWhitelisted: true,

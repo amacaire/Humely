@@ -12,7 +12,7 @@ import { useMemberAvatars } from '../../../../../lib/member-avatars';
 import { type Catalog } from '../../../../../lib/access';
 import { ConfirmDeleteDialog } from '../../../../../components/ui/ConfirmDeleteDialog';
 import { ROLE_LABEL, choiceLabel, toChoice, type CustomRole, type Role } from '../../../../../components/access/roles';
-import { PAGE_SIZE, buildList, canActOn, paginate, type InvitationRow, type StatusFilter } from '../../../../../lib/members';
+import { PAGE_SIZE, buildList, canActOn, mayEndElevated, paginate, type InvitationRow, type StatusFilter } from '../../../../../lib/members';
 import { useLocale, useT } from '../../../../../lib/i18n';
 import { FilterChips, SearchField, SelectField } from '../../../../../components/access/kit/fields';
 import { Dotted } from '../../../../../components/access/kit/marks';
@@ -184,7 +184,7 @@ function MembersView() {
                   key={entry.key}
                   groupName={(id) => groupName.get(id)}
                   onRemove={() => setRemoving(row)}
-                  member={{ id: row.id, name: row.name, email: row.email, roleLabel: choiceLabel(toChoice(row.role, row.customRoleId), customRoles, t), adjustments: row.permissionGrants.length + row.permissionRevokes.length, scopedGroupIds: row.scopedGroupIds, photo: avatars[row.id], isSelf: row.id === user?.id, mayAct, canRemove: canRemove && mayAct && row.id !== user?.id }}
+                  member={{ id: row.id, name: row.name, email: row.email, roleLabel: choiceLabel(toChoice(row.role, row.customRoleId), customRoles, t), adjustments: row.permissionGrants.length + row.permissionRevokes.length, scopedGroupIds: row.scopedGroupIds, photo: avatars[row.id], isSelf: row.id === user?.id, mayAct, canRemove: canRemove && mayAct && row.id !== user?.id && mayEndElevated(row.role, hasPermission('administration.roles.manage')) }}
                 />
               );
             })}

@@ -228,3 +228,8 @@ leur suppression se fait séparément, selon la procédure d'effacement existant
   de département (fiche, import, synchronisation) — le ciblage des campagnes, les rapports, l'accès par groupe et les classements
   fonctionnent donc sans changement. On ne les modifie pas à la main (`400`). Routes : `GET /groups/departments`,
   `POST /groups` avec `departmentRule`, `POST /groups/from-departments`. Règles pures : `groups/department-rules.ts`.
+
+## Décisions du 2026-12-11
+
+- **Personnes effacées (RGPD)** : l'effacement laisse sur la ligne anonymisée deux empreintes non réversibles, salées par l'organisation, de l'adresse et de l'identité dans l'annuaire (`api/src/employees/erasure-keys.ts`). Le sélecteur affiche ces personnes « Données effacées à sa demande » (`ERASED`, non importable), et un import les ignore même si elles sont cochées. La synchronisation ne les ramenait déjà pas. L'ajout à la main reste possible si la personne revient.
+- **Accès** : connecter, importer, synchroniser et déconnecter l'annuaire exigent un accès à toute l'organisation (`WholeOrganizationGuard`). Un membre limité à certains groupes ne peut pas agir par l'annuaire sur des personnes hors de ses groupes. Il peut toujours lire l'état de la connexion.

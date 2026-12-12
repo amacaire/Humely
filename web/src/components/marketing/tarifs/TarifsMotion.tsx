@@ -56,28 +56,28 @@ export function TarifsMotion() {
 
       /* ---------- Offers ---------- */
       const calc = document.querySelector('[data-calc]');
-      if (calc) gsap.from(calc, { opacity: 0, y: 30, duration: 0.9, ease: 'power3.out', scrollTrigger: { trigger: calc, start: 'top 85%', once: true } });
+      if (calc) gsap.from(calc, { opacity: 0, y: 30, duration: 0.9, ease: 'power3.out', scrollTrigger: { trigger: calc, start: 'top 85%' } });
       const offers = gsap.utils.toArray<HTMLElement>('[data-offer]');
       if (offers.length) {
-        const tl = gsap.timeline({ scrollTrigger: { trigger: offers[0], start: 'top 82%', once: true } });
+        const tl = gsap.timeline({ scrollTrigger: { trigger: offers[0], start: 'top 82%' } });
         tl.from(offers, { opacity: 0, y: 40, duration: 0.9, stagger: 0.12, ease: 'power3.out' })
           .from(offers.flatMap((o) => Array.from(o.querySelectorAll('[data-feature]'))), { opacity: 0, x: -6, duration: 0.4, stagger: 0.025, ease: 'power2.out' }, 0.45);
       }
 
       /* ---------- Upgrades ---------- */
       gsap.utils.toArray<HTMLElement>('[data-upgrade]').forEach((u) => {
-        const tl = gsap.timeline({ scrollTrigger: { trigger: u, start: 'top 80%', once: true } });
+        const tl = gsap.timeline({ scrollTrigger: { trigger: u, start: 'top 80%' } });
         tl.fromTo(u.querySelector('[data-upgrade-line]'), { scaleX: 0 }, { scaleX: 1, duration: 0.9, ease: 'power2.inOut' })
           .from(u.querySelectorAll('[data-gain]'), { opacity: 0, y: 14, duration: 0.55, stagger: 0.06, ease: 'power3.out' }, 0.3);
       });
 
       /* ---------- Platform bricks ---------- */
       const bricks = gsap.utils.toArray<HTMLElement>('[data-brick]');
-      if (bricks.length) gsap.from(bricks, { opacity: 0, y: 30, duration: 0.8, stagger: 0.1, ease: 'power3.out', scrollTrigger: { trigger: bricks[0], start: 'top 85%', once: true } });
+      if (bricks.length) gsap.from(bricks, { opacity: 0, y: 30, duration: 0.8, stagger: 0.1, ease: 'power3.out', scrollTrigger: { trigger: bricks[0], start: 'top 85%' } });
 
       /* ---------- Benchmark ---------- */
       const bench = document.querySelector('[data-bench]');
-      if (bench) gsap.from(bench, { opacity: 0, y: 40, duration: 1, ease: 'power3.out', scrollTrigger: { trigger: bench, start: 'top 85%', once: true } });
+      if (bench) gsap.from(bench, { opacity: 0, y: 40, duration: 1, ease: 'power3.out', scrollTrigger: { trigger: bench, start: 'top 85%' } });
     });
 
     const stopWatching = watchHeight();

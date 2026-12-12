@@ -6,12 +6,13 @@ import { tx } from './i18n';
 
 export type ImportAction = 'create' | 'restore' | 'update' | 'skip' | 'invalid';
 /** Why a line has its outcome (api: ImportRowCode). Absent from an older API: the screen then falls back on the message. */
-export type ImportRowCode = 'EMAIL_MISSING' | 'EMAIL_INVALID' | 'EMAIL_TOO_LONG' | 'NAME_TOO_LONG' | 'DUPLICATE_IN_FILE' | 'NEW' | 'RESTORED' | 'UPDATED' | 'ALREADY_PRESENT';
+export type ImportRowCode = 'EMAIL_MISSING' | 'EMAIL_INVALID' | 'EMAIL_TOO_LONG' | 'NAME_TOO_LONG' | 'DUPLICATE_IN_FILE' | 'NEW' | 'RESTORED' | 'UPDATED' | 'ALREADY_PRESENT' | 'OUT_OF_SCOPE' | 'NO_GROUP_IN_SCOPE';
 export type ImportNote =
   | { code: 'NAME_MISSING'; fields: Array<'firstName' | 'lastName'> }
   | { code: 'GROUP_UNKNOWN'; value: string }
   | { code: 'GROUP_AUTOMATIC'; value: string }
-  | { code: 'DEPARTMENT_MANAGED' };
+  | { code: 'DEPARTMENT_MANAGED' }
+  | { code: 'GROUP_ADDED_FOR_SCOPE'; value: string };
 export type ImportRow = {
   row: number;
   email: string;

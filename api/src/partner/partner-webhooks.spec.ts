@@ -1,4 +1,5 @@
-import { DISABLE_AFTER_FAILURES, MAX_ATTEMPTS, buildEnvelope, checkWebhookUrl, cleanEvents, isPrivateAddress, nextAttemptAt, signPayload, verifySignature } from './partner-webhooks';
+import { DISABLE_AFTER_FAILURES, MAX_ATTEMPTS, buildEnvelope, checkWebhookUrl, cleanEvents, isPrivateAddress, nextAttemptAt, postWebhook, publicOnlyLookup, signPayload, verifySignature } from './partner-webhooks';
+import { createServer } from 'node:http';
 
 describe('webhook signature', () => {
   const body = JSON.stringify({ hello: 'world' });
@@ -38,6 +39,12 @@ describe('webhook retries', () => {
 describe('which addresses may be called', () => {
   it.each(['10.0.0.1', '127.0.0.1', '169.254.169.254', '172.16.5.5', '172.31.255.255', '192.168.1.1', '100.64.0.1', '0.0.0.0', '224.0.0.1', '::1', '::', 'fd00::1', 'fe80::1', '::ffff:10.0.0.1', '[::1]'])('%s is internal', (ip) => expect(isPrivateAddress(ip)).toBe(true));
   it.each(['8.8.8.8', '1.1.1.1', '172.32.0.1', '100.128.0.1', '2606:4700::1111', 'example.com'])('%s is public', (ip) => expect(isPrivateAddress(ip)).toBe(false));
+  // The WHATWG URL parser rewrites an IPv4-mapped address in hex: https://[::ffff:127.0.0.1]/ has the hostname [::ffff:7f00:1] (audit 2026-12-11).
+  it.each(['https://[::ffff:127.0.0.1]/hook', 'https://[::ffff:169.254.169.254]/', 'https://[0:0:0:0:0:0:0:1]/', 'https://[::127.0.0.1]/', 'https://[64:ff9b::a00:1]/'])('%s is refused as internal', (raw) => {
+    const url = new URL(raw);
+    expect(isPrivateAddress(url.hostname)).toBe(true);
+    expect(checkWebhookUrl(raw, false).ok).toBe(false);
+  });
 
   it('in production: https, public, no credentials, no fragment', () => {
     expect(checkWebhookUrl('https://hooks.example.com/humely', false).ok).toBe(true);
@@ -60,5 +67,35 @@ describe('events', () => {
   it('builds an envelope with a stable shape', () => {
     const e = buildEnvelope('d1', 'ping', { a: 1 }, new Date('2026-11-05T10:00:00Z'));
     expect(e).toEqual({ id: 'd1', type: 'ping', createdAt: '2026-11-05T10:00:00.000Z', data: { a: 1 } });
+  });
+});
+
+describe('a delivery resolves the name once, public addresses only (audit 2026-12-11)', () => {
+  const fake = (addresses: Array<{ address: string; family: number }>) => ((_h: string, _o: unknown, cb: (e: null, a: unknown) => void) => cb(null, addresses)) as never;
+  const run = (lookup: ReturnType<typeof publicOnlyLookup>, all: boolean) => new Promise<{ error: Error | null; result: unknown }>((resolve) => lookup('hooks.example.com', all ? { all: true } : {}, (error, address) => resolve({ error, result: address })));
+
+  it('passes a public address on, in both shapes the connection asks for', async () => {
+    expect((await run(publicOnlyLookup(false, fake([{ address: '93.184.216.34', family: 4 }])), false)).result).toBe('93.184.216.34');
+    expect((await run(publicOnlyLookup(false, fake([{ address: '93.184.216.34', family: 4 }])), true)).result).toEqual([{ address: '93.184.216.34', family: 4 }]);
+  });
+  it('refuses a name that resolves to an internal address, even among public ones (rebinding)', async () => {
+    expect((await run(publicOnlyLookup(false, fake([{ address: '10.0.0.5', family: 4 }])), false)).error?.message).toBe('adresse non publique');
+    expect((await run(publicOnlyLookup(false, fake([{ address: '93.184.216.34', family: 4 }, { address: '::ffff:7f00:1', family: 6 }])), true)).error).not.toBeNull();
+  });
+  it('lets a local receiver through outside production only', async () => {
+    expect((await run(publicOnlyLookup(true, fake([{ address: '127.0.0.1', family: 4 }])), false)).result).toBe('127.0.0.1');
+  });
+
+  it('delivers for real to a local receiver (dev), never follows a redirect, and refuses it in production', async () => {
+    const server = createServer((req, res) => { req.resume(); if (req.url === '/redirect') { res.writeHead(302, { Location: 'http://127.0.0.1:1/' }); res.end(); } else { res.writeHead(204); res.end(); } });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    const port = (server.address() as { port: number }).port;
+    try {
+      expect(await postWebhook(new URL(`http://localhost:${port}/hook`), { 'Content-Type': 'application/json' }, '{}', 3000, publicOnlyLookup(true))).toBe(204);
+      expect(await postWebhook(new URL(`http://localhost:${port}/redirect`), {}, '{}', 3000, publicOnlyLookup(true))).toBe(302);
+      await expect(postWebhook(new URL(`http://localhost:${port}/hook`), {}, '{}', 3000, publicOnlyLookup(false))).rejects.toThrow('adresse non publique');
+    } finally {
+      server.close();
+    }
   });
 });

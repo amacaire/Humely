@@ -36,7 +36,8 @@ export function ReportPlan({ data, onAssign }: { data: EmployeeProfile; onAssign
         <p className="mt-3 flex items-start gap-2 text-[11px] leading-4 text-slate-600 dark:text-slate-400"><Info size={12} aria-hidden className="mt-0.5 shrink-0" />Rien n’est envoyé d’ici : chaque action ouvre l’écran correspondant, où vous confirmez. Ces pistes s’appuient sur des comportements observés en simulation ; elles ne justifient pas à elles seules une décision à l’égard de la personne.</p>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+      {/* grid-cols-1 = minmax(0, 1fr): without it the implicit column takes the min-content width of the truncated summaries below, 20 px wider than a phone. */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <div className="space-y-3">
           {groups.toStrengthen.length === 0 && plan.consolidate.length === 0 && <p className={`${PANEL} px-6 py-8 text-center text-sm text-slate-700 dark:text-slate-300`}>Rien à renforcer pour le moment : les pistes apparaîtront si un comportement en demande.</p>}
           {groups.toStrengthen.map((b, i) => {

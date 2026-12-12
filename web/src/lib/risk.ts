@@ -393,4 +393,4 @@ export type ExposureOverview = {
 };
 
 export type ExposureEmployee = { employeeId: string; name: string; breaches: number; level: ExposureLevel; plainTextPasswords: number; services: string[]; checkedAt: string };
-export type ExposureList = { items: ExposureEmployee[]; total: number; page: number; limit: number };
+export type ExposureList = { items: ExposureEmployee[]; total: number; page: number; limit: number; /** The server limited the list to the reader's groups. */ limitedToGroups?: boolean };

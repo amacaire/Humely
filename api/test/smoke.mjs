@@ -2726,9 +2726,10 @@ async function testTeachableMoment(orgA, orgB) {
     await new Promise((resolve) => setTimeout(resolve, 61_000));
     recalc = await api('/risk/recalculate', { method: 'POST' }, orgA.accessToken);
   }
+  // Read on the person's risk profile (GET /risk/interventions was removed on 2026-12-10: no screen used it).
   const intervention = await waitFor(async () => {
-    const { body } = await api('/risk/interventions', {}, orgA.accessToken);
-    return body.items?.find((i) => i.employeeId === learner.id && i.type === 'TEACHABLE_MOMENT') ?? null;
+    const { body } = await api(`/risk/employees/${learner.id}`, {}, orgA.accessToken);
+    return body.interventions?.find((i) => i.type === 'TEACHABLE_MOMENT') ?? null;
   }, 45);
   assert(Boolean(intervention) && intervention.status === 'COMPLETED', 'the completed learning moment is mirrored as a COMPLETED TEACHABLE_MOMENT intervention');
   const profile = (await api(`/risk/employees/${learner.id}`, {}, orgA.accessToken)).body;

@@ -5,6 +5,7 @@ import type { Request, Response } from 'express';
 import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
 import { PermissionsGuard } from '../../auth/permissions.guard';
 import { RequirePermissions } from '../../auth/require-permissions.decorator';
+import { WholeOrganizationGuard } from '../../auth/whole-organization.guard';
 import { FeatureGuard, RequireFeature } from '../../commercial/feature.guard';
 import { AuthenticatedUser, TenantService } from '../../tenant/tenant.service';
 import { AUTO_SYNC_INTERVALS } from '../microsoft/microsoft-sync-rules';
@@ -77,7 +78,7 @@ export class GoogleWorkspaceController {
 
   @Post('connect')
   @RequireFeature('directory.sync')
-  @UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard, WholeOrganizationGuard)
   @RequirePermissions('organization.settings.manage')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   async connect(@Req() req: Req_, @Body() body: ConnectBody) {
@@ -107,7 +108,7 @@ export class GoogleWorkspaceController {
 
   @Get('connections/:id/users')
   @RequireFeature('directory.sync')
-  @UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard, WholeOrganizationGuard)
   @RequirePermissions('organization.settings.manage')
   async picker(@Req() req: Req_, @Param('id', ParseUUIDPipe) id: string, @Query() query: PickerQuery) {
     try {
@@ -119,7 +120,7 @@ export class GoogleWorkspaceController {
 
   @Post('connections/:id/import')
   @RequireFeature('directory.sync')
-  @UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard, WholeOrganizationGuard)
   @RequirePermissions('organization.settings.manage')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   async importSelected(@Req() req: Req_, @Param('id', ParseUUIDPipe) id: string, @Body() body: ImportBody) {
@@ -134,7 +135,7 @@ export class GoogleWorkspaceController {
 
   @Post('connections/:id/sync')
   @RequireFeature('directory.sync')
-  @UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard, WholeOrganizationGuard)
   @RequirePermissions('organization.settings.manage')
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   async sync(@Req() req: Req_, @Param('id', ParseUUIDPipe) id: string) {
@@ -149,7 +150,7 @@ export class GoogleWorkspaceController {
 
   @Patch('connections/:id/auto-sync')
   @RequireFeature('directory.sync')
-  @UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard, WholeOrganizationGuard)
   @RequirePermissions('organization.settings.manage')
   async autoSync(@Req() req: Req_, @Param('id', ParseUUIDPipe) id: string, @Body() body: AutoSyncBody) {
     try {
@@ -172,7 +173,7 @@ export class GoogleWorkspaceController {
 
   /** Always allowed (even without the feature, even after the offer changed): a customer must always be able to cut the access it granted. */
   @Delete('connections/:id')
-  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard, WholeOrganizationGuard)
   @RequirePermissions('organization.settings.manage')
   async disconnect(@Req() req: Req_, @Param('id', ParseUUIDPipe) id: string) {
     try {

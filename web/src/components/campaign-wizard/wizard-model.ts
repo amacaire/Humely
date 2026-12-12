@@ -1,12 +1,22 @@
 // The campaign wizard's rules, as pure functions: who exactly will receive the message, what stands in the way of a step, how the dialog words its time.
-// No React here. The components own the wording; this file owns what is true — and it mirrors the server (api/src/campaigns/campaigns.service.ts `prepare`) so a
+// No React here (the step labels are translation keys, tx). The components own the wording; this file owns what is true — and it mirrors the server (api/src/campaigns/campaigns.service.ts `prepare`) so a
 // problem is said when the person causes it, not by an error at the very last click.
+
+import { tx } from '../../lib/i18n';
 
 export type WizardEmployee = { id: string; email: string; firstName: string; lastName: string; groups?: Array<{ id: string; name: string }> };
 export type WizardGroup = { id: string; name: string; memberCount: number };
 
 export type StepKey = 'simulation' | 'recipients' | 'sending' | 'review';
 export const STEP_ORDER: StepKey[] = ['simulation', 'recipients', 'sending', 'review'];
+
+// `label`: the short name the stepper shows, so the whole path is visible from the first step. `title`/`hint`: the question the step answers, and one line to answer it.
+export const STEPS: { key: StepKey; label: string; title: string; hint: string }[] = [
+  { key: 'simulation', label: tx('Simulation'), title: tx('Quel message vos collaborateurs vont-ils recevoir ?'), hint: tx('Choisissez un scénario prêt à l’emploi, ou composez la simulation avec vos propres modèles.') },
+  { key: 'recipients', label: tx('Destinataires'), title: tx('Qui recevra la simulation ?'), hint: tx('Choisissez des groupes, des personnes, ou les deux : chaque personne ne reçoit le message qu’une fois.') },
+  { key: 'sending', label: tx('Envoi'), title: tx('Quand l’envoyer ?'), hint: tx('Vous pouvez la préparer maintenant et la lancer plus tard.') },
+  { key: 'review', label: tx('Vérification'), title: tx('Vérifiez et nommez votre campagne'), hint: tx('Dernier coup d’œil avant de valider : chaque ligne se modifie d’un clic.') },
+];
 
 /** The report e-mail accepts this many addresses (the DTO's ArrayMaxSize). */
 export const MAX_REPORT_RECIPIENTS = 20;

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { and, eq, inArray } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service';
 import { organizationMembers, organizations } from '../db/schema';
@@ -7,9 +7,11 @@ import { InvitationsService } from '../users/invitations.service';
 import { UsersService, type ActingUser } from '../users/users.service';
 import { BULK_SECTION_LABELS, buildBulkPatch, type BulkSection } from '../organizations/organization-template';
 import { MAX_BULK_INVITATIONS, MAX_BULK_ORGANIZATIONS, bulkAuditMetadata, cleanSelection, mfaRefusal, newBatchId, previewHeadline, reasonOf, summarizeBulk, type BulkActionKind, type BulkResult } from './bulk-actions';
-import { actingIn, loadAccess, type OrgAccess } from './portfolio-access';
+import { MFA_REQUIRED_MESSAGE, actingIn, loadAccess, type OrgAccess } from './portfolio-access';
 import { PortfolioService } from './portfolio.service';
 import { BrandService } from './brand.service';
+import { CacheService } from '../common/cache.service';
+import { leaderboardCachePrefix } from '../gamification/gamification.service';
 import type { Role } from './portfolio-rules';
 
 /** What a handler decides for ONE organisation: the engine adds the organisation's id and name. */
@@ -45,6 +47,7 @@ export class PortfolioBulkService {
     private readonly invitations: InvitationsService,
     private readonly portfolio: PortfolioService,
     private readonly brand: BrandService,
+    private readonly cache: CacheService,
   ) {}
 
   /** The engine: one verdict per organisation, in the order of the selection. */
@@ -175,6 +178,8 @@ export class PortfolioBulkService {
       .innerJoin(organizations, eq(organizations.id, organizationMembers.organizationId))
       .where(and(eq(organizationMembers.userId, actor.sub), eq(organizationMembers.organizationId, input.sourceOrganizationId), eq(organizationMembers.status, 'ACTIVE'), inArray(organizationMembers.role, ['OWNER', 'ADMIN'])));
     if (!model) throw new NotFoundException('Organisation modèle introuvable.');
+    // Reading the model's settings is acting in the model: its MFA policy applies too.
+    if ((await loadAccess(this.database, actor.sub, [input.sourceOrganizationId])).byId.get(input.sourceOrganizationId)?.mfaBlocked) throw new ForbiddenException({ code: 'MFA_SETUP_REQUIRED', message: MFA_REQUIRED_MESSAGE });
     const labels = input.sections.map((s) => BULK_SECTION_LABELS[s]);
 
     return this.runPerOrganization(actor, input.organizationIds, 'APPLY_SETTINGS', dryRun, async (ctx) => {
@@ -184,7 +189,11 @@ export class PortfolioBulkService {
         .from(organizations).where(eq(organizations.id, ctx.access.organizationId));
       const { patch, changed, missing } = buildBulkPatch(model, target, input.sections);
       if (changed.length === 0) return skipped(missing.length ? `Le modèle n’a rien de défini pour : ${missing.join(', ')}.` : 'Déjà identique au modèle.');
-      if (!ctx.dryRun) await this.database.client.update(organizations).set(patch as Partial<typeof organizations.$inferInsert>).where(eq(organizations.id, ctx.access.organizationId));
+      if (!ctx.dryRun) {
+        await this.database.client.update(organizations).set(patch as Partial<typeof organizations.$inferInsert>).where(eq(organizations.id, ctx.access.organizationId));
+        // Like a change from the client's own settings page: its cached rankings follow the new switches at once.
+        if (patch.gamificationSettings !== undefined) await this.cache.delByPrefix(leaderboardCachePrefix(ctx.access.organizationId));
+      }
       return ok(`${ctx.dryRun ? 'Seraient appliqués' : 'Appliqué'} : ${changed.join(', ')}${missing.length ? ` (rien dans le modèle pour : ${missing.join(', ')})` : ''}.`, { sections: changed, model: input.sourceOrganizationId });
     }, { model: input.sourceOrganizationId, sections: labels });
   }

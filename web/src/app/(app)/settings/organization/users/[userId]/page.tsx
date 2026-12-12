@@ -15,7 +15,7 @@ import { baselineOf, choiceLabel, fromChoice, toChoice, type CustomRole, type Ro
 import { sensitiveConsequences } from '../../../../../../components/access/sensitive';
 import { ChangeEmailDialog } from '../../../../../../components/access/ChangeEmailDialog';
 import { ConfirmDeleteDialog } from '../../../../../../components/ui/ConfirmDeleteDialog';
-import { canActOn } from '../../../../../../lib/members';
+import { canActOn, mayEndElevated } from '../../../../../../lib/members';
 import { useMemberAvatars } from '../../../../../../lib/member-avatars';
 import { PersonMark } from '../../../../../../components/access/kit/marks';
 import { SaveBar } from '../../../../../../components/settings/SaveBar';
@@ -100,7 +100,10 @@ export default function EditUserPage() {
   // Nobody acts on a member ranked above them (the API enforces it too): an ADMIN sees an OWNER's access, never edits it.
   const outranked = !isSelf && !canActOn(me?.role, target.role);
   const readOnly = isSelf || !canEdit || outranked;
-  const canRemove = hasPermission('users.delete') && !isSelf && !outranked;
+  const canManageRoles = hasPermission('administration.roles.manage');
+  // Removing an ADMIN or an OWNER ends that status: it needs « Gérer les rôles », like a demotion (the API enforces it too).
+  const removalNeedsRolesKey = hasPermission('users.delete') && !isSelf && !outranked && !mayEndElevated(target.role, canManageRoles);
+  const canRemove = hasPermission('users.delete') && !isSelf && !outranked && !removalNeedsRolesKey;
   const consequences = sensitiveConsequences({ role: target.role, effective: saved.effective }, { role: fromChoice(access.choice).role, effective: access.effective }).map((c) => t(c));
 
   const groupName = (id: string) => groups.find((g) => g.id === id)?.name;
@@ -160,13 +163,18 @@ export default function EditUserPage() {
         customRoles={customRoles}
         value={access}
         onChange={setEdited}
-        canManageRoles={hasPermission('administration.roles.manage')}
+        canManageRoles={canManageRoles}
+        savedRole={target.role}
         canManagePermissions={hasPermission('administration.permissions.manage')}
         myPermissions={new Set(me?.permissions ?? [])}
         readOnly={readOnly}
       />
 
       {!readOnly && <SaveBar dirty={dirty} saving={saveMutation.isPending} summary={changeLines} onSave={save} onCancel={() => setEdited(null)} />}
+
+      {removalNeedsRolesKey && (
+        <p role="note" className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">{target.role === 'OWNER' ? t('Retirer un propriétaire de l’organisation nécessite le droit « Gérer les rôles ».') : t('Retirer un administrateur de l’organisation nécessite le droit « Gérer les rôles ».')}</p>
+      )}
 
       {canRemove && (
         <section className="rounded-2xl border border-rose-200 bg-white p-6 dark:border-rose-500/30 dark:bg-slate-900">

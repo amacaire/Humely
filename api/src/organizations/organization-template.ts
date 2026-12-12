@@ -9,6 +9,8 @@
 //              ITS employees), the data-breach monitoring consent and Password Health's third-party switch (each client consents for itself),
 //              logo, members, employees, campaigns, content.
 
+import { copyLeagueSwitches, leagueSwitchesOf } from '../gamification/engine/settings';
+
 export type TemplateSource = {
   sendingHours: unknown;
   trainingSettings: unknown;
@@ -30,7 +32,7 @@ export type TemplatePatch = {
 const isFilled = (value: unknown) => typeof value === 'object' && value !== null && !Array.isArray(value) && Object.keys(value as object).length > 0;
 
 /** The values to write on the new organisation, and what was applied (in the words the reseller sees). Settings still at their defaults are skipped. */
-export function buildTemplatePatch(source: TemplateSource): { patch: TemplatePatch; applied: string[] } {
+export function buildTemplatePatch(source: TemplateSource, now: Date = new Date()): { patch: TemplatePatch; applied: string[] } {
   const patch: TemplatePatch = {};
   const applied: string[] = [];
   if (isFilled(source.sendingHours)) { patch.sendingHours = source.sendingHours; applied.push('Horaires d’envoi'); }
@@ -40,7 +42,8 @@ export function buildTemplatePatch(source: TemplateSource): { patch: TemplatePat
     applied.push('Réglages de formation (sans les cours obligatoires)');
   }
   if (isFilled(source.privacySettings)) { patch.privacySettings = source.privacySettings; applied.push('Confidentialité des chiffres'); }
-  if (isFilled(source.gamificationSettings)) { patch.gamificationSettings = source.gamificationSettings; applied.push('Cyber League'); }
+  // The switches only: the new client's League starts today if it is on, never on the model's activation date.
+  if (isFilled(source.gamificationSettings)) { patch.gamificationSettings = copyLeagueSwitches(source.gamificationSettings, undefined, now); applied.push('Cyber League'); }
   if (source.requireMfa) { patch.requireMfa = true; applied.push('Double authentification obligatoire'); }
   if (isFilled(source.aiAssistantSettings)) { patch.aiAssistantSettings = source.aiAssistantSettings; applied.push('Assistant Humely'); }
   return { patch, applied };
@@ -78,7 +81,7 @@ const stable = (value: unknown): string => JSON.stringify(value, (_k, v) => (v &
  * What to write on one client so that it follows the model for the chosen sections — and only what would actually change. A model that has
  * nothing set for a section (still the defaults) does not reset the client: the section is listed in `missing` instead.
  */
-export function buildBulkPatch(model: BulkSettings, target: BulkSettings, sections: BulkSection[]): { patch: BulkPatch; changed: string[]; missing: string[] } {
+export function buildBulkPatch(model: BulkSettings, target: BulkSettings, sections: BulkSection[], now: Date = new Date()): { patch: BulkPatch; changed: string[]; missing: string[] } {
   const patch: BulkPatch = {};
   const changed: string[] = [];
   const missing: string[] = [];
@@ -90,7 +93,14 @@ export function buildBulkPatch(model: BulkSettings, target: BulkSettings, sectio
   };
   for (const section of sections) {
     if (section === 'SENDING_HOURS') apply(section, 'sendingHours', model.sendingHours, target.sendingHours);
-    if (section === 'LEAGUE') apply(section, 'gamificationSettings', model.gamificationSettings, target.gamificationSettings);
+    if (section === 'LEAGUE') {
+      // Compared and copied by their switches: the client keeps its own activation date (copyLeagueSwitches).
+      if (!isFilled(model.gamificationSettings)) missing.push(BULK_SECTION_LABELS[section]);
+      else if (stable(leagueSwitchesOf(model.gamificationSettings)) !== stable(leagueSwitchesOf(target.gamificationSettings))) {
+        patch.gamificationSettings = copyLeagueSwitches(model.gamificationSettings, target.gamificationSettings, now);
+        changed.push(BULK_SECTION_LABELS[section]);
+      }
+    }
     if (section === 'TRAINING') {
       const own = (target.trainingSettings as { mandatoryCourseIds?: unknown } | null)?.mandatoryCourseIds;
       // The pass mark and the reminders follow the model; the list of mandatory courses stays the client's own (those ids are ITS courses).

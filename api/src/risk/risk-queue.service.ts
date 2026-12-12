@@ -6,6 +6,7 @@ import { DatabaseService } from '../db/database.service';
 import { organizations, riskCalculationRuns } from '../db/schema';
 import { RiskCalculationService, dayString, type RunOptions } from './risk-calculation.service';
 import { shouldRefreshOnSignIn, signInJobId } from './sign-in-refresh';
+import { eventJobDelay, eventJobId } from './event-job-id';
 
 export interface RiskJob {
   organizationId: string;
@@ -63,9 +64,13 @@ export class RiskQueueService implements OnModuleDestroy {
     this.worker.on('failed', (job, error) => this.logger.error(`risk job ${job?.id ?? 'unknown'} failed: ${error.message}`));
   }
 
-  /** Event-driven recalculation. Fire-and-forget: NEVER throws, so it can sit on hot paths (campaign completion, quiz). */
+  /**
+   * Event-driven recalculation. Fire-and-forget: NEVER throws, so it can sit on hot paths (campaign completion, quiz). One job per organisation and debounce
+   * window (event-job-id.ts): a burst still makes one calculation, and neither a failed job nor a running one can swallow the events that come after it.
+   */
   requestRecalculation(organizationId: string, trigger: RiskJob['trigger']): void {
-    void this.enqueue({ organizationId, trigger }, { delayMs: EVENT_DEBOUNCE_MS, jobId: `risk-${organizationId}-pending` }).catch((error) =>
+    const now = new Date();
+    void this.enqueue({ organizationId, trigger }, { delayMs: eventJobDelay(now, EVENT_DEBOUNCE_MS), jobId: eventJobId(organizationId, now, EVENT_DEBOUNCE_MS) }).catch((error) =>
       this.logger.warn(`risk: could not enqueue recalculation org=${organizationId}: ${(error as Error).message}`),
     );
   }

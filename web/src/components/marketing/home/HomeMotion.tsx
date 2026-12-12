@@ -224,7 +224,7 @@ export function HomeMotion() {
             tl.to({}, { duration: 0.6 });
           } else {
             // Phone: no sticky stage; the same sequence plays once, briskly, when the circuit comes into view.
-            const tl = gsap.timeline({ defaults: { ease: 'power2.inOut' }, scrollTrigger: { trigger: loop.querySelector('svg'), start: 'top 70%', once: true } });
+            const tl = gsap.timeline({ defaults: { ease: 'power2.inOut' }, scrollTrigger: { trigger: loop.querySelector('svg'), start: 'top 70%' } });
             build(tl);
             tl.timeScale(1.35);
           }
@@ -240,7 +240,7 @@ export function HomeMotion() {
           });
         }
         q<HTMLElement>('[data-flow]').forEach((flow) => {
-          const tl = gsap.timeline({ scrollTrigger: { trigger: flow, start: 'top 80%', once: true } });
+          const tl = gsap.timeline({ scrollTrigger: { trigger: flow, start: 'top 80%' } });
           tl.from(flow.querySelector('[data-flow-line]'), { scaleX: 0, transformOrigin: 'left center', duration: 1.4, ease: 'power2.inOut' })
             .from(flow.querySelectorAll('[data-flow-dot]'), { scale: 0, duration: 0.4, stagger: 0.22, ease: 'back.out(2)' }, 0.1);
         });
@@ -248,7 +248,7 @@ export function HomeMotion() {
         /* ---------- Partners: from the firm to each isolated client ---------- */
         const partner = document.querySelector('[data-partner]');
         if (partner) {
-          const tl = gsap.timeline({ scrollTrigger: { trigger: partner, start: 'top 75%', once: true } });
+          const tl = gsap.timeline({ scrollTrigger: { trigger: partner, start: 'top 75%' } });
           tl.from('[data-partner-root]', { autoAlpha: 0, y: 16, duration: 0.6, ease: EASE })
             .from('[data-partner-node]', { autoAlpha: 0, y: 24, duration: 0.7, stagger: 0.1, ease: EASE }, 0.5)
             .from('[data-partner-report]', { autoAlpha: 0, y: 16, duration: 0.6, ease: EASE }, 1);

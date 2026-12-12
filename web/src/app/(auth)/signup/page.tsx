@@ -57,6 +57,21 @@ function ConfiguredPlanBanner({ onIntent }: { onIntent: (intent: PlanIntent | nu
   );
 }
 
+/**
+ * The organisation name a visitor already typed elsewhere on the site (the studio demonstration of /produits/simulation links here with
+ * `?organisation=`): the field starts with it, still editable. Applied once, and only while the field is empty — never over what is typed.
+ */
+function OrganizationPrefill({ onPrefill }: { onPrefill: (name: string) => void }) {
+  const params = useSearchParams();
+  const raw = params.get('organisation');
+  useEffect(() => {
+    const name = (raw ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
+    if (name) onPrefill(name);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per parameter value; onPrefill only fills an empty field.
+  }, [raw]);
+  return null;
+}
+
 export default function SignupPage() {
   const t = useT();
   const router = useRouter();
@@ -134,6 +149,7 @@ export default function SignupPage() {
 
       <Suspense fallback={null}>
         <ConfiguredPlanBanner onIntent={setPlanIntent} />
+        <OrganizationPrefill onPrefill={(name) => setValues((v) => (v.organizationName ? v : { ...v, organizationName: name }))} />
       </Suspense>
 
       <form onSubmit={submit} noValidate className="mt-9">

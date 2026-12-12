@@ -66,7 +66,7 @@ export default function ExposurePage() {
   const header = (
     <div className="min-w-0">
       <h2 className="text-3xl font-bold tracking-tight text-slate-950 dark:text-slate-100">Fuites de données</h2>
-      <p className="mt-1.5 max-w-2xl text-sm leading-6 text-slate-500 dark:text-slate-400">Les collaborateurs dont l’adresse professionnelle apparaît dans une fuite publique, et quoi leur demander. Ce n’est pas une faute de leur part : ces fuites viennent de services tiers piratés.</p>
+      <p className="mt-1.5 max-w-2xl text-sm leading-6 text-slate-600 dark:text-slate-400">Les collaborateurs dont l’adresse professionnelle apparaît dans une fuite publique, et quoi leur demander. Ce n’est pas une faute de leur part : ces fuites viennent de services tiers piratés.</p>
     </div>
   );
 
@@ -137,6 +137,7 @@ export default function ExposurePage() {
               <label><span className="sr-only">Niveau d’exposition</span><select value={level} onChange={(e) => { setLevel(e.target.value); setPage(1); }} className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"><option value="">Tous les niveaux</option>{EXPOSURE_ORDER.filter((l) => l !== 'NONE').map((l) => <option key={l} value={l}>{EXPOSURE_META[l].label}</option>)}</select></label>
             </div>
           </div>
+          {list.data?.limitedToGroups && <p role="note" className="rounded-lg bg-violet-50 px-3 py-2 text-[13px] leading-5 text-violet-900 dark:bg-violet-500/10 dark:text-violet-200">Votre accès est limité à certains groupes : cette liste ne montre que leurs membres. Les chiffres ci-dessus portent sur toute l’organisation.</p>}
           {list.isLoading && !list.data ? <div role="status" aria-label="Chargement" className="h-32 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800 motion-reduce:animate-none" /> : list.isError ? (
             <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">La liste n’a pas pu se charger. <button type="button" onClick={() => void list.refetch()} className="font-semibold underline">Réessayer</button></p>
           ) : list.data && list.data.items.length === 0 ? (

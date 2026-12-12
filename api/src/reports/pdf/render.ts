@@ -9,7 +9,7 @@ import { Canvas } from './canvas';
 import { COLOR, CONTENT_WIDTH, MARGIN, PAGE, REACTION_COLOR, SERIES_COLOR, TYPE } from './theme';
 import type { Block, ReportModel } from './report-content';
 import { drawChrome } from './chrome';
-import { drawCover, drawCoverFooter } from './cover';
+import { drawCover } from './cover';
 import { DONUT_HEIGHT, FIGURES_HEIGHT, campaignCards, donut, keyFigureColumns, groupedColumns, highlights, shareBars } from './charts';
 import { int } from './format';
 
@@ -42,7 +42,6 @@ async function renderOnce(model: ReportModel, o: RenderOptions, withToc: boolean
   const pages = c.pageNumber();
   if (withToc) contents(c, tocPage);
   drawChrome(c, { runningTitle: model.runningTitle, organizationName: o.organizationName, generatedAt: o.generatedAt, timeZone: o.timeZone, skipFirst: true });
-  drawCoverFooter(c, { runningTitle: model.runningTitle, pageCount: c.doc.bufferedPageRange().count });
   return { buffer: await c.end(), pages };
 }
 

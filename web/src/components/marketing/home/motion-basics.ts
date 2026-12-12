@@ -11,6 +11,12 @@ import { SplitText } from 'gsap/SplitText';
  * [data-pins] annotation pins, [data-count] counters, [data-parallax] accents (desktop), [data-draw] SVG strokes.
  */
 
+/**
+ * Never `once: true` on a ScrollTrigger here. A `once` trigger whose start is already behind the viewport (the page reloaded while scrolled down, a
+ * restored scroll position, an anchor) kills itself at creation, in the middle of ScrollTrigger's refresh of the triggers made before it; the list
+ * it walks shrinks under it and GSAP 3.13 throws « Cannot read properties of undefined (reading 'pin') », which stops every reveal of the page.
+ * A tween or timeline with a default trigger plays once and stays at its end state anyway: same result, nothing killed during a refresh.
+ */
 const EASE = 'expo.out';
 
 export function revealBasics(desktop: boolean) {
@@ -22,7 +28,7 @@ export function revealBasics(desktop: boolean) {
     const split = SplitText.create(el, { type: 'lines', mask: 'lines', linesClass: 'hm-line' });
     gsap.from(split.lines, {
       yPercent: 105, duration: 1.05, stagger: 0.08, ease: EASE,
-      scrollTrigger: { trigger: el, start: 'top 86%', once: true },
+      scrollTrigger: { trigger: el, start: 'top 86%' },
       onComplete: () => split.revert(),
     });
   });
@@ -32,24 +38,23 @@ export function revealBasics(desktop: boolean) {
   gsap.set('[data-up]', { opacity: 0, y: 22 });
   ScrollTrigger.batch('[data-up]', {
     start: 'top 90%',
-    once: true,
     onEnter: (els) => gsap.to(els, { opacity: 1, y: 0, duration: 0.9, stagger: 0.07, ease: EASE, overwrite: true }),
   });
 
   /* ---------- Captures: clip reveal, the image settles from a slight zoom ---------- */
   q<HTMLElement>('[data-media="reveal"]').forEach((el) => {
     const img = el.querySelector('.hm-media');
-    const tl = gsap.timeline({ scrollTrigger: { trigger: el, start: 'top 85%', once: true } });
+    const tl = gsap.timeline({ scrollTrigger: { trigger: el, start: 'top 85%' } });
     tl.fromTo(el, { clipPath: 'inset(10% 8% 14% 8% round 14px)', autoAlpha: 0.001 }, { clipPath: 'inset(0% 0% 0% 0% round 14px)', autoAlpha: 1, duration: 1.3, ease: 'power3.out' });
     if (img) tl.fromTo(img, { scale: 1.08 }, { scale: 1, duration: 1.5, ease: 'power3.out' }, 0);
   });
   q<HTMLElement>('[data-media="rise"]').forEach((el) => {
-    gsap.from(el, { autoAlpha: 0, y: 60, duration: 1.2, ease: 'power3.out', scrollTrigger: { trigger: el, start: 'top 88%', once: true } });
+    gsap.from(el, { autoAlpha: 0, y: 60, duration: 1.2, ease: 'power3.out', scrollTrigger: { trigger: el, start: 'top 88%' } });
   });
 
   /* Annotation pins on the post-click capture pop once the capture is in place. */
   q<HTMLElement>('[data-pins]').forEach((wrap) => {
-    gsap.from(wrap.querySelectorAll('[data-pin]'), { scale: 0, autoAlpha: 0, duration: 0.6, stagger: 0.18, ease: 'back.out(2.2)', scrollTrigger: { trigger: wrap, start: 'top 60%', once: true } });
+    gsap.from(wrap.querySelectorAll('[data-pin]'), { scale: 0, autoAlpha: 0, duration: 0.6, stagger: 0.18, ease: 'back.out(2.2)', scrollTrigger: { trigger: wrap, start: 'top 60%' } });
   });
 
   /* ---------- Counters ---------- */
@@ -58,7 +63,7 @@ export function revealBasics(desktop: boolean) {
     const obj = { v: 0 };
     gsap.to(obj, {
       v: end, duration: 1.4, ease: 'power2.out',
-      scrollTrigger: { trigger: el, start: 'top 88%', once: true },
+      scrollTrigger: { trigger: el, start: 'top 88%' },
       onUpdate: () => { el.textContent = String(Math.round(obj.v)); },
     });
   });
@@ -73,7 +78,7 @@ export function revealBasics(desktop: boolean) {
 
   /* ---------- Sentinel: cloud and on-premises directories linked by the correlation line ---------- */
   q<SVGPathElement>('[data-draw]').forEach((p) => {
-    gsap.fromTo(p, { autoRound: false, strokeDashoffset: 1 }, { autoRound: false, strokeDashoffset: 0, duration: 1.4, ease: 'power2.inOut', scrollTrigger: { trigger: p.closest('svg') ?? p, start: 'top 80%', once: true } });
+    gsap.fromTo(p, { autoRound: false, strokeDashoffset: 1 }, { autoRound: false, strokeDashoffset: 0, duration: 1.4, ease: 'power2.inOut', scrollTrigger: { trigger: p.closest('svg') ?? p, start: 'top 80%' } });
   });
 
 }

@@ -70,7 +70,9 @@ export function ImportPreview({ preview, file, busy, error, onChangeFile, onConf
   const importable = counts.create + counts.restore + counts.update;
   const nothingToDo = importable === 0;
   const blocked = !seats.fits;
-  const unchanged = preview.rows.filter((row) => row.action === 'skip' && !isDuplicate(row)).length;
+  // People outside the groups the member manages are skipped too, for another reason: said apart (OUT_OF_SCOPE, audit of 2026-12-10).
+  const outOfScope = preview.rows.filter((row) => row.code === 'OUT_OF_SCOPE').length;
+  const unchanged = preview.rows.filter((row) => row.action === 'skip' && !isDuplicate(row) && row.code !== 'OUT_OF_SCOPE').length;
   const notImported = counts.invalid + preview.rows.filter(isDuplicate).length;
   const courseTitles = invitations.courses.map((course) => t('« {title} »', { title: course.title })).join(', ');
 
@@ -131,6 +133,7 @@ export function ImportPreview({ preview, file, busy, error, onChangeFile, onConf
           {counts.restore > 0 && <RecapLine icon={UserPlus} tone="text-sky-600 dark:text-sky-400">{t('{count, plural, one {# ancien employé sera réactivé avec son historique.} other {# anciens employés seront réactivés avec leur historique.}}', { count: counts.restore })}</RecapLine>}
           {counts.update > 0 && <RecapLine icon={UserCheck} tone="text-sky-600 dark:text-sky-400">{t('{count, plural, one {# personne déjà présente verra son département ou ses groupes mis à jour.} other {# personnes déjà présentes verront leur département ou leurs groupes mis à jour.}}', { count: counts.update })} {t('Leurs autres informations ne changent pas.')}</RecapLine>}
           {unchanged > 0 && <RecapLine icon={UserCheck}>{t('{count, plural, one {# personne déjà présente ne change pas.} other {# personnes déjà présentes ne changent pas.}}', { count: unchanged })}</RecapLine>}
+          {outOfScope > 0 && <RecapLine icon={UserCheck}>{t('{count, plural, one {# personne en dehors de vos groupes est ignorée : rien ne change pour elle.} other {# personnes en dehors de vos groupes sont ignorées : rien ne change pour elles.}}', { count: outOfScope })}</RecapLine>}
           {notImported > 0 && <RecapLine icon={AlertTriangle} tone="text-amber-600 dark:text-amber-400"><strong className="font-semibold text-slate-950 dark:text-slate-100">{t('{count, plural, one {# ligne ne sera pas importée} other {# lignes ne seront pas importées}}', { count: notImported })}</strong> {t('(erreurs et doublons, détaillés plus bas).')}</RecapLine>}
           <RecapLine icon={Mail} tone="text-violet-600 dark:text-violet-300">
             {invitations.courses.length === 0 ? <><strong className="font-semibold">{t('Aucun e-mail ne partira.')}</strong> {t('Aucune formation obligatoire n’est configurée pour l’arrivée.')}</>

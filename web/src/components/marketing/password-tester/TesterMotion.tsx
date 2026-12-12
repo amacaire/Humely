@@ -44,7 +44,7 @@ export function TesterMotion() {
       revealBasics(desktop);
 
       gsap.utils.toArray<HTMLElement>('[data-steps-list]').forEach((list) => {
-        gsap.from(list.children, { opacity: 0, y: 14, duration: 0.55, stagger: 0.1, ease: 'power3.out', scrollTrigger: { trigger: list, start: 'top 82%', once: true } });
+        gsap.from(list.children, { opacity: 0, y: 14, duration: 0.55, stagger: 0.1, ease: 'power3.out', scrollTrigger: { trigger: list, start: 'top 82%' } });
       });
     });
 

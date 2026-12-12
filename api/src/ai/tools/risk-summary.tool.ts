@@ -5,6 +5,8 @@ import { ModulesService } from '../../modules/modules.service';
 import { EntitlementsService } from '../../commercial/entitlements.service';
 import { RiskInsightsService } from '../../risk/risk-insights.service';
 import { RiskQueryService } from '../../risk/risk-query.service';
+import { loadScopedEmployeeIds } from '../../employees/employee-scope';
+import { individualAccessOf } from '../../risk/individual-access';
 import { hasPermission, requirePermission } from '../ai-permission';
 import type { AiTool, ToolContext } from '../ai-assistant.types';
 
@@ -57,7 +59,9 @@ export class RiskSummaryTool implements AiTool {
     if (!(await this.entitlements.can(ctx.organizationId, 'risk.detail'))) {
       return { overview: { state: overview.state, suppressed: overview.suppressed ?? false, maturity: overview.maturity ?? null, calculatedAt: overview.calculatedAt, executiveSummary: overview.executiveSummary }, detailIncluded: false, note: 'Le détail (actions prioritaires, groupes) est inclus dans l’offre Pro.' };
     }
-    const actionCenter = await this.insights.actionCenter(ctx.organizationId, canSeeIndividuals);
+    // Same rule as the Action Center endpoint: a member limited to some groups never gets exact small counts about the whole organisation.
+    const access = individualAccessOf({ hasIndividualPermission: canSeeIndividuals, isPlatformAdmin: Boolean(ctx.authUser.isPlatformAdmin), scopedIds: await loadScopedEmployeeIds(this.database, ctx.authUser.sub, ctx.organizationId) });
+    const actionCenter = await this.insights.actionCenter(ctx.organizationId, access.canSeeIndividuals, access.exactCounts);
 
     return {
       overview: this.project(overview),

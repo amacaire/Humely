@@ -189,7 +189,7 @@ async function testEssentielEntitlements(org) {
   assert(risk.status === 200 && risk.body.lite === true && risk.body.hero !== undefined, 'GET /risk/overview → the global score and its trend only (lite)', risk.body);
   const leaked = ['kpis', 'distribution', 'dimensions', 'topRiskDrivers', 'positiveSignals', 'recommendations', 'priorityActions', 'attentionEmployees', 'groups', 'markers', 'learning'].filter((k) => k in risk.body);
   assert(leaked.length === 0, `the lite overview carries no detail field (${leaked.join(', ') || 'none'})`);
-  const lockedDetail = [['/risk/action-center'], ['/risk/groups'], ['/risk/employees'], ['/risk/recommendations'], ['/risk/distribution'], ['/risk/factors'], ['/risk/interventions'], ['/risk/export.csv'], ['/risk/overview?groupId=00000000-0000-4000-8000-000000000000']];
+  const lockedDetail = [['/risk/action-center'], ['/risk/groups'], ['/risk/employees'], ['/risk/recommendations'], ['/risk/distribution'], ['/risk/factors'], ['/risk/export.csv'], ['/risk/overview?groupId=00000000-0000-4000-8000-000000000000']];
   for (const [path] of lockedDetail) {
     const r = await api(path, {}, org.token);
     assert(r.status === 403 && r.body.code === 'FEATURE_NOT_INCLUDED' && r.body.details?.feature === 'risk.detail' && r.body.details?.requiredPlan === 'pro', `GET ${path} → 403 FEATURE_NOT_INCLUDED (risk.detail → Pro)`, r.body);

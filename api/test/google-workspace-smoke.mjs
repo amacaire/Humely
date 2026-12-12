@@ -293,6 +293,14 @@ async function main() {
   const noReturn = await waitJob(org, (await startSync(org, connection.id)).body.jobId);
   const [{ n: revived }] = await sql`select count(*)::int n from employees where organization_id = ${org.orgId} and email = ${people[5].primaryEmail}`;
   assert(noReturn.status === 'COMPLETED' && revived === 0, 'a sync never brings the erased person back');
+  // Opposition list (decision of 2026-12-11): the picker used to offer the erased person as « new » (their identity is gone from the row).
+  const erasedInPicker = (await api(`${BASE}/connections/${connection.id}/users?search=${encodeURIComponent(people[5].primaryEmail)}`, {}, org.token)).body;
+  const shownErased = erasedInPicker.users?.find((u) => u.externalId === gid(6));
+  assert(shownErased?.status === 'ERASED' && shownErased.importable === false, 'the picker shows the erased person as « données effacées », not as new, and not importable', shownErased);
+  const forcedStart = await api(`${BASE}/connections/${connection.id}/import`, { method: 'POST', body: JSON.stringify({ externalIds: [gid(6)] }) }, org.token);
+  const forced = forcedStart.status < 300 && forcedStart.body.jobId ? await waitJob(org, forcedStart.body.jobId) : { status: 'REFUSED' };
+  const [{ n: forcedBack }] = await sql`select count(*)::int n from employees where organization_id = ${org.orgId} and email = ${people[5].primaryEmail}`;
+  assert(['COMPLETED', 'REFUSED'].includes(forced.status) && forcedBack === 0, 'selecting them anyway does not import them again', { start: forcedStart.status, forced: forced.status, forcedBack });
 
   console.log('\nDisconnection');
   const liveBefore = (await mockGet('/__control/state')).liveRefreshTokens;
