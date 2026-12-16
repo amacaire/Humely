@@ -43,6 +43,14 @@ File BullMQ `sentinel` (repli local sans Redis). Une tâche nomme son organisati
 | `engine/recommendations.ts` | Catalogue des recommandations et ordre de traitement |
 | `connectors/` | Client Graph et collecte Microsoft |
 
+## Worker séparé (PERF-02)
+
+Par défaut, les collectes et les analyses tournent dans le processus de l'API. Avec Redis, elles peuvent tourner dans un processus à part, qui charge Sentinel seul et a sa propre limite mémoire :
+- API : `SENTINEL_WORKER=external` (elle ne fait plus que mettre en file) ;
+- worker : `node dist/sentinel/sentinel-worker.main`, même environnement que l'API ; unité prête dans `docs/security-audit/ops/humely-sentinel-worker.service`.
+
+Sans worker en marche, les collectes attendent en file et finissent par expirer (`RUN_TIMED_OUT`) : rien n'est perdu en silence.
+
 ## Statuts
 
 | Statut d'un contrôle | Sens |
@@ -92,10 +100,26 @@ Dans le centre d'administration Entra du compte Humely :
 | `GroupMember.ReadBasic.All` | Membres des groupes cités par une politique ou portant un rôle |
 | `Organization.Read.All` | Nom de l'annuaire |
 
-4. *Certificates & secrets* : créer un secret, à placer dans `SENTINEL_MICROSOFT_CLIENT_SECRET` via le gestionnaire de secrets. Prévoir son renouvellement.
-5. Renseigner `SENTINEL_MICROSOFT_CLIENT_ID`, et `SENTINEL_MICROSOFT_REDIRECT_URI` si besoin (`api/.env.example`).
+4. *Certificates & secrets* : **de préférence un certificat** (RSA). Déposer le certificat dans Entra ; donner à l'API les chemins du certificat et de sa clé privée dans `SENTINEL_MICROSOFT_CERTIFICATE_PATH` et `SENTINEL_MICROSOFT_PRIVATE_KEY_PATH` (fichiers lisibles par l'API seule). Humely signe alors une assertion valable 5 minutes par demande de jeton (SEC-05). Un certificat et une clé qui ne vont pas ensemble sont refusés au démarrage. À défaut, un secret dans `SENTINEL_MICROSOFT_CLIENT_SECRET`. Prévoir le renouvellement dans les deux cas.
+5. *API permissions* → *Microsoft Graph* → **Delegated permissions** : `openid` et `profile` (connexion de l'administrateur, voir ci-dessous). Aucune autre permission déléguée.
+6. Renseigner `SENTINEL_MICROSOFT_CLIENT_ID`, et `SENTINEL_MICROSOFT_REDIRECT_URI` si besoin (`api/.env.example`).
 
 Aucune permission ne doit contenir `Write` : Sentinel refuse un jeton qui en porte une. Les permissions réellement accordées sont lues dans le jeton, pas supposées.
+
+### Preuve d'administration (correctif SEC-01)
+
+Le retour du consentement ne prouve rien : ses paramètres `tenant` et `admin_consent` viennent du navigateur, et un jeton applicatif s'obtient pour tout tenant ayant un jour consenti. La connexion se fait donc en trois temps, tous sur la même *Redirect URI* :
+
+1. **Consentement administrateur** (`/adminconsent`), comme avant.
+2. **Connexion de l'administrateur** au tenant saisi : code d'autorisation, PKCE S256, `nonce`. Le vérificateur PKCE et le `nonce` sont dérivés du `state` à usage unique par HMAC avec `AUTH_SECRET` : rien de plus n'est stocké, et intercepter la redirection ne suffit pas à les recalculer.
+3. **Vérification** :
+   - L'`id_token` reçu directement du point de jeton doit porter `tid` égal au tenant saisi, l'émetteur `https://login.microsoftonline.com/<tid>/v2.0`, `aud` égal à l'application, le bon `nonce`, et être en cours de validité. La signature n'est pas vérifiée : OIDC Core §3.1.3.7 l'autorise pour un jeton reçu directement en TLS en échange du code.
+   - Avec le jeton applicatif, l'annuaire doit montrer cette personne **administrateur général ou administrateur de rôle privilégié**, actif et sur tout le tenant, directement ou par un groupe. Ce sont les seuls rôles qui peuvent accorder ces permissions.
+   - Ensuite seulement, le tenant est relié. Un tenant déjà relié à une autre organisation n'est signalé qu'à ce moment, et seulement à un administrateur prouvé de ce tenant : la saisie d'un identifiant ne révèle plus qui utilise Sentinel (SEC-08).
+
+**Conséquence :** sans `RoleManagement.Read.Directory`, personne ne peut être prouvé administrateur, et la connexion est refusée (`ADMIN_PROOF_UNAVAILABLE`). Elle n'est jamais présumée. Chaque refus est journalisé avec sa raison (`TENANT`, `NONCE`, `NOT_TENANT_ADMIN`, etc.), sans jeton.
+
+**Validation :** simulateur uniquement (`api/test/mock-graph-server.mjs` et smoke `testSentinel`). Le parcours réel (écran de connexion Microsoft, émission de l'`id_token`, `roleAssignments` sur un vrai tenant) est **à valider sur un tenant de développement Microsoft 365 avant l'activation en production**.
 
 ### Limites Microsoft à vérifier sur un vrai tenant
 

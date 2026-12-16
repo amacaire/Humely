@@ -20,7 +20,7 @@ Non collecté : mots de passe et empreintes, contenu de messagerie, fichiers, t�
 ## Mesures
 
 - **Isolation :** `organization_id` sur chaque table, tiré de la session ou de l'agent authentifié. Clés étrangères composites : la base refuse une ligne mêlant deux organisations.
-- **Secrets :** secret applicatif Microsoft en variable d'environnement, aucun secret par client. Jeton d'accès en mémoire uniquement. Jeton d'enrôlement haché. Secret d'agent chiffré (AES-256-GCM, clé dérivée propre à cet usage), jamais renvoyé après l'enrôlement.
+- **Secrets :** application Microsoft authentifiée de préférence par **certificat** (`*_CERTIFICATE_PATH` et `*_PRIVATE_KEY_PATH` : assertions signées valables 5 minutes), à défaut par un secret en variable d'environnement ; aucun secret par client. Jeton d'accès en mémoire uniquement. Jeton d'enrôlement haché. **Agents (protocole 2) : Humely ne stocke que leur clé publique Ed25519**, et aucun secret. Les agents enrôlés avant la version 1.1.0 gardent leur secret HMAC chiffré (AES-256-GCM, clé dérivée propre à cet usage) jusqu'à leur réenrôlement.
 - **Journal :** connexions, révocations, enrôlements, exports, décisions de corrélation, statuts de recommandation, réglages et effacements vont dans `audit_logs`. Les journaux techniques ne portent ni secret ni nom de compte.
 - **Limites :** taille et fréquence des requêtes d'agent, champs en liste fermée, anti-rejeu.
 
@@ -30,7 +30,9 @@ Non collecté : mots de passe et empreintes, contenu de messagerie, fichiers, t�
 |---|---|
 | Constats résolus, comptes disparus de la source | Réglable, 365 jours par défaut (30 à 1 825) |
 | Historique des indicateurs (agrégats) | Le double |
-| Lots d'agent en attente | Effacés à la fin de la collecte |
+| Lots d'agent en attente (inventaire envoyé) | Effacés dès la fin de la collecte, quelle qu'elle soit (réussite, échec, expiration, déconnexion). La purge quotidienne efface tout lot dont la collecte n'est plus ouverte, ou vieux de plus de 24 heures |
+| Historique des collectes | Durée de conservation réglée |
+| Historiques des constats et des recommandations | Le double de la durée de conservation |
 | Environnement déconnecté | Conservé jusqu'à « Supprimer ses données » (`sentinel.admin`), puis effacé en cascade |
 | Suppression de l'organisation | Effacement en cascade |
 

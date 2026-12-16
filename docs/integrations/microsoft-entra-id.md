@@ -49,8 +49,10 @@ Dans le **Microsoft Entra admin center** :
    `https://api.<domaine>/api/v1/integrations/microsoft/callback` en production). Ne jamais utiliser un jeton ou un tenant fixe.
 4. **API permissions** → *Microsoft Graph* → **Application permissions** (pas de permissions déléguées) :
    - `User.Read.All` — voir la section 4.
+   - `RoleManagement.Read.Directory` — vérifier que la personne qui relie l'annuaire en est administrateur (correctif SEC-11).
+   - Permissions **déléguées** `openid` et `profile` — connexion de cet administrateur après le consentement.
    - `Organization.Read.All` — nom d'affichage du tenant, pour identifier l'annuaire connecté.
-5. **Certificates & secrets** → *New client secret*. Stocker la valeur uniquement dans le gestionnaire de secrets
+5. **Certificates & secrets** → de préférence *Certificates* → *Upload certificate* (certificat RSA ; clé privée lisible par l'API seule, chemins dans `MICROSOFT_CERTIFICATE_PATH` et `MICROSOFT_PRIVATE_KEY_PATH`). À défaut, *New client secret*. Stocker la valeur uniquement dans le gestionnaire de secrets
    de l'environnement, jamais dans le dépôt ni dans le frontend. Noter la date d'expiration et la renouveler avant.
 6. Le consentement administrateur est demandé par Humely à chaque connexion d'une organisation (URL `adminconsent`).
 
@@ -90,6 +92,7 @@ en données persistées.
 |---|---|---|---|---|
 | `User.Read.All` | Application | Lister les utilisateurs du tenant pour l'aperçu et l'import | `GET /v1.0/users` (champs : `id`, `displayName`, `givenName`, `surname`, `mail`, `userPrincipalName`, `accountEnabled`) | Lecture de l'annuaire entier, sans filtre possible par groupe avec cette permission. Aucune écriture. |
 | `Organization.Read.All` | Application | Afficher le nom de l'annuaire connecté | `GET /v1.0/organization?$select=displayName` | Lecture d'un seul champ |
+| `RoleManagement.Read.Directory` | Application | Prouver, à la connexion, que la personne qui relie l'annuaire en est administrateur générale ou de rôle privilégié | `GET /v1.0/roleManagement/directory/roleAssignments?$expand=principal`, et `GET /v1.0/groups/{id}/transitiveMembers` pour un rôle attribué à un groupe | Lecture des attributions de rôles, aucune écriture. Sans elle, la connexion est refusée (`ADMIN_PROOF_UNAVAILABLE`) |
 
 Volontairement **non demandées** : lecture des e-mails, des fichiers, de Teams, des calendriers, écriture sur les utilisateurs,
 envoi de courriers, administration du tenant. Ajouter une permission exige une revue de cette page.
@@ -233,3 +236,13 @@ leur suppression se fait séparément, selon la procédure d'effacement existant
 
 - **Personnes effacées (RGPD)** : l'effacement laisse sur la ligne anonymisée deux empreintes non réversibles, salées par l'organisation, de l'adresse et de l'identité dans l'annuaire (`api/src/employees/erasure-keys.ts`). Le sélecteur affiche ces personnes « Données effacées à sa demande » (`ERASED`, non importable), et un import les ignore même si elles sont cochées. La synchronisation ne les ramenait déjà pas. L'ajout à la main reste possible si la personne revient.
 - **Accès** : connecter, importer, synchroniser et déconnecter l'annuaire exigent un accès à toute l'organisation (`WholeOrganizationGuard`). Un membre limité à certains groupes ne peut pas agir par l'annuaire sur des personnes hors de ses groupes. Il peut toujours lire l'état de la connexion.
+
+
+## Preuve d'administration (correctif SEC-11, 2026-12-16)
+
+Le retour du consentement administrateur ne prouve rien : ses paramètres `tenant` et `admin_consent` viennent du navigateur. La connexion se fait donc en trois temps, sur la même *Redirect URI* :
+1. le consentement ;
+2. la connexion de l'administrateur au tenant saisi (code d'autorisation, PKCE, nonce) ;
+3. la vérification de l'`id_token` (`tid`, émetteur, audience, nonce, validité), puis de son rôle d'administrateur général ou de rôle privilégié, actif et sur tout le tenant.
+
+Le tenant n'est relié qu'après ces trois étapes. Le mécanisme est commun avec Sentinel : `api/src/integrations/microsoft/microsoft-admin-proof.ts`, documenté dans `docs/integrations/sentinel.md`. **Validé au niveau unitaire seulement** : le client d'import n'a pas d'hôte de test, et le parcours réel reste à exercer sur un tenant de développement.

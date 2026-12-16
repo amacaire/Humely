@@ -1,10 +1,63 @@
 # État actuel
 
-Mis à jour le 2026-12-10.
+Mis à jour le 2026-12-16.
 
 ## Situation
 
 **⚠ Dépôt git local corrompu (constaté le 2026-12-10)** : `git status` → `bad object HEAD` (objet `.git/objects/49/d85f7c…` vide). Aucun commit ni diff possible tant qu'il n'est pas réparé (ne pas tenter de réparation destructive sans sauvegarde du dossier `.git`).
+
+**⚠ Production de l'API déplacée (2026-12-16, SEC-02).** `humely-api.service` tourne sous l'utilisateur `humely` depuis **`/opt/humely/api`** (copie du dépôt sans `.git`, faite à 15:30, `dist` = build de production inchangé), unité durcie. **`/root/Humely` n'est plus le code servi par l'API** : un déploiement API doit cibler `/opt/humely` (copie, build, `chown root:humely` + `chmod -R g+rX,g-w`, `.env` en 600 `humely`), puis `systemctl restart humely-api`. Les fichiers écrits par l'API (images de cours, fichiers de cours, sauvegardes) sont désormais dans `/opt/humely/api/{public/uploads,storage,backups}`. `humely-web` tourne toujours en root depuis `/root/Humely/web`. Mode opératoire et retour arrière : `docs/security-audit/ops/SEC-02-RUNBOOK.md`.
+
+**Audit de sécurité de Humely Sentinel (2026-12-16), lots P0 et P1 corrigés en dev, non commités, non déployés.** Livrables et preuves : `docs/security-audit/` (`FINAL_VALIDATION.md` fait foi). Corrigé :
+- consentement Microsoft forgeable (SEC-01) : preuve d'administration OIDC+PKCE+rôles, module partagé `integrations/microsoft/microsoft-admin-proof.ts`, appliqué aussi à l'import d'annuaire (SEC-11), qui exige désormais `RoleManagement.Read.Directory` ;
+- agents signés en Ed25519 (protocole 2, agent 1.1.0 ; plus aucun nouveau secret HMAC, les anciens agents restent acceptés) ;
+- membres de groupes sensibles hors inventaire comptés (règle `AD_PRIV_NON_USER_MEMBERS`) ; UAC illisible ;
+- posture AD jamais verte (`scopeLimits`) ;
+- expiration des runs sur la dernière activité, clôture unique, effacement des lots ;
+- quotas d'envoi, de connexions et d'agents ;
+- application Microsoft par certificat (variables `*_CERTIFICATE_PATH`/`*_PRIVATE_KEY_PATH`).
+
+Migrations **0117** (`sentinel_sync_runs.last_activity_at`), **0118** (`sentinel_agents.public_key`) et **0119** (exceptions sur `sentinel_findings`) à appliquer au déploiement.
+
+**Lot P2 fait le même jour** : 10 contrôles AD ajoutés (41 règles), accès conditionnel lu en liste d'autorisation, niveaux des rôles Entra corrigés, confiance par constat, exceptions documentées (`PUT/DELETE /sentinel/findings/:id/exception`, `sentinel.admin`), agent 1.1.0 étendu (collecteur validé à l'analyseur PowerShell, jamais exécuté). **Lot P3 fait le même jour** :
+- liste d'autorisation des permissions Graph ;
+- ouverture et clôture de run idempotentes ;
+- analyse par lots (réanalyse de 20 000 constats : 19 s → 2,4 s) ;
+- worker Sentinel séparé, en option (`SENTINEL_WORKER=external` + `dist/sentinel/sentinel-worker.main`) ;
+- collecteur en JSON Lines ;
+- CI `.github/workflows/ci.yml` (jamais exécutée) ;
+- migration **0120**.
+
+Nouveau constat SEC-12 : `web/.next-broken-1790528798` est suivi par git (`git rm -r --cached` au prochain commit).
+
+**Lot P4 fait et déployé le même jour (21:20)** :
+- agent : DPAPI, contrôle des droits du fichier, PowerShell par chemin absolu, `npm run checksums` ;
+- étape des runs visible et alerte à la 3ᵉ collecte perdue d'affilée ;
+- trois boucles quadratiques corrigées ;
+- index trigrammes (migration **0121**, recherche 125 ms → 0,7 ms sur 200 000 comptes) ;
+- RLS non fait (motif dans `FINAL_VALIDATION.md`).
+
+Un défaut de P3 (JSON multi-ligne refusé par l'agent) a été trouvé et corrigé.
+
+**Déployé le 2026-12-16 à 20:35 pour l'API** :
+- migrations 0117 à 0120 appliquées en production ;
+- `/opt/humely/api/dist` = nouveau build, ancien build dans `dist.prev` ;
+- `humely-api` avec `SENTINEL_WORKER=external` ;
+- nouveau service `humely-sentinel-worker`, sous `humely`.
+
+**Web basculé à 20:38** :
+- `humely-web` sert `/opt/humely/web`, sous `humely` (unité durcie) ;
+- **`/root/Humely` n'est plus servi du tout**, ni par l'API ni par le web ;
+- tout déploiement passe par `/opt/humely` (voir `docs/security-audit/ops/DEPLOY-P0-P3.md`) ;
+- retours arrière : `/opt/humely/api/dist.prev` et `/root/backups-prod/humely-*.service.20261216T201927`. Mode opératoire : `docs/security-audit/ops/DEPLOY-P0-P3.md`. Base sauvegardée avant : `/root/backups-prod/humely-before-sentinel-p3-20261216T201927.dump`.
+
+Validé dans un environnement isolé de la prod (`docs/security-audit/env/`, Docker, base jetable) : smoke Sentinel 185/185, avec secret et par certificat.
+
+**En attente :**
+- SEC-02 : appliqué pour l'API ; `humely-web` reste en root ;
+- worker Sentinel hors du processus API (reporté P3) ;
+- lots P3 et P4 ; laboratoire AD (P2-1) ;
+- collecteur PowerShell et parcours Microsoft réels jamais exécutés.
 
 **Audit du module Formation (2026-12-10), corrections appliquées en dev, non commitées ; aucune migration.** Rapport : `docs/audits/AUDIT_FORMATION_HUMELY.md` ; décisions : `TECHNICAL_DECISIONS.md` (« Module Formation : audit… »). 11 défauts corrigés : copie du fichier privé d'une autre organisation par duplication d'un brouillon (élevé) ; fin de cours sans répondre aux questions obligatoires ; date de fin posée par une tentative ratée et cours « dé-terminé » par une reprise ratée ; périmètre par groupe absent du détail d'un cours, de son export, des engagements et du certificat ; liens de cours valables pour une personne désactivée ou une organisation inactive ; rapports abandons/engagements 6,9 s → 0,13 s (300 personnes) ; certificat de Mon espace ignorant le réglage du cours ; fichiers Humely non publiés via l'aperçu ; anciennes routes `/training` (500, réécriture d'un cours du Studio) ; rappel ponctuel sans plancher de 24 h ; cours poussé par un cabinet sans ses fichiers. Tests : Jest 2 584, `training-audit-smoke.mjs` 49/49 (nouveau), `training-portfolio-files-check.mjs` 10/10 (nouveau), `course-studio-smoke` 96/96, `course-creator-v2-smoke` 105/105, 26 pages vues dans un navigateur. CLI `src/training/fix-training-completion-dates-cli.ts` (à blanc par défaut, non appliquée). **À valider par le produit** : questions obligatoires exigées par le serveur ; cours terminé jamais « dé-terminé ». **Reste** : exercices interactifs vérifiés par le lecteur seul ; liens de cours sans expiration ; Studio de la console Humely non ouvert en navigateur.
 

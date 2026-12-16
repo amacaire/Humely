@@ -1,0 +1,40 @@
+# SEC-02 (web) — Proposed hardened unit for the web app. NOT INSTALLED. See DEPLOY-P0-P3.md.
+[Unit]
+Description=Humely Web (Next.js)
+After=network.target humely-api.service
+
+[Service]
+Type=simple
+User=humely
+Group=humely
+WorkingDirectory=/opt/humely/web
+ExecStart=/usr/local/bin/node /opt/humely/web/node_modules/next/dist/bin/next start --hostname 0.0.0.0 --port 3000
+Restart=always
+RestartSec=5
+Environment=NODE_ENV=production
+Environment=NEXT_TELEMETRY_DISABLED=1
+UMask=0027
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+# Next writes its runtime cache (images, ISR) under .next/cache only.
+ReadWritePaths=/opt/humely/web/.next/cache
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
