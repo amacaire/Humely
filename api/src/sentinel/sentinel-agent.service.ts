@@ -1,17 +1,19 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { CanActivate, ExecutionContext, HttpStatus, Injectable, Logger } from '@nestjs/common';
-import { and, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, count, eq, gt, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { AuditService } from '../audit/audit.service';
 import { AppException } from '../common/app-exception';
-import { decryptSecret, encryptSecret } from '../common/crypto';
+import { decryptSecret } from '../common/crypto';
 import { DatabaseService } from '../db/database.service';
 import { sentinelAgentChunks, sentinelAgents, sentinelConnections, sentinelSyncRuns } from '../db/schema';
 import { ModulesService } from '../modules/modules.service';
-import { AD_PROTOCOL_VERSION, AdPayloadError, validateChunk, validateCompletion, verifySignature } from './engine/ad-protocol';
+import { AD_PROTOCOL_VERSION, AdPayloadError, parseAgentPublicKey, UPLOAD_LIMITS, uploadRefusal, validateChunk, validateCompletion, verifyEd25519Signature, verifySignature } from './engine/ad-protocol';
 import { SentinelQueueService } from './sentinel-queue.service';
 import { SentinelSyncService } from './sentinel-sync.service';
 
 const ENROLLMENT_TTL_MS = 24 * 3_600_000;
+/** Failure codes only the processing of a handed-over upload can produce. */
+const PROCESSING_FAILURES = new Set(['DOMAIN_MISMATCH', 'INGESTION_FAILED', 'NO_COMPLETION', 'NO_USERS_RECEIVED', 'ANALYSIS_FAILED']);
 const SECRET_PURPOSE = 'sentinel-agent';
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
@@ -40,6 +42,8 @@ export class SentinelAgentService {
   async issueEnrollment(organizationId: string, connectionId: string, name: string, actor: { userId: string; email: string }) {
     const connection = await this.sync.activeConnection(organizationId, connectionId);
     if (connection.kind !== 'AD') throw new AppException('WRONG_CONNECTION_KIND', 'Un agent ne se rattache qu’à une connexion Active Directory.', HttpStatus.BAD_REQUEST);
+    const [{ live }] = await this.db.select({ live: count() }).from(sentinelAgents).where(and(eq(sentinelAgents.organizationId, organizationId), eq(sentinelAgents.connectionId, connectionId), inArray(sentinelAgents.status, ['PENDING', 'ACTIVE'])));
+    if (live >= UPLOAD_LIMITS.liveAgentsPerConnection) throw new AppException('AGENT_LIMIT', 'Trop d’agents actifs ou en attente sur cette connexion : révoquez-en un avant d’en enrôler un autre.', HttpStatus.CONFLICT);
     const token = `hse_${randomBytes(32).toString('base64url')}`;
     const expiresAt = new Date(Date.now() + ENROLLMENT_TTL_MS);
     const [agent] = await this.db.insert(sentinelAgents).values({ organizationId, connectionId, name: name.trim().slice(0, 120), enrollmentTokenHash: hashToken(token), enrollmentExpiresAt: expiresAt, createdBy: actor.userId }).returning({ id: sentinelAgents.id });
@@ -47,16 +51,22 @@ export class SentinelAgentService {
     return { agentId: agent.id, enrollmentToken: token, expiresAt };
   }
 
-  /** Exchanges the token for the agent's own secret, once. The organisation and the connection were fixed when the token was issued: nothing in this request can choose them. */
-  async enroll(token: string, agentVersion: string) {
-    const secret = randomBytes(32).toString('base64url');
+  /** Exchanges the token, once, for the registration of the agent's public key. The organisation and the connection were fixed when the token was issued: nothing in this request can choose them. */
+  async enroll(token: string, agentVersion: string, publicKey?: string) {
+    // Protocol 2 (SEC-03): the agent brings its Ed25519 public key; no secret is generated, stored or returned. An agent that brings none is an older
+    // version: refused, so that no new shared secret is ever created. Agents already enrolled with one keep working.
     const now = new Date();
-    const [agent] = await this.db.update(sentinelAgents).set({ status: 'ACTIVE', enrollmentTokenHash: null, enrollmentExpiresAt: null, secretEncrypted: encryptSecret(secret, SECRET_PURPOSE), enrolledAt: now, lastSeenAt: now, agentVersion: agentVersion.slice(0, 40) })
+    // A wrong or used token is refused as such first. Nothing below consumes it: a refused attempt (no key, locked module) leaves it usable (FUN-13).
+    const [pending] = await this.db.select({ organizationId: sentinelAgents.organizationId }).from(sentinelAgents).where(and(eq(sentinelAgents.enrollmentTokenHash, hashToken(token)), eq(sentinelAgents.status, 'PENDING'), gt(sentinelAgents.enrollmentExpiresAt, now)));
+    if (!pending) throw unauthorized();
+    if (!publicKey) throw new AppException('PUBLIC_KEY_REQUIRED', 'Cet agent est trop ancien : installez la version 1.1.0 ou plus, puis enrôlez-le.', HttpStatus.BAD_REQUEST);
+    if (!parseAgentPublicKey(publicKey)) throw new AppException('INVALID_PUBLIC_KEY', 'La clé publique de l’agent est illisible.', HttpStatus.BAD_REQUEST);
+    await this.modules.assertEnabled(pending.organizationId, 'SENTINEL');
+    const [agent] = await this.db.update(sentinelAgents).set({ status: 'ACTIVE', enrollmentTokenHash: null, enrollmentExpiresAt: null, secretEncrypted: null, publicKey, enrolledAt: now, lastSeenAt: now, agentVersion: agentVersion.slice(0, 40) })
       .where(and(eq(sentinelAgents.enrollmentTokenHash, hashToken(token)), eq(sentinelAgents.status, 'PENDING'), gt(sentinelAgents.enrollmentExpiresAt, now))).returning({ id: sentinelAgents.id, organizationId: sentinelAgents.organizationId, connectionId: sentinelAgents.connectionId });
     if (!agent) throw unauthorized();
-    await this.modules.assertEnabled(agent.organizationId, 'SENTINEL');
     await this.audit.record({ organizationId: agent.organizationId, actorEmail: `agent:${agent.id}`, action: 'SENTINEL_AGENT_ENROLLED', resourceType: 'sentinel_agent', resourceId: agent.id, metadata: { agentVersion: agentVersion.slice(0, 40) } });
-    return { agentId: agent.id, secret, protocolVersion: AD_PROTOCOL_VERSION };
+    return { agentId: agent.id, protocolVersion: AD_PROTOCOL_VERSION };
   }
 
   async revokeAgent(organizationId: string, agentId: string, actor: { email: string }) {
@@ -81,10 +91,12 @@ export class SentinelAgentService {
     const timestamp = header('x-humely-timestamp');
     const signature = header('x-humely-signature');
     if (!/^[0-9a-f-]{36}$/i.test(agentId)) throw unauthorized();
-    const [agent] = await this.db.select({ id: sentinelAgents.id, organizationId: sentinelAgents.organizationId, connectionId: sentinelAgents.connectionId, secret: sentinelAgents.secretEncrypted, status: sentinelAgents.status, connectionStatus: sentinelConnections.status })
+    const [agent] = await this.db.select({ id: sentinelAgents.id, organizationId: sentinelAgents.organizationId, connectionId: sentinelAgents.connectionId, secret: sentinelAgents.secretEncrypted, publicKey: sentinelAgents.publicKey, status: sentinelAgents.status, connectionStatus: sentinelConnections.status })
       .from(sentinelAgents).innerJoin(sentinelConnections, and(eq(sentinelConnections.id, sentinelAgents.connectionId), eq(sentinelConnections.organizationId, sentinelAgents.organizationId))).where(eq(sentinelAgents.id, agentId));
-    if (!agent || agent.status !== 'ACTIVE' || agent.connectionStatus !== 'ACTIVE' || !agent.secret) throw unauthorized();
-    const check = verifySignature({ secret: decryptSecret(agent.secret, SECRET_PURPOSE), method: request.method, path: request.originalUrl, timestamp, signature, rawBody: request.rawBody ?? Buffer.alloc(0), now: Date.now() });
+    if (!agent || agent.status !== 'ACTIVE' || agent.connectionStatus !== 'ACTIVE' || (!agent.publicKey && !agent.secret)) throw unauthorized();
+    const signed = { method: request.method, path: request.originalUrl, timestamp, signature, rawBody: request.rawBody ?? Buffer.alloc(0), now: Date.now() };
+    // Protocol 2 (Ed25519, public key only) when the agent has one; protocol 1 (HMAC with the stored secret) for an agent enrolled before, until re-enrolled.
+    const check = agent.publicKey ? verifyEd25519Signature({ ...signed, publicKey: agent.publicKey }) : verifySignature({ ...signed, secret: decryptSecret(agent.secret as string, SECRET_PURPOSE) });
     if (!check.ok) throw unauthorized();
     const [accepted] = await this.db.update(sentinelAgents).set({ lastRequestTs: timestamp, lastSeenAt: new Date() })
       .where(and(eq(sentinelAgents.id, agent.id), eq(sentinelAgents.status, 'ACTIVE'), or(isNull(sentinelAgents.lastRequestTs), lt(sql`${sentinelAgents.lastRequestTs}::bigint`, sql`${timestamp}::bigint`)))).returning({ id: sentinelAgents.id });
@@ -98,7 +110,14 @@ export class SentinelAgentService {
     return { ok: true, protocolVersion: AD_PROTOCOL_VERSION };
   }
 
+  /**
+   * FUN-11: an agent works one collection at a time. If it opens a run while its own previous one is still open and nothing has been handed over yet
+   * (the answer to the previous opening was lost, or the agent restarted), that previous run is abandoned, said so, and a new one is opened, instead of a
+   * 409 that would block it for half an hour. A run already handed over (being processed) still refuses a new one.
+   */
   async startRun(agent: AgentContext) {
+    const [previous] = await this.db.select({ id: sentinelSyncRuns.id }).from(sentinelSyncRuns).where(and(eq(sentinelSyncRuns.organizationId, agent.organizationId), eq(sentinelSyncRuns.connectionId, agent.connectionId), eq(sentinelSyncRuns.agentId, agent.agentId), eq(sentinelSyncRuns.status, 'RUNNING'), isNull(sentinelSyncRuns.stage)));
+    if (previous) await this.sync.failAgentRun(agent.organizationId, previous.id, agent.connectionId, 'AGENT_RESTARTED');
     const run = await this.sync.createRun(agent.organizationId, agent.connectionId, 'AGENT', null, agent.agentId, 'RUNNING');
     return { runId: run.id };
   }
@@ -113,15 +132,38 @@ export class SentinelAgentService {
   async addChunk(agent: AgentContext, runId: string, body: unknown) {
     await this.openRun(agent, runId);
     const chunk = this.parse(() => validateChunk(body));
+    // SEC-04: what is pending for this run and this organisation, the chunk this one would replace excluded, must leave room for it.
+    const chunkBytes = Buffer.byteLength(JSON.stringify(chunk));
+    const [pending] = await this.db.execute<{ run_bytes: string; org_bytes: string }>(sql`select coalesce(sum(bytes) filter (where run_id = ${runId} and seq <> ${chunk.seq}), 0) as run_bytes, coalesce(sum(bytes) filter (where not (run_id = ${runId} and seq = ${chunk.seq})), 0) as org_bytes from sentinel_agent_chunks where organization_id = ${agent.organizationId}`);
+    const refusal = uploadRefusal({ chunkBytes, runBytes: Number(pending?.run_bytes ?? 0), organizationBytes: Number(pending?.org_bytes ?? 0) });
+    if (refusal) {
+      this.logger.warn(`sentinel agent upload refused (org=${agent.organizationId}, run=${runId}): ${refusal}`);
+      throw new AppException(refusal, 'Volume d’envoi dépassé pour cette collecte.', HttpStatus.PAYLOAD_TOO_LARGE);
+    }
     // A retried chunk replaces itself: the upload is idempotent per sequence number.
-    await this.db.insert(sentinelAgentChunks).values({ organizationId: agent.organizationId, runId, seq: chunk.seq, payload: chunk }).onConflictDoUpdate({ target: [sentinelAgentChunks.runId, sentinelAgentChunks.seq], set: { payload: chunk } });
+    await this.db.insert(sentinelAgentChunks).values({ organizationId: agent.organizationId, runId, seq: chunk.seq, payload: chunk, bytes: chunkBytes }).onConflictDoUpdate({ target: [sentinelAgentChunks.runId, sentinelAgentChunks.seq], set: { payload: chunk, bytes: chunkBytes } });
+    // A sign of life: a run receiving chunks is not timed out, however long the upload (FUN-04).
+    await this.db.update(sentinelSyncRuns).set({ lastActivityAt: new Date() }).where(and(eq(sentinelSyncRuns.id, runId), eq(sentinelSyncRuns.organizationId, agent.organizationId)));
     return { accepted: chunk.seq };
   }
 
+  /**
+   * FUN-11: idempotent. A completion repeated because its answer was lost finds the run already handed over and is acknowledged again, instead of a 404
+   * that the agent would report as a refused upload. A run ended without ever being handed over (timed out, failed, revoked) is still refused.
+   */
   async completeRun(agent: AgentContext, runId: string, body: unknown) {
-    const run = await this.openRun(agent, runId);
+    const [run] = await this.db.select().from(sentinelSyncRuns).where(and(eq(sentinelSyncRuns.id, runId), eq(sentinelSyncRuns.organizationId, agent.organizationId), eq(sentinelSyncRuns.connectionId, agent.connectionId), eq(sentinelSyncRuns.agentId, agent.agentId)));
+    if (!run) throw new AppException('RUN_NOT_FOUND', 'Cette collecte n’existe pas ou n’est plus ouverte.', HttpStatus.NOT_FOUND);
+    // Handed over: being processed, or ended by the processing (a success, or a failure only the processing can produce). finish() rewrites counts, so
+    // the outcome is what tells, not the stored completion.
+    const handedOver = (run.status === 'RUNNING' && run.stage !== null) || run.status === 'SUCCEEDED' || run.status === 'PARTIAL'
+      || (run.status === 'FAILED' && PROCESSING_FAILURES.has(run.errorCode ?? '')) || Boolean((run.counts as { completion?: unknown } | null)?.completion);
+    if (handedOver) return { accepted: true, alreadyReceived: true };
+    if (run.status !== 'RUNNING') throw new AppException('RUN_NOT_FOUND', 'Cette collecte n’existe pas ou n’est plus ouverte.', HttpStatus.NOT_FOUND);
     const completion = this.parse(() => validateCompletion(body));
-    await this.db.update(sentinelSyncRuns).set({ stage: 'RECEIVED', counts: { ...(run.counts as object), completion } }).where(and(eq(sentinelSyncRuns.id, runId), eq(sentinelSyncRuns.organizationId, agent.organizationId)));
+    const [received] = await this.db.update(sentinelSyncRuns).set({ stage: 'RECEIVED', counts: { ...(run.counts as object), completion }, lastActivityAt: new Date() })
+      .where(and(eq(sentinelSyncRuns.id, runId), eq(sentinelSyncRuns.organizationId, agent.organizationId), eq(sentinelSyncRuns.status, 'RUNNING'), isNull(sentinelSyncRuns.stage))).returning({ id: sentinelSyncRuns.id });
+    if (!received) return { accepted: true, alreadyReceived: true };
     this.queue.enqueue({ kind: 'AGENT_RUN', organizationId: agent.organizationId, runId });
     return { accepted: true };
   }

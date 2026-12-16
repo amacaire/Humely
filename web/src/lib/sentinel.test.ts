@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { connectionHealth, CONTROL_META, evidenceLines, POSTURE_META, rateLabel, type ControlStatus, type Posture } from './sentinel';
+import { connectionHealth, CONTROL_META, evidenceLines, POSTURE_META, rateLabel, runProgressLabel, type ControlStatus, type Posture } from './sentinel';
 
 describe('rateLabel', () => {
   it('never shows a missing rate as zero', () => {
@@ -47,5 +47,15 @@ describe('evidenceLines', () => {
   it('explains an approximate date and a nesting path', () => {
     expect(evidenceLines({ precision: 'APPROXIMATE' })[0].value).toMatch(/Approximative/);
     expect(evidenceLines({ groups: [{ group: 'Domain Admins', via: ['A', 'B'] }] })[0].value).toBe('Domain Admins (via A → B)');
+  });
+});
+
+describe('runProgressLabel (FUN-18)', () => {
+  it('says what a run in progress is doing, and nothing for a finished one', () => {
+    expect(runProgressLabel({ status: 'RUNNING', stage: 'RECEIVED', trigger: 'AGENT' })).toBe('Envoi de l’agent reçu, en attente de traitement');
+    expect(runProgressLabel({ status: 'RUNNING', stage: null, trigger: 'AGENT' })).toBe('Envoi de l’agent en cours');
+    expect(runProgressLabel({ status: 'QUEUED', stage: null, trigger: 'MANUAL' })).toBe('En file d’attente');
+    expect(runProgressLabel({ status: 'RUNNING', stage: 'SOMETHING_NEW', trigger: 'AUTO' })).toBe('Étape SOMETHING_NEW');
+    expect(runProgressLabel({ status: 'SUCCEEDED', stage: null, trigger: 'AGENT' })).toBeNull();
   });
 });

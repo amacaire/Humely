@@ -23,7 +23,11 @@ export type MicrosoftErrorCode =
   | 'NO_SELECTION'
   | 'TOO_MANY_SELECTED'
   | 'INVALID_INTERVAL'
-  | 'CONNECTION_NOT_FOUND';
+  | 'CONNECTION_NOT_FOUND'
+  | 'ADMIN_SIGN_IN_CANCELLED'
+  | 'ADMIN_PROOF_FAILED'
+  | 'NOT_TENANT_ADMIN'
+  | 'ADMIN_PROOF_UNAVAILABLE';
 
 export const MICROSOFT_ERROR_MESSAGES: Record<MicrosoftErrorCode, string> = {
   NOT_CONFIGURED: "L’intégration Microsoft 365 n’est pas activée sur ce serveur. Contactez le support Humely.",
@@ -47,6 +51,10 @@ export const MICROSOFT_ERROR_MESSAGES: Record<MicrosoftErrorCode, string> = {
   TOO_MANY_SELECTED: 'Vous ne pouvez importer que 500 utilisateurs à la fois. Importez-les en plusieurs fois.',
   INVALID_INTERVAL: 'Choisissez une fréquence de synchronisation proposée : toutes les heures, toutes les 6 heures ou une fois par jour.',
   CONNECTION_NOT_FOUND: 'Cet annuaire n’est pas connecté à votre organisation.',
+  ADMIN_SIGN_IN_CANCELLED: 'La connexion d’administrateur a été annulée : rien n’a été connecté.',
+  ADMIN_PROOF_FAILED: 'La connexion d’administrateur n’a pas pu être vérifiée pour cet annuaire. Connectez-vous avec un compte de ce tenant, puis relancez.',
+  NOT_TENANT_ADMIN: 'Ce compte n’est pas administrateur général ni administrateur de rôle privilégié de cet annuaire : il ne peut pas le connecter.',
+  ADMIN_PROOF_UNAVAILABLE: 'Humely n’a pas pu vérifier que vous administrez cet annuaire : accordez la permission RoleManagement.Read.Directory, puis relancez.',
 };
 
 export class MicrosoftIntegrationError extends Error {

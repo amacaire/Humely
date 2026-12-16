@@ -1,4 +1,4 @@
-import { GRAPH_USER_FIELDS, hasPhishingResistantMethod, latestActivity, mfaFacts, missingPermissions, normaliseGraphUser, REQUIRED_GRAPH_PERMISSIONS, rolesFromToken, writePermissions } from './entra-normalize';
+import { permissionRefusal, unexpectedPermissions, GRAPH_USER_FIELDS, hasPhishingResistantMethod, latestActivity, mfaFacts, missingPermissions, normaliseGraphUser, REQUIRED_GRAPH_PERMISSIONS, rolesFromToken, writePermissions } from './entra-normalize';
 
 describe('data minimisation', () => {
   it('asks Graph for no mail, phone, address or job data', () => {
@@ -76,5 +76,19 @@ describe('granted permissions', () => {
   it('spots a write permission', () => {
     expect(writePermissions(['User.ReadWrite.All', 'User.Read.All'])).toEqual(['User.ReadWrite.All']);
     expect(writePermissions(['Directory.Read.All'])).toEqual([]);
+  });
+});
+
+describe('allow-list of Graph permissions (SEC-07)', () => {
+  it('accepts exactly the required permissions and their read-only equivalents', () => {
+    expect(permissionRefusal(['User.Read.All', 'AuditLog.Read.All', 'RoleManagement.Read.Directory', 'Policy.Read.All', 'GroupMember.ReadBasic.All', 'Organization.Read.All'])).toBeNull();
+    expect(permissionRefusal(['Directory.Read.All', 'AuditLog.Read.All', 'Policy.Read.All'])).toBeNull();
+  });
+  it.each(['User.EnableDisableAccount.All', 'User.RevokeSessions.All', 'User.Invite.All', 'User.DeleteRestore.All', 'Sites.FullControl.All', 'Group.Create'])('refuses %s, a write whose name does not say "Write"', (permission) => {
+    expect(permissionRefusal(['User.Read.All', permission])).toBe('WRITE_PERMISSION_PRESENT');
+  });
+  it('refuses an extra read permission too: the contract is minimal, not only read-only', () => {
+    expect(unexpectedPermissions(['User.Read.All', 'Mail.Read'])).toEqual(['Mail.Read']);
+    expect(permissionRefusal(['User.Read.All', 'Mail.Read'])).toBe('UNEXPECTED_PERMISSION');
   });
 });

@@ -15,7 +15,10 @@ import { diffFields } from '../../employees/history/employee-history-rules';
 import { employees, microsoftConnections, microsoftSyncJobs, oauthStates } from '../../db/schema';
 import { MicrosoftGraphClient } from './microsoft-graph.client';
 import { MicrosoftIntegrationError } from './microsoft-errors';
+import { AUTH_SECRET } from '../../common/auth-secret';
+import { proveTenantAdmin } from './microsoft-admin-proof';
 import { adminConsentUrl, hashOAuthState, isAllowedGraphNextLink, isTenantId, newOAuthState } from './microsoft-oauth';
+import { adminSignInUrl, oidcFlowSecrets } from './microsoft-oidc';
 import { microsoftConfig, microsoftOperatorSetup, type MicrosoftConfig } from './microsoft.config';
 import { type DirectoryPerson, toDirectoryPerson } from './microsoft-user.mapper';
 import { isAutoSyncInterval, nextAutoSyncAt, planDepartures, statusAfterSync } from './microsoft-sync-rules';
@@ -25,7 +28,10 @@ const STATE_TTL_MS = 10 * 60_000;
 const STALE_SYNC_MS = 30 * 60_000;
 const PICKER_PAGE = 50;
 export const MAX_IMPORT_SELECTION = 500;
+/** The admin consent. */
 const PROVIDER = 'MICROSOFT_ENTRA';
+/** The sign-in that proves the person administers the tenant (SEC-11). */
+const PROOF_PROVIDER = 'MICROSOFT_ENTRA_PROOF';
 /** Screens the consent can return to. Anything else falls back to the integrations page. */
 export const RETURN_TARGETS = ['/settings/organization/integrations', '/dashboard?quickstart=1', '/employees?quickstart=1', '/employees?directory=1'] as const;
 const DEFAULT_RETURN = RETURN_TARGETS[0];
@@ -155,50 +161,70 @@ export class MicrosoftIntegrationService {
   }
 
   /**
-   * Step 2, from the browser redirect (no session cookie): the state alone identifies the attempt. Every check happens before
-   * anything is stored, and the consumption is atomic, so a replayed callback cannot succeed twice.
+   * Every redirect from Microsoft (no session cookie): the single-use state alone identifies the attempt, and what it was issued for decides what happens,
+   * never the URL's parameters. Consumed atomically, so a replayed callback cannot succeed twice; only this integration's states are accepted.
+   *  - After the admin consent: nothing is trusted (its `tenant` and `admin_consent` come from the browser); the admin is sent to sign in to that tenant.
+   *  - After that sign-in: the person must be proven an administrator of that very tenant (microsoft-admin-proof.ts) before anything is linked.
    */
-  async completeConnect(query: { state?: string; tenant?: string; admin_consent?: string; error?: string }): Promise<{ organizationId: string; returnTo: string }> {
-    this.requireConfig();
+  async completeConnect(query: { state?: string; tenant?: string; admin_consent?: string; error?: string; code?: string }): Promise<{ kind: 'SIGN_IN'; url: string; returnTo: string } | { kind: 'CONNECTED'; organizationId: string; returnTo: string }> {
+    const config = this.requireConfig();
     if (!query.state) throw new MicrosoftIntegrationError('INVALID_STATE', 400);
 
     const [attempt] = await this.db
       .update(oauthStates)
       .set({ consumedAt: new Date() })
-      .where(and(eq(oauthStates.tokenHash, hashOAuthState(query.state)), isNull(oauthStates.consumedAt)))
+      .where(and(eq(oauthStates.tokenHash, hashOAuthState(query.state)), inArray(oauthStates.provider, [PROVIDER, PROOF_PROVIDER]), isNull(oauthStates.consumedAt)))
       .returning();
     if (!attempt) throw new MicrosoftIntegrationError('INVALID_STATE', 400);
+    const returnTo = attempt.returnTo ?? DEFAULT_RETURN;
     try {
-      const organizationId = await this.finishConnect(attempt, query);
-      return { organizationId, returnTo: attempt.returnTo ?? DEFAULT_RETURN };
+      if (attempt.provider === PROVIDER) return { kind: 'SIGN_IN', url: await this.afterConsent(attempt, query, config), returnTo };
+      return { kind: 'CONNECTED', organizationId: await this.finishConnect(attempt, { ...query, state: query.state }, config), returnTo };
     } catch (error) {
-      if (error instanceof MicrosoftIntegrationError) error.returnTo = attempt.returnTo ?? DEFAULT_RETURN;
+      if (error instanceof MicrosoftIntegrationError) error.returnTo = returnTo;
       throw error;
     }
   }
 
-  private async finishConnect(attempt: typeof oauthStates.$inferSelect, query: { tenant?: string; admin_consent?: string; error?: string }): Promise<string> {
+  private async assertAttemptUsable(attempt: typeof oauthStates.$inferSelect): Promise<string> {
     if (attempt.expiresAt.getTime() < Date.now()) throw new MicrosoftIntegrationError('STATE_EXPIRED', 400);
-    if (query.error) throw new MicrosoftIntegrationError('CONSENT_DENIED', 400);
-    if (String(query.admin_consent).toLowerCase() !== 'true') throw new MicrosoftIntegrationError('CONSENT_DENIED', 400);
-    if (!isTenantId(query.tenant) || query.tenant !== attempt.expectedTenantId) throw new MicrosoftIntegrationError('INVALID_TENANT', 400);
-
+    if (!isTenantId(attempt.expectedTenantId)) throw new MicrosoftIntegrationError('INVALID_TENANT', 400);
+    // The right was checked when starting; it may have been withdrawn since.
     const permissions = await loadEffectivePermissions(this.database, attempt.actorUserId, attempt.organizationId);
     if (!permissions.includes('organization.settings.manage')) throw new MicrosoftIntegrationError('PERMISSION_DENIED', 403);
+    return attempt.expectedTenantId;
+  }
 
-    // Reading the tenant name proves the consent really exists for this tenant.
-    const tenantName = await this.graph().organizationName(query.tenant);
-    await this.assertCanLink(attempt.organizationId, query.tenant);
+  private async afterConsent(attempt: typeof oauthStates.$inferSelect, query: { tenant?: string; admin_consent?: string; error?: string }, config: MicrosoftConfig): Promise<string> {
+    const tenantId = await this.assertAttemptUsable(attempt);
+    if (query.error || String(query.admin_consent).toLowerCase() !== 'true') throw new MicrosoftIntegrationError('CONSENT_DENIED', 400);
+    if (query.tenant !== tenantId) throw new MicrosoftIntegrationError('INVALID_TENANT', 400);
+    const state = newOAuthState();
+    await this.db.insert(oauthStates).values({ tokenHash: hashOAuthState(state), organizationId: attempt.organizationId, actorUserId: attempt.actorUserId, provider: PROOF_PROVIDER, expectedTenantId: tenantId, returnTo: attempt.returnTo, expiresAt: new Date(Date.now() + STATE_TTL_MS) });
+    return adminSignInUrl({ clientId: config.clientId, redirectUri: config.redirectUri, tenantId, state, secrets: oidcFlowSecrets(state, AUTH_SECRET) });
+  }
+
+  private async finishConnect(attempt: typeof oauthStates.$inferSelect, query: { state: string; error?: string; code?: string }, config: MicrosoftConfig): Promise<string> {
+    const tenantId = await this.assertAttemptUsable(attempt);
+    const proof = await proveTenantAdmin(this.graph(), { tenantId, clientId: config.clientId, redirectUri: config.redirectUri, state: query.state, code: query.code, error: query.error, key: AUTH_SECRET, nowSeconds: Math.floor(Date.now() / 1000) });
+    if (!proof.ok) {
+      this.logger.warn(`microsoft admin proof refused (org=${attempt.organizationId}, reason=${proof.reason})`);
+      throw new MicrosoftIntegrationError(proof.code, proof.code === 'NOT_TENANT_ADMIN' || proof.code === 'ADMIN_PROOF_UNAVAILABLE' ? 403 : 400);
+    }
+
+    // Reading the tenant name proves the consent really exists for this tenant. Being linked elsewhere is said only now, to a proven administrator.
+    const tenantName = await this.graph().organizationName(tenantId);
+    await this.assertCanLink(attempt.organizationId, tenantId);
 
     const now = new Date();
     try {
-      await this.db.insert(microsoftConnections).values({ organizationId: attempt.organizationId, tenantId: query.tenant, tenantName, status: 'ACTIVE', connectedBy: attempt.actorUserId, connectedAt: now, updatedAt: now });
+      await this.db.insert(microsoftConnections).values({ organizationId: attempt.organizationId, tenantId, tenantName, status: 'ACTIVE', connectedBy: attempt.actorUserId, connectedAt: now, updatedAt: now });
     } catch (error) {
       if ((error as { code?: string }).code === UNIQUE_VIOLATION) throw new MicrosoftIntegrationError('TENANT_ALREADY_LINKED', 409);
       throw error;
     }
 
-    await this.audit.record({ organizationId: attempt.organizationId, actorEmail: 'microsoft-consent', action: 'MICROSOFT_CONNECTION_CREATED', resourceType: 'organization', resourceId: attempt.organizationId, metadata: { tenantId: query.tenant } });
+    await this.audit.record({ organizationId: attempt.organizationId, actorEmail: 'microsoft-consent', action: 'MICROSOFT_CONNECTION_CREATED', resourceType: 'organization', resourceId: attempt.organizationId, metadata: { tenantId, provenAdminObjectId: proof.objectId } });
     return attempt.organizationId;
   }
 

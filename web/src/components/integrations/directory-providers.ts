@@ -71,6 +71,10 @@ export const DIRECTORY_PROVIDERS: Record<DirectoryProvider, DirectoryProviderInf
       TIMEOUT: tx('Microsoft 365 n’a pas répondu à temps. Réessayez dans quelques minutes.'),
       INVALID_TENANT: tx('Microsoft a répondu pour un autre annuaire que celui saisi. Vérifiez l’identifiant, puis relancez la connexion.'),
       TENANT_UNAVAILABLE: tx('Cet annuaire Microsoft 365 est introuvable ou n’est plus disponible. Vérifiez l’identifiant saisi.'),
+      ADMIN_SIGN_IN_CANCELLED: tx('La connexion d’administrateur a été annulée : rien n’a été connecté.'),
+      ADMIN_PROOF_FAILED: tx('La connexion d’administrateur n’a pas pu être vérifiée pour cet annuaire. Connectez-vous avec un compte de ce tenant, puis relancez.'),
+      NOT_TENANT_ADMIN: tx('Ce compte n’est pas administrateur général ni administrateur de rôle privilégié de cet annuaire : il ne peut pas le relier à Humely.'),
+      ADMIN_PROOF_UNAVAILABLE: tx('Humely n’a pas pu vérifier que vous administrez cet annuaire : accordez la permission RoleManagement.Read.Directory, puis relancez.'),
     },
   },
   google: {

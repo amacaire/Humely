@@ -149,3 +149,70 @@ describe('idBatches', () => {
     expect(batches.map((b) => b.length)).toEqual([15, 15, 1]);
   });
 });
+
+describe('MicrosoftGraphClient — administrator proof (SEC-01 / SEC-11)', () => {
+  const GA = '62e90394-69f5-4237-9190-012177145e10';
+  const USER_ADMIN = 'fe930be7-5e62-47db-91af-98c3a49a38b1';
+  const ADMIN = '00000000-0000-4000-a000-000000000001';
+  const GROUP = '00000000-0000-4000-b000-000000000002';
+  const assignment = (principalId: string, roleDefinitionId: string, type = 'user', directoryScopeId = '/') => ({ principalId, roleDefinitionId, directoryScopeId, principal: { '@odata.type': `#microsoft.graph.${type}`, id: principalId } });
+  const roles = (value: unknown[], next?: string) => (url: string) => (url.includes('/roleManagement/directory/roleAssignments') && !url.includes('page=2') ? json({ value, ...(next ? { '@odata.nextLink': next } : {}) }) : undefined);
+
+  it('redeems the code as a confidential client with the PKCE verifier, and returns only the ID token', async () => {
+    const { client, calls } = harness([(url) => (url.includes('/oauth2/v2.0/token') ? json({ id_token: 'h.p.s', access_token: 'never-used' }) : undefined)]);
+    expect(await client.redeemSignInCode(TENANT, { code: 'c0de', redirectUri: 'https://api.test/cb', codeVerifier: 'v'.repeat(43) })).toBe('h.p.s');
+    const form = new URLSearchParams(String(calls[0].init?.body));
+    expect(Object.fromEntries(form)).toMatchObject({ grant_type: 'authorization_code', code: 'c0de', code_verifier: 'v'.repeat(43), client_id: 'app', client_secret: 'secret', scope: 'openid profile' });
+  });
+  it('a refused code is an error, never an empty identity', async () => {
+    const { client } = harness([(url) => (url.includes('/oauth2/v2.0/token') ? json({ error: 'invalid_grant' }, { status: 400 }) : undefined)]);
+    await expect(client.redeemSignInCode(TENANT, { code: 'forged', redirectUri: 'x', codeVerifier: 'v' })).rejects.toBeInstanceOf(MicrosoftIntegrationError);
+  });
+  it('recognises a Global Administrator assigned directly', async () => {
+    const { client } = harness([tokenOk, roles([assignment(ADMIN, GA)])]);
+    expect(await client.tenantConsentAdmin(TENANT, ADMIN.toUpperCase())).toBe(true);
+  });
+  it('recognises an administrator through a role-assignable group, reading its transitive members', async () => {
+    const { client, calls } = harness([tokenOk, roles([assignment(GROUP, GA, 'group')]), (url) => (url.includes(`/groups/${GROUP}/transitiveMembers`) ? json({ value: [{ id: ADMIN }] }) : undefined)]);
+    expect(await client.tenantConsentAdmin(TENANT, ADMIN)).toBe(true);
+    expect(calls.some((c) => c.url.includes(`/groups/${GROUP}/transitiveMembers`))).toBe(true);
+  });
+  it('does not accept a role that cannot consent, nor a role scoped to an administrative unit', async () => {
+    const { client } = harness([tokenOk, roles([assignment(ADMIN, USER_ADMIN), assignment(ADMIN, GA, 'user', '/administrativeUnits/x')])]);
+    expect(await client.tenantConsentAdmin(TENANT, ADMIN)).toBe(false);
+  });
+  it('follows the pages of the role assignments, on the same endpoint only', async () => {
+    const page2 = 'https://graph.microsoft.com/v1.0/roleManagement/directory/roleAssignments?page=2';
+    const { client } = harness([tokenOk, roles([], page2), (url) => (url === page2 ? json({ value: [assignment(ADMIN, GA)] }) : undefined)]);
+    expect(await client.tenantConsentAdmin(TENANT, ADMIN)).toBe(true);
+    const hostile = harness([tokenOk, roles([], 'https://graph.microsoft.com/v1.0/users?$skiptoken=x')]);
+    await expect(hostile.client.tenantConsentAdmin(TENANT, ADMIN)).rejects.toMatchObject({ code: 'GRAPH_UNAVAILABLE' });
+    const offHost = harness([tokenOk, roles([], 'https://evil.example/v1.0/roleManagement/directory/roleAssignments')]);
+    await expect(offHost.client.tenantConsentAdmin(TENANT, ADMIN)).rejects.toMatchObject({ code: 'GRAPH_UNAVAILABLE' });
+  });
+  it('a directory that refuses the read throws: the caller must refuse, not conclude "not an admin"', async () => {
+    const { client } = harness([tokenOk, (url) => (url.includes('/roleManagement/') ? json({ error: { code: 'Authorization_RequestDenied' } }, { status: 403 }) : undefined)]);
+    await expect(client.tenantConsentAdmin(TENANT, ADMIN)).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+  });
+});
+
+describe('MicrosoftGraphClient — certificate credential (SEC-05)', () => {
+  it('sends a client assertion, and no secret, when a certificate is configured', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { generateKeyPairSync } = require('node:crypto') as typeof import('node:crypto');
+    const privateKeyPem = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ format: 'pem', type: 'pkcs8' }) as string;
+    const certificatePem = `-----BEGIN CERTIFICATE-----\n${Buffer.from('not-parsed-here').toString('base64')}\n-----END CERTIFICATE-----`;
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const fetchImpl = (async (url: string, init?: RequestInit) => { calls.push({ url: String(url), init }); return json({ access_token: 'h.e30.s', expires_in: 3600 }); }) as unknown as typeof fetch;
+    const client = new MicrosoftGraphClient({ clientId: 'app', certificate: { privateKeyPem, certificatePem }, redirectUri: 'x', webUrl: 'y' }, fetchImpl, async () => undefined, () => 1_800_000_000_000);
+    await client.organizationName(TENANT);
+    const form = new URLSearchParams(String(calls[0].init?.body));
+    expect(form.get('client_assertion_type')).toBe('urn:ietf:params:oauth:client-assertion-type:jwt-bearer');
+    expect(form.get('client_assertion')?.split('.')).toHaveLength(3);
+    expect(form.has('client_secret')).toBe(false);
+  });
+  it('without certificate nor secret, refuses to ask for a token', async () => {
+    const client = new MicrosoftGraphClient({ clientId: 'app', redirectUri: 'x', webUrl: 'y' }, (async () => json({})) as unknown as typeof fetch);
+    await expect(client.organizationName(TENANT)).rejects.toMatchObject({ code: 'NOT_CONFIGURED' });
+  });
+});

@@ -28,13 +28,16 @@ export type Metrics = {
   };
   privileged: { identified: number; evaluable: number; atRisk: number; insufficientlyVerifiable: number; cloud: number; local: number };
   hygiene: { inactive: number; disabledInSensitiveGroups: number; serviceAccountsToReview: number; hybridInconsistencies: number };
-  findings: { open: Record<Severity, number>; notVerifiable: number };
+  /** `excepted`: open findings under a running, documented exception (P2-9): listed, not counted. */
+  findings: { open: Record<Severity, number>; notVerifiable: number; excepted: number };
   controls: { total: number; risk: number; pass: number; notVerifiable: number; insufficientData: number; notRun: number; stale: number; collectionError: number };
+  /** Lasting limits of the analysis itself, independent of the data: `AD_PARTIAL_SCOPE` while an Active Directory is connected (see AD_UNCOVERED_AREAS). */
+  scopeLimits: Array<'AD_PARTIAL_SCOPE'>;
 };
 
 const emptySeverities = (): Record<Severity, number> => ({ CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, INFO: 0 });
 
-export function computeMetrics(input: AnalysisInput, controls: ControlResult[], openFindings: Array<Pick<FindingDraft, 'severity' | 'identityId' | 'ruleId' | 'duplicateOfFingerprint'> & { state?: string }>): Metrics {
+export function computeMetrics(input: AnalysisInput, controls: ControlResult[], openFindings: Array<Pick<FindingDraft, 'severity' | 'identityId' | 'ruleId' | 'duplicateOfFingerprint'> & { state?: string; excepted?: boolean }>): Metrics {
   const activeConnections = new Set(input.connections.filter((c) => c.status === 'ACTIVE').map((c) => c.id));
   const present = input.identities.filter((i) => !i.missingSince && activeConnections.has(i.connectionId));
   const presentById = new Map(present.map((i) => [i.id, i]));
@@ -61,7 +64,7 @@ export function computeMetrics(input: AnalysisInput, controls: ControlResult[], 
   // A person confirmed in both sources is one privileged person.
   const distinctPerson = (identity: Identity) => cloudOfLocal.get(identity.id) ?? identity.id;
 
-  const counted = openFindings.filter((f) => !f.duplicateOfFingerprint && f.state !== 'NOT_VERIFIABLE');
+  const counted = openFindings.filter((f) => !f.duplicateOfFingerprint && f.state !== 'NOT_VERIFIABLE' && !f.excepted);
   const open = emptySeverities();
   for (const finding of counted) open[finding.severity] += 1;
   const privilegeRisk = new Set(counted.filter((f) => f.identityId && privilegedIds.has(f.identityId) && ['CRITICAL', 'HIGH', 'MEDIUM'].includes(f.severity)).map((f) => distinctPerson(presentById.get(f.identityId as string) as Identity)));
@@ -104,8 +107,9 @@ export function computeMetrics(input: AnalysisInput, controls: ControlResult[], 
       serviceAccountsToReview: countRule('AD_SERVICE_ACCOUNT_REVIEW'),
       hybridInconsistencies: countRule('HYBRID_UNCORRELATED', 'HYBRID_AMBIGUOUS', 'HYBRID_STATE_MISMATCH'),
     },
-    findings: { open, notVerifiable: openFindings.filter((f) => f.state === 'NOT_VERIFIABLE' && !f.duplicateOfFingerprint).length },
+    findings: { open, notVerifiable: openFindings.filter((f) => f.state === 'NOT_VERIFIABLE' && !f.duplicateOfFingerprint).length, excepted: openFindings.filter((f) => f.excepted && f.state !== 'NOT_VERIFIABLE' && !f.duplicateOfFingerprint).length },
     controls: { total: controls.length, risk: countControls('RISK'), pass: countControls('PASS'), notVerifiable: countControls('NOT_VERIFIABLE'), insufficientData: countControls('INSUFFICIENT_DATA'), notRun: countControls('NOT_RUN'), stale: countControls('STALE'), collectionError: countControls('COLLECTION_ERROR') },
+    scopeLimits: input.connections.some((c) => c.status === 'ACTIVE' && c.kind === 'AD') ? ['AD_PARTIAL_SCOPE'] : [],
   };
   metrics.posture = postureLevel(metrics, input);
   return metrics;
@@ -117,6 +121,18 @@ function policyState(coverage: AnalysisInput['connections'][number]['coverage'],
   return tenantPolicyPosture(posture);
 }
 
+/**
+ * What Sentinel does not look at in an Active Directory, whatever the data says (FUN-02). Shown with the posture, and the reason why a domain can never read
+ * "no major risk detected": accounts and groups are only part of an AD's attack surface.
+ */
+export const AD_UNCOVERED_AREAS = [
+  'Comptes ordinateurs et contrôleurs de domaine (délégations, systèmes obsolètes)',
+  'Permissions et délégations de contrôle (ACL, droits de réplication DCSync, AdminSDHolder)',
+  'Stratégies de groupe (GPO) et politiques de mots de passe à grain fin',
+  'Paramètres des protocoles d’authentification (signature LDAP, NTLM, RC4)',
+  'Relations d’approbation, services de certificats (ADCS), LAPS',
+] as const;
+
 /** Never a promise of safety: the best a posture can say is that no major risk was detected, and only when everything could actually be checked. */
 function postureLevel(m: Metrics, input: AnalysisInput): PostureLevel {
   const active = input.connections.filter((c) => c.status === 'ACTIVE');
@@ -126,6 +142,7 @@ function postureLevel(m: Metrics, input: AnalysisInput): PostureLevel {
   if (m.findings.open.HIGH > 0) return 'ATTENTION_NEEDED';
   const couldNotConclude = m.controls.collectionError + m.controls.stale + m.controls.notRun + m.controls.insufficientData;
   const realLimits = m.controls.notVerifiable - m.coverage.environments.ad; // AD's MFA control is never verifiable, by nature.
-  return couldNotConclude > 0 || realLimits > 0 ? 'INCOMPLETE' : 'NO_MAJOR_RISK_DETECTED';
+  // An Active Directory is only checked for its accounts and groups (AD_UNCOVERED_AREAS): its posture can never be called free of major risk.
+  return couldNotConclude > 0 || realLimits > 0 || m.scopeLimits.length > 0 ? 'INCOMPLETE' : 'NO_MAJOR_RISK_DETECTED';
 }
 

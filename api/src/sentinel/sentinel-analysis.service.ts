@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { and, desc, eq, inArray, lt, notInArray, sql } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service';
-import { sentinelConnections, sentinelControlResults, sentinelCorrelations, sentinelFindingEvents, sentinelFindings, sentinelIdentities, sentinelMetricSnapshots, sentinelPrivileges, sentinelSettings } from '../db/schema';
+import { sentinelConnections, sentinelControlResults, sentinelCorrelations, sentinelFindingEvents, sentinelFindings, sentinelIdentities, sentinelMetricSnapshots, sentinelPrivileges, sentinelRecommendationEvents, sentinelSettings, sentinelSyncRuns } from '../db/schema';
 import { correlate } from './engine/correlation';
 import { evaluate } from './engine/evaluate';
 import { reconcile, type ExistingFinding } from './engine/lifecycle';
@@ -69,20 +69,32 @@ export class SentinelAnalysisService {
       const existing: ExistingFinding[] = existingRows.map((f) => ({ id: f.id, fingerprint: f.fingerprint, ruleId: f.ruleId, connectionId: f.connectionId, identityId: f.identityId, state: f.state as ExistingFinding['state'], severity: f.severity, reopenCount: f.reopenCount }));
       const result = reconcile(existing, controls, findings);
 
+      const detected: string[] = [];
       for (const batch of chunks(result.inserts)) {
         const inserted = await tx.insert(sentinelFindings).values(batch.map((draft) => this.findingValues(organizationId, draft, now))).returning({ id: sentinelFindings.id });
-        await tx.insert(sentinelFindingEvents).values(inserted.map((row) => ({ organizationId, findingId: row.id, event: 'DETECTED', at: now })));
+        detected.push(...inserted.map((row) => row.id));
       }
-      for (const { existing: finding, draft, state, event } of result.observed) {
-        await tx.update(sentinelFindings).set({
-          state, severity: draft.severity, ruleVersion: draft.ruleVersion, evidence: draft.evidence, subjectScope: draft.subjectScope, subjectLabel: draft.subjectLabel.slice(0, 320), duplicateOfFingerprint: draft.duplicateOfFingerprint, collectedAt: draft.collectedAt, lastObservedAt: now, resolvedAt: null,
-          reopenCount: event === 'REOPENED' ? finding.reopenCount + 1 : finding.reopenCount, updatedAt: now,
-        }).where(and(eq(sentinelFindings.organizationId, organizationId), eq(sentinelFindings.id, finding.id)));
-        if (event) await tx.insert(sentinelFindingEvents).values({ organizationId, findingId: finding.id, event, at: now });
+      // PERF-01: thousands of findings just written in this transaction leave the table's statistics stale, and the foreign-key check of each event then
+      // scans the whole table (measured: 2 ms per event at 20 000 findings). Refreshing them first lets that check use the index.
+      if (detected.length >= 1000) await tx.execute(sql`analyze sentinel_findings`);
+      for (const batch of chunks(detected)) await tx.insert(sentinelFindingEvents).values(batch.map((findingId) => ({ organizationId, findingId, event: 'DETECTED', at: now })));
+      // PERF-01: one statement per batch of 500, not one per finding. A tenant with tens of thousands of open findings used to cost as many round trips,
+      // inside the transaction and under the organisation's lock. Same values as before, row for row.
+      const at = now.toISOString();
+      for (const batch of chunks(result.observed)) {
+        const rows = batch.map(({ existing: finding, draft, state, event }) => sql`(${finding.id}::uuid, ${state}, ${draft.severity}, ${draft.ruleVersion}::int, ${JSON.stringify(draft.evidence)}::jsonb, ${draft.subjectScope}, ${draft.subjectLabel.slice(0, 320)}, ${draft.duplicateOfFingerprint}::varchar, ${draft.collectedAt ? draft.collectedAt.toISOString() : null}::timestamp, ${event === 'REOPENED' ? finding.reopenCount + 1 : finding.reopenCount}::int)`);
+        await tx.execute(sql`update sentinel_findings f set state = v.state, severity = v.severity, rule_version = v.rule_version, evidence = v.evidence, subject_scope = v.subject_scope, subject_label = v.subject_label,
+          duplicate_of_fingerprint = v.duplicate_of_fingerprint, collected_at = v.collected_at, last_observed_at = ${at}::timestamp, resolved_at = null, reopen_count = v.reopen_count, updated_at = ${at}::timestamp
+          from (values ${sql.join(rows, sql`, `)}) as v(id, state, severity, rule_version, evidence, subject_scope, subject_label, duplicate_of_fingerprint, collected_at, reopen_count)
+          where f.id = v.id and f.organization_id = ${organizationId}::uuid`);
+        const events = batch.filter((o) => o.event).map(({ existing: finding, event }) => ({ organizationId, findingId: finding.id, event: event as string, at: now }));
+        if (events.length > 0) await tx.insert(sentinelFindingEvents).values(events);
       }
-      for (const { existing: finding, state, event } of result.changed) {
-        await tx.update(sentinelFindings).set({ state, resolvedAt: state === 'RESOLVED' ? now : null, updatedAt: now }).where(and(eq(sentinelFindings.organizationId, organizationId), eq(sentinelFindings.id, finding.id)));
-        await tx.insert(sentinelFindingEvents).values({ organizationId, findingId: finding.id, event, at: now });
+      for (const batch of chunks(result.changed)) {
+        const rows = batch.map(({ existing: finding, state }) => sql`(${finding.id}::uuid, ${state})`);
+        await tx.execute(sql`update sentinel_findings f set state = v.state, resolved_at = case when v.state = 'RESOLVED' then ${at}::timestamp else null end, updated_at = ${at}::timestamp
+          from (values ${sql.join(rows, sql`, `)}) as v(id, state) where f.id = v.id and f.organization_id = ${organizationId}::uuid`);
+        await tx.insert(sentinelFindingEvents).values(batch.map(({ existing: finding, event }) => ({ organizationId, findingId: finding.id, event, at: now })));
       }
 
       await tx.delete(sentinelControlResults).where(eq(sentinelControlResults.organizationId, organizationId));
@@ -90,8 +102,9 @@ export class SentinelAnalysisService {
         await tx.insert(sentinelControlResults).values(batch.map((c) => ({ organizationId, ruleId: c.ruleId, ruleVersion: c.ruleVersion, scopeKey: c.scopeKey, status: c.status, affected: c.affected, undetermined: c.undetermined, detail: c.detail, evaluatedAt: now })));
       }
 
-      const live = await tx.select({ severity: sentinelFindings.severity, identityId: sentinelFindings.identityId, ruleId: sentinelFindings.ruleId, duplicateOfFingerprint: sentinelFindings.duplicateOfFingerprint, state: sentinelFindings.state }).from(sentinelFindings).where(and(eq(sentinelFindings.organizationId, organizationId), inArray(sentinelFindings.state, ['OPEN', 'NOT_VERIFIABLE'])));
-      const metrics = computeMetrics(input, controls, live.map((f) => ({ ...f, severity: f.severity as Severity })));
+      const live = await tx.select({ severity: sentinelFindings.severity, identityId: sentinelFindings.identityId, ruleId: sentinelFindings.ruleId, duplicateOfFingerprint: sentinelFindings.duplicateOfFingerprint, state: sentinelFindings.state, exceptionUntil: sentinelFindings.exceptionUntil }).from(sentinelFindings).where(and(eq(sentinelFindings.organizationId, organizationId), inArray(sentinelFindings.state, ['OPEN', 'NOT_VERIFIABLE'])));
+      // P2-9: an exception counts only while it runs; once past its date, the finding counts again by itself.
+      const metrics = computeMetrics(input, controls, live.map(({ exceptionUntil, ...f }) => ({ ...f, severity: f.severity as Severity, excepted: Boolean(exceptionUntil && exceptionUntil.getTime() > now.getTime()) })));
       await tx.insert(sentinelMetricSnapshots).values({ organizationId, metrics, takenAt: now });
     });
   }
@@ -124,6 +137,13 @@ export class SentinelAnalysisService {
     await this.db.delete(sentinelFindings).where(and(eq(sentinelFindings.organizationId, organizationId), eq(sentinelFindings.state, 'RESOLVED'), lt(sentinelFindings.resolvedAt, cutoff)));
     await this.db.delete(sentinelIdentities).where(and(eq(sentinelIdentities.organizationId, organizationId), lt(sentinelIdentities.missingSince, cutoff)));
     await this.db.delete(sentinelMetricSnapshots).where(and(eq(sentinelMetricSnapshots.organizationId, organizationId), lt(sentinelMetricSnapshots.takenAt, historyCutoff)));
+    // SEC-06. Uploaded inventories never outlive their collection: whatever a crash or an older version left behind (run no longer open, or upload older
+    // than a day) is erased. Run history follows the retention; event histories the double, like the indicators.
+    const dayAgo = new Date(now.getTime() - 86_400_000).toISOString();
+    await this.db.execute(sql`delete from sentinel_agent_chunks c where c.organization_id = ${organizationId} and (c.created_at < ${dayAgo} or not exists (select 1 from sentinel_sync_runs r where r.id = c.run_id and r.organization_id = c.organization_id and r.status in ('QUEUED', 'RUNNING')))`);
+    await this.db.delete(sentinelSyncRuns).where(and(eq(sentinelSyncRuns.organizationId, organizationId), notInArray(sentinelSyncRuns.status, ['QUEUED', 'RUNNING']), lt(sentinelSyncRuns.createdAt, cutoff)));
+    await this.db.delete(sentinelFindingEvents).where(and(eq(sentinelFindingEvents.organizationId, organizationId), lt(sentinelFindingEvents.at, historyCutoff)));
+    await this.db.delete(sentinelRecommendationEvents).where(and(eq(sentinelRecommendationEvents.organizationId, organizationId), lt(sentinelRecommendationEvents.at, historyCutoff)));
     this.logger.debug(`retention applied (org=${organizationId})`);
   }
 

@@ -62,6 +62,15 @@ describe('the general posture', () => {
     const level = metricsOf(input({ connections: [entraConnection({ posture: { securityDefaultsEnabled: true, policies: [] } })], identities: [cloudUser({ mfaMethods: ['fido2SecurityKey'] })] })).posture;
     expect(level).toBe('NO_MAJOR_RISK_DETECTED');
   });
+  it('an Active Directory never reads "no major risk": only its accounts and groups are checked (FUN-02)', () => {
+    // A domain whose collected accounts raise nothing: krbtgt untouched for years, a Domain Admin with an old password, are outside what is checked.
+    const i = input({ connections: [adConnection()], identities: [adUser({ signals: { passwordLastSetAt: '2017-01-01T00:00:00.000Z' } })] });
+    const m = metricsOf(i);
+    expect(m.findings.open.HIGH + m.findings.open.CRITICAL).toBe(0);
+    expect(m.posture).toBe('INCOMPLETE');
+    expect(m.scopeLimits).toEqual(['AD_PARTIAL_SCOPE']);
+    expect(metricsOf(input({ connections: [entraConnection({ posture: { securityDefaultsEnabled: true, policies: [] } })], identities: [cloudUser({ mfaMethods: ['fido2SecurityKey'] })] })).scopeLimits).toEqual([]);
+  });
   it('a failed collection cannot read as a good posture', () => {
     const i = input({ connections: [entraConnection({ coverage: coverage(ALL_ENTRA, 'ERROR') })], identities: [cloudUser()] });
     expect(metricsOf(i).posture).not.toBe('NO_MAJOR_RISK_DETECTED');
@@ -79,5 +88,16 @@ describe('the general posture', () => {
     const { controls } = evaluate(i);
     const m = computeMetrics(i, controls, [{ severity: 'HIGH', identityId: null, ruleId: 'X', duplicateOfFingerprint: null }, { severity: 'HIGH', identityId: null, ruleId: 'X', duplicateOfFingerprint: 'other' }]);
     expect(m.findings.open.HIGH).toBe(1);
+  });
+});
+
+describe('documented exceptions (P2-9)', () => {
+  it('an excepted finding is listed apart, and no longer drives the counts nor the posture', () => {
+    const i = input({ connections: [entraConnection({ posture: { securityDefaultsEnabled: true, policies: [] } })], identities: [cloudUser({ mfaMethods: ['fido2SecurityKey'] })] });
+    const critical = { severity: 'CRITICAL' as const, identityId: null, ruleId: 'ENTRA_PRIV_NO_MFA', duplicateOfFingerprint: null, state: 'OPEN' };
+    const counted = computeMetrics(i, evaluate(i).controls, [critical]);
+    expect([counted.findings.open.CRITICAL, counted.findings.excepted, counted.posture]).toEqual([1, 0, 'ACTION_REQUIRED']);
+    const excepted = computeMetrics(i, evaluate(i).controls, [{ ...critical, excepted: true }]);
+    expect([excepted.findings.open.CRITICAL, excepted.findings.excepted, excepted.posture]).toEqual([0, 1, 'NO_MAJOR_RISK_DETECTED']);
   });
 });

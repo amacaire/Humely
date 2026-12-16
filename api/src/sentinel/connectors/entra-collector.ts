@@ -152,7 +152,9 @@ async function collectRoles(client: EntraGraphClient, tenantId: string, snapshot
   const add = (principalObjectId: string, roleId: string, assignment: CollectedPrivilege['assignment'], via: string[], scope: string | null) => {
     const role = SENSITIVE_ROLES[roleId];
     if (!role) return;
-    privileges.set(`${principalObjectId}|${roleId}|${assignment}`, { principalObjectId, privilegeType: 'ENTRA_ROLE', privilegeKey: roleId, name: definitions.get(roleId) ?? role.name, tier: role.tier, assignment, via, scope });
+    // FUN-08: a role limited to an administrative unit or to one object is not a role over the tenant. It stays visible, bounded: never above tier 1.
+    const scoped = scope !== null && scope !== '/';
+    privileges.set(`${principalObjectId}|${roleId}|${assignment}`, { principalObjectId, privilegeType: 'ENTRA_ROLE', privilegeKey: roleId, name: `${definitions.get(roleId) ?? role.name}${scoped ? ' (portée limitée)' : ''}`, tier: scoped ? Math.max(role.tier, 1) : role.tier, assignment, via, scope });
   };
   const assignmentKind = (principalId: string, roleId: string): CollectedPrivilege['assignment'] => {
     if (coverage.roleSchedules?.status !== 'COMPLETE') return 'ACTIVE_UNKNOWN';
@@ -186,10 +188,12 @@ async function collectRoles(client: EntraGraphClient, tenantId: string, snapshot
       add(principalId, roleDefinitionId, kind, [], scope);
     }
   }
+  // PERF-04: one lookup per eligibility instead of a scan of every user.
+  const userIds = new Set(snapshot.users.map((u) => u.sourceObjectId));
   for (const instance of eligible) {
     if (!instance.principalId || !instance.roleDefinitionId || !SENSITIVE_ROLES[instance.roleDefinitionId]) continue;
     // Eligibility granted to a group is expanded too; a principal that is not a user simply matches no member.
-    if (instance.memberType === 'Group' || snapshot.users.every((u) => u.sourceObjectId !== instance.principalId)) await expandGroup(instance.principalId, 'Groupe éligible', instance.roleDefinitionId, 'ELIGIBLE', instance.directoryScopeId ?? null).catch(() => undefined);
+    if (instance.memberType === 'Group' || !userIds.has(instance.principalId)) await expandGroup(instance.principalId, 'Groupe éligible', instance.roleDefinitionId, 'ELIGIBLE', instance.directoryScopeId ?? null).catch(() => undefined);
     else add(instance.principalId, instance.roleDefinitionId, 'ELIGIBLE', [], instance.directoryScopeId ?? null);
   }
   snapshot.privileges = [...privileges.values()];

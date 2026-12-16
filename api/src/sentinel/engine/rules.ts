@@ -50,6 +50,10 @@ const DAY_MS = 86_400_000;
 const AD_LOGON_REPLICATION_MARGIN_DAYS = 14;
 const GLOBAL_ADMIN_LIMIT = 5;
 const RECENT_PRIVILEGE_DAYS = 30;
+/** A privileged password older than this is reported (FUN-05): long enough not to flag a yearly rotation done a few days late. */
+const PRIVILEGED_PASSWORD_MAX_DAYS = 365;
+/** krbtgt: Microsoft and ANSSI recommend changing it at least twice a year (twice in a row, to invalidate the tickets it signed). */
+const KRBTGT_PASSWORD_MAX_DAYS = 180;
 
 const scopeOf = (identity: Identity): SubjectScope => (identity.source === 'ENTRA' ? 'CLOUD' : 'LOCAL');
 const labelOf = (identity: Identity) => identity.displayName ?? identity.principalName ?? identity.accountName ?? identity.sourceObjectId;
@@ -80,6 +84,10 @@ const inactiveSince = (identity: Identity, thresholdDays: number, now: Date) => 
 const daysSince = (date: Date, now: Date) => Math.floor((now.getTime() - date.getTime()) / DAY_MS);
 const adMarginDays = (t: SentinelThresholds) => t.inactivityDays + AD_LOGON_REPLICATION_MARGIN_DAYS;
 const isDate = (d: Date | null) => (d ? d.toISOString() : null);
+/** Created before the inactivity threshold (widened for AD) and never seen logging on: a "never used" account, decided by AD_NEVER_LOGGED_ON, not undetermined. */
+const neverLoggedOnLongAgo = (i: Identity, t: SentinelThresholds, now: Date) => i.lastActivityAt === null && i.createdAtSource !== null && now.getTime() - i.createdAtSource.getTime() > adMarginDays(t) * DAY_MS;
+const ageDays = (iso: string | null | undefined, now: Date) => (iso ? daysSince(new Date(iso), now) : null);
+const ridOf = (sid: string | null) => (sid ? Number(sid.split('-').at(-1)) : null);
 
 function verdict(hits: Hit[] = [], undetermined: string[] = []): RuleVerdict {
   return { hits, undetermined };
@@ -167,7 +175,7 @@ export const RULES: Rule[] = [
     },
   },
   {
-    id: 'ENTRA_PRIV_CA_EXCLUDED', version: 1, environment: 'ENTRA', category: 'MFA', severity: 'HIGH', recommendation: 'REVIEW_CA_EXCLUSIONS',
+    id: 'ENTRA_PRIV_CA_EXCLUDED', version: 2, environment: 'ENTRA', category: 'MFA', severity: 'HIGH', recommendation: 'REVIEW_CA_EXCLUSIONS',
     name: 'Comptes privilégiés exclus ou hors des politiques MFA',
     description: 'Compte privilégié exclu d’une politique imposant la MFA, ou visé par aucune alors que le tenant en applique.',
     rationale: 'Une exclusion oubliée laisse le compte le plus sensible en dehors de la protection décidée pour tous.',
@@ -193,7 +201,7 @@ export const RULES: Rule[] = [
     },
   },
   {
-    id: 'ENTRA_CA_NO_MFA_POLICY', version: 1, environment: 'ENTRA', category: 'MFA', severity: 'HIGH', recommendation: 'ENFORCE_MFA_POLICY',
+    id: 'ENTRA_CA_NO_MFA_POLICY', version: 2, environment: 'ENTRA', category: 'MFA', severity: 'HIGH', recommendation: 'ENFORCE_MFA_POLICY',
     name: 'Aucune politique n’impose la MFA à tous',
     description: 'Ni paramètres de sécurité par défaut, ni politique d’accès conditionnel active imposant la MFA à tous les utilisateurs sur toutes les applications.',
     rationale: 'Sans exigence, la MFA enregistrée peut ne jamais être demandée.',
@@ -318,6 +326,16 @@ export const RULES: Rule[] = [
     })),
   },
   {
+    id: 'AD_PRIV_NON_USER_MEMBERS', version: 1, environment: 'AD', category: 'PRIVILEGE', severity: 'HIGH', recommendation: 'REVIEW_PRIVILEGED_GROUP_MEMBERS',
+    name: 'Membres de groupes sensibles hors inventaire',
+    description: 'Groupe sensible qui contient, directement ou par imbrication, des comptes ordinateurs, d’autres objets, ou des membres que l’agent n’a pas pu lire.',
+    rationale: 'Un compte ordinateur dans un groupe d’administration (serveur, compte machine ajouté par un attaquant) détient ces droits sans apparaître dans la liste des comptes. Un membre illisible peut être un administrateur caché dans une unité d’organisation restreinte.',
+    requires: ['adUsers', 'adGroups'],
+    limits: 'Ces membres sont comptés, pas identifiés : ouvrez le groupe dans l’annuaire pour les examiner. Un membre illisible rend la collecte des groupes partielle : les autres constats de privilèges ne se résolvent pas tant qu’il demeure. Requiert l’agent 1.1.0 ou plus.',
+    conclusions: { risk: 'Au moins un membre hors inventaire dans la chaîne du groupe.', pass: 'Tous les membres des groupes sensibles sont des comptes collectés ou des groupes suivis.', unknown: 'Agent antérieur à 1.1.0 : non compté.' },
+    evaluate: (ctx) => verdict((ctx.connection?.posture.memberGaps ?? []).map((gap) => scopeHit(ctx, `members-${gap.key}`, { group: gap.name, computers: gap.computers, otherObjects: gap.others, unreadable: gap.unresolved }, gap.tier === 0 ? 'HIGH' : 'MEDIUM'))),
+  },
+  {
     id: 'AD_PRIV_DISABLED', version: 1, environment: 'AD', category: 'PRIVILEGE', severity: 'MEDIUM', family: 'DISABLED_PRIVILEGED', recommendation: 'CLEAN_DISABLED_PRIVILEGED',
     name: 'Comptes désactivés dans des groupes sensibles',
     description: 'Compte désactivé encore membre, directement ou non, d’un groupe sensible.',
@@ -328,7 +346,7 @@ export const RULES: Rule[] = [
     evaluate: (ctx) => verdict(ctx.identities.filter((i) => i.enabled === false && ctx.privilegesOf(i.id).length > 0).map((i) => accountHit(i, { groups: roleNames(ctx.privilegesOf(i.id)), enabled: false }))),
   },
   {
-    id: 'AD_PRIV_INACTIVE', version: 1, environment: 'AD', category: 'PRIVILEGE', severity: 'HIGH', family: 'INACTIVE_PRIVILEGED', recommendation: 'REVIEW_INACTIVE_PRIVILEGED',
+    id: 'AD_PRIV_INACTIVE', version: 2, environment: 'AD', category: 'PRIVILEGE', severity: 'HIGH', family: 'INACTIVE_PRIVILEGED', recommendation: 'REVIEW_INACTIVE_PRIVILEGED',
     name: 'Comptes privilégiés AD sans activité récente observable',
     description: 'Compte actif membre d’un groupe sensible dont lastLogonTimestamp dépasse le seuil (élargi de 14 jours).',
     rationale: 'Un privilège inutilisé n’a pas de raison d’être.',
@@ -339,6 +357,7 @@ export const RULES: Rule[] = [
       const hits: Hit[] = [];
       const undetermined: string[] = [];
       for (const identity of ctx.identities.filter((i) => i.enabled === true && ctx.privilegesOf(i.id).length > 0)) {
+        if (neverLoggedOnLongAgo(identity, ctx.thresholds, ctx.now)) continue; // AD_NEVER_LOGGED_ON decides (v2)
         if (identity.lastActivityAt === null) undetermined.push(identity.id);
         else if (inactiveSince(identity, adMarginDays(ctx.thresholds), ctx.now)) hits.push(accountHit(identity, { groups: roleNames(ctx.privilegesOf(identity.id)), lastLogonTimestamp: isDate(identity.lastActivityAt), thresholdDays: adMarginDays(ctx.thresholds), precision: 'APPROXIMATE' }));
       }
@@ -416,7 +435,7 @@ export const RULES: Rule[] = [
     })),
   },
   {
-    id: 'AD_INACTIVE', version: 1, environment: 'AD', category: 'HYGIENE', severity: 'MEDIUM', family: 'INACTIVE', recommendation: 'DISABLE_INACTIVE_ACCOUNTS',
+    id: 'AD_INACTIVE', version: 2, environment: 'AD', category: 'HYGIENE', severity: 'MEDIUM', family: 'INACTIVE', recommendation: 'DISABLE_INACTIVE_ACCOUNTS',
     name: 'Comptes AD inactifs',
     description: 'Compte actif non privilégié dont lastLogonTimestamp dépasse le seuil (élargi de 14 jours).',
     rationale: 'Un compte oublié garde ses accès, et sa compromission reste longtemps invisible.',
@@ -427,8 +446,179 @@ export const RULES: Rule[] = [
       const scope = ctx.identities.filter((i) => i.enabled === true && i.serviceAccount !== 'CONFIRMED' && ctx.privilegesOf(i.id).length === 0);
       return verdict(
         scope.filter((i) => inactiveSince(i, adMarginDays(ctx.thresholds), ctx.now)).map((i) => accountHit(i, { lastLogonTimestamp: isDate(i.lastActivityAt), thresholdDays: adMarginDays(ctx.thresholds), precision: 'APPROXIMATE' })),
-        scope.filter((i) => i.lastActivityAt === null).map((i) => i.id),
+        scope.filter((i) => i.lastActivityAt === null && !neverLoggedOnLongAgo(i, ctx.thresholds, ctx.now)).map((i) => i.id), // v2: old never-used accounts go to AD_NEVER_LOGGED_ON
       );
+    },
+  },
+  {
+    id: 'AD_NEVER_LOGGED_ON', version: 1, environment: 'AD', category: 'HYGIENE', severity: 'MEDIUM', recommendation: 'DISABLE_INACTIVE_ACCOUNTS',
+    name: 'Comptes AD activés jamais utilisés',
+    description: 'Compte actif créé avant le seuil d’inactivité (élargi de 14 jours) dont lastLogonTimestamp n’a jamais été renseigné.',
+    rationale: 'Un compte créé puis jamais utilisé garde son mot de passe initial, souvent connu de plusieurs personnes ou prévisible. Privilégié, il est prioritaire.',
+    requires: ['adUsers', 'adGroups'],
+    limits: 'lastLogonTimestamp ne couvre pas tous les types d’authentification : un compte de service utilisé autrement peut apparaître ici. Les comptes gérés (gMSA) sont exclus. Probable, à confirmer.',
+    conclusions: { risk: 'Créé avant le seuil, aucune connexion enregistrée.', pass: 'Aucun compte actif ancien sans connexion.', unknown: 'Date de création absente.' },
+    evaluate: (ctx) => {
+      const scope = ctx.identities.filter((i) => i.enabled === true && i.serviceAccount !== 'CONFIRMED' && i.lastActivityAt === null);
+      return verdict(
+        scope.filter((i) => neverLoggedOnLongAgo(i, ctx.thresholds, ctx.now)).map((i) => {
+          const privileges = ctx.privilegesOf(i.id);
+          return accountHit(i, { createdAt: isDate(i.createdAtSource), createdDaysAgo: daysSince(i.createdAtSource as Date, ctx.now), thresholdDays: adMarginDays(ctx.thresholds), groups: roleNames(privileges), certainty: 'PROBABLE' }, privileges.length > 0 ? 'HIGH' : 'MEDIUM');
+        }),
+        scope.filter((i) => i.createdAtSource === null).map((i) => i.id),
+      );
+    },
+  },
+  {
+    id: 'AD_PRIV_OLD_PASSWORD', version: 1, environment: 'AD', category: 'PRIVILEGE', severity: 'HIGH', recommendation: 'ROTATE_PRIVILEGED_PASSWORDS',
+    name: 'Comptes privilégiés au mot de passe ancien',
+    description: `Compte actif membre d’un groupe sensible dont le mot de passe n’a pas changé depuis plus de ${PRIVILEGED_PASSWORD_MAX_DAYS} jours, qu’il expire ou non.`,
+    rationale: 'Plus un mot de passe d’administration vit longtemps, plus il a de chances d’avoir fuité (anciens postes, scripts, prestataires) et d’être encore valide.',
+    requires: ['adUsers', 'adGroups'],
+    limits: 'pwdLastSet dit quand le mot de passe a été défini, pas s’il est robuste. Un compte devant changer son mot de passe à la prochaine connexion n’a pas de date : il est indéterminé.',
+    conclusions: { risk: `Dernier changement il y a plus de ${PRIVILEGED_PASSWORD_MAX_DAYS} jours.`, pass: 'Tous les comptes privilégiés évaluables ont changé de mot de passe récemment.', unknown: 'Date de changement absente.' },
+    evaluate: (ctx) => {
+      const scope = ctx.identities.filter((i) => i.enabled === true && ctx.privilegesOf(i.id).length > 0);
+      const hits: Hit[] = [];
+      const undetermined: string[] = [];
+      for (const identity of scope) {
+        const age = ageDays(identity.signals.passwordLastSetAt, ctx.now);
+        if (age === null) undetermined.push(identity.id);
+        else if (age > PRIVILEGED_PASSWORD_MAX_DAYS) {
+          const privileges = ctx.privilegesOf(identity.id);
+          hits.push(accountHit(identity, { groups: roleNames(privileges), passwordLastSetAt: identity.signals.passwordLastSetAt, passwordAgeDays: age, thresholdDays: PRIVILEGED_PASSWORD_MAX_DAYS, passwordNeverExpires: identity.signals.passwordNeverExpires ?? null }, topTier(privileges) === 0 ? 'HIGH' : 'MEDIUM'));
+        }
+      }
+      return verdict(hits, undetermined);
+    },
+  },
+  {
+    id: 'AD_KRBTGT_PASSWORD_OLD', version: 1, environment: 'AD', category: 'PRIVILEGE', severity: 'HIGH', recommendation: 'ROTATE_KRBTGT',
+    name: 'Mot de passe du compte krbtgt ancien',
+    description: `Le mot de passe du compte krbtgt (RID 502) n’a pas changé depuis plus de ${KRBTGT_PASSWORD_MAX_DAYS} jours.`,
+    rationale: 'Ce secret signe tous les tickets Kerberos du domaine. Volé une fois (sauvegarde, contrôleur compromis), il permet de forger des tickets « Golden Ticket » tant qu’il n’est pas changé, deux fois de suite.',
+    requires: ['adUsers'],
+    limits: 'Les comptes krbtgt des contrôleurs en lecture seule (krbtgt_XXXXX) ne sont pas évalués.',
+    conclusions: { risk: `Dernier changement il y a plus de ${KRBTGT_PASSWORD_MAX_DAYS} jours.`, pass: 'Mot de passe krbtgt changé récemment.', unknown: 'Compte krbtgt absent de la collecte ou date illisible.' },
+    evaluate: (ctx) => {
+      const krbtgt = ctx.identities.filter((i) => ridOf(i.sid) === 502);
+      if (krbtgt.length === 0) return verdict([], ['krbtgt']);
+      const hits: Hit[] = [];
+      const undetermined: string[] = [];
+      for (const identity of krbtgt) {
+        const age = ageDays(identity.signals.passwordLastSetAt, ctx.now);
+        if (age === null) undetermined.push(identity.id);
+        else if (age > KRBTGT_PASSWORD_MAX_DAYS) hits.push(accountHit(identity, { passwordLastSetAt: identity.signals.passwordLastSetAt, passwordAgeDays: age, thresholdDays: KRBTGT_PASSWORD_MAX_DAYS }, age > 3 * 365 ? 'CRITICAL' : 'HIGH'));
+      }
+      return verdict(hits, undetermined);
+    },
+  },
+  {
+    id: 'AD_CONSTRAINED_DELEGATION', version: 1, environment: 'AD', category: 'HYGIENE', severity: 'MEDIUM', recommendation: 'FIX_AD_DELEGATION',
+    name: 'Comptes avec délégation contrainte',
+    description: 'Compte utilisateur actif autorisé à se faire passer pour d’autres auprès de services désignés (msDS-AllowedToDelegateTo, ou transition de protocole).',
+    rationale: 'Avec la transition de protocole, sa compromission permet d’obtenir un ticket au nom de n’importe quel utilisateur, administrateurs compris, pour les services désignés.',
+    requires: ['adUsers'],
+    limits: 'La collecte ne distingue pas encore la délégation contrainte simple de la transition de protocole (TRUSTED_TO_AUTH_FOR_DELEGATION), ni les services désignés : à vérifier compte par compte. La délégation basée sur la ressource (RBCD) n’est pas lue.',
+    conclusions: { risk: 'Délégation contrainte observée.', pass: 'Aucun compte utilisateur actif délégué.', unknown: 'Sans objet.' },
+    evaluate: (ctx) => verdict(ctx.identities.filter((i) => i.enabled === true && i.signals.constrainedDelegation === true).map((i) => {
+      const privileges = ctx.privilegesOf(i.id);
+      return accountHit(i, { flag: 'CONSTRAINED_DELEGATION', groups: roleNames(privileges) }, privileges.length > 0 ? 'HIGH' : 'MEDIUM');
+    })),
+  },
+  {
+    id: 'AD_ADMINCOUNT_ORPHAN', version: 1, environment: 'AD', category: 'HYGIENE', severity: 'LOW', recommendation: 'REVIEW_ADMINCOUNT',
+    name: 'Anciens comptes privilégiés encore marqués (adminCount)',
+    description: 'Compte actif portant adminCount = 1 sans appartenance actuelle à un groupe sensible suivi.',
+    rationale: 'AdminSDHolder a figé ses permissions quand il était privilégié ; elles ne se rétablissent pas seules. C’est souvent le signe d’un ancien administrateur, ou d’un groupe protégé que Sentinel ne suit pas.',
+    requires: ['adUsers', 'adGroups'],
+    limits: 'Peut aussi désigner un membre d’un groupe protégé non suivi par Sentinel (Replicator, groupes d’administration propres à un produit) : à examiner.',
+    conclusions: { risk: 'adminCount = 1 sans privilège observé.', pass: 'Aucun compte actif dans ce cas.', unknown: 'Sans objet.' },
+    evaluate: (ctx) => verdict(ctx.identities.filter((i) => i.enabled === true && i.signals.adminCount === true && ctx.privilegesOf(i.id).length === 0 && ridOf(i.sid) !== 502).map((i) => accountHit(i, { adminCount: 1 }))),
+  },
+
+  {
+    id: 'AD_REVERSIBLE_ENCRYPTION', version: 1, environment: 'AD', category: 'HYGIENE', severity: 'HIGH', recommendation: 'FIX_AD_ACCOUNT_FLAGS',
+    name: 'Mots de passe stockés de façon réversible',
+    description: 'Compte actif portant l’indicateur ENCRYPTED_TEXT_PWD_ALLOWED, ou domaine dont la politique stocke les mots de passe de façon réversible.',
+    rationale: 'Le mot de passe est alors conservé dans une forme déchiffrable : quiconque lit la base AD (sauvegarde, réplication) le récupère en clair.',
+    requires: ['adUsers'],
+    limits: 'Une politique à grain fin (PSO) peut aussi l’imposer à certains comptes : elle n’est pas lue. Requiert l’agent 1.1.0.',
+    conclusions: { risk: 'Indicateur ou politique de domaine observés.', pass: 'Aucun compte actif ni politique de domaine concernés.', unknown: 'Agent antérieur à 1.1.0.' },
+    evaluate: (ctx) => {
+      const enabled = ctx.identities.filter((i) => i.enabled === true);
+      const hits = enabled.filter((i) => i.signals.reversibleEncryption === true).map((i) => accountHit(i, { flag: 'ENCRYPTED_TEXT_PWD_ALLOWED' }));
+      const policy = ctx.connection?.posture.domain?.policy;
+      if (policy?.reversibleEncryption === true) hits.push(scopeHit(ctx, 'policy-reversible', { domainPolicy: 'ClearTextPassword', scope: 'domain' }, 'CRITICAL'));
+      return verdict(hits, enabled.filter((i) => i.signals.reversibleEncryption === undefined).map((i) => i.id));
+    },
+  },
+  {
+    id: 'AD_DES_ONLY', version: 1, environment: 'AD', category: 'HYGIENE', severity: 'MEDIUM', recommendation: 'FIX_AD_ACCOUNT_FLAGS',
+    name: 'Comptes limités au chiffrement DES',
+    description: 'Compte actif portant l’indicateur USE_DES_KEY_ONLY.',
+    rationale: 'DES se casse en quelques heures : un ticket Kerberos chiffré ainsi expose le mot de passe du compte.',
+    requires: ['adUsers'],
+    limits: 'Les types de chiffrement autorisés par compte (msDS-SupportedEncryptionTypes, dont RC4) ne sont pas encore lus. Requiert l’agent 1.1.0.',
+    conclusions: { risk: 'Indicateur présent.', pass: 'Aucun compte actif ne le porte.', unknown: 'Agent antérieur à 1.1.0.' },
+    evaluate: (ctx) => {
+      const enabled = ctx.identities.filter((i) => i.enabled === true);
+      return verdict(enabled.filter((i) => i.signals.desOnly === true).map((i) => accountHit(i, { flag: 'USE_DES_KEY_ONLY' })), enabled.filter((i) => i.signals.desOnly === undefined).map((i) => i.id));
+    },
+  },
+  {
+    id: 'AD_PRIV_DELEGATABLE', version: 1, environment: 'AD', category: 'PRIVILEGE', severity: 'MEDIUM', recommendation: 'PROTECT_PRIVILEGED_ACCOUNTS',
+    name: 'Comptes de niveau 0 délégables',
+    description: 'Compte actif de niveau 0 qui n’est ni membre de Protected Users ni marqué « le compte est sensible et ne peut pas être délégué ».',
+    rationale: 'Un serveur en délégation (non contrainte ou contrainte) sur lequel cet administrateur s’authentifie peut se faire passer pour lui partout.',
+    requires: ['adUsers', 'adGroups'],
+    limits: 'Protected Users a des effets de bord (pas de NTLM, pas de mise en cache) : à tester avant d’y placer un compte de service. Requiert l’agent 1.1.0.',
+    conclusions: { risk: 'Ni Protected Users ni NOT_DELEGATED.', pass: 'Tous les comptes de niveau 0 sont protégés contre la délégation.', unknown: 'Agent antérieur à 1.1.0.' },
+    evaluate: (ctx) => {
+      const hits: Hit[] = [];
+      const undetermined: string[] = [];
+      for (const identity of ctx.identities.filter((i) => i.enabled === true)) {
+        const tier0 = ctx.privilegesOf(identity.id).filter((p) => p.tier === 0);
+        if (tier0.length === 0) continue;
+        const { notDelegated, protectedUsers } = identity.signals;
+        if (notDelegated === true || protectedUsers === true) continue;
+        if (notDelegated === undefined || protectedUsers === undefined) undetermined.push(identity.id);
+        else hits.push(accountHit(identity, { groups: roleNames(tier0), protectedUsers: false, notDelegated: false }));
+      }
+      return verdict(hits, undetermined);
+    },
+  },
+  {
+    id: 'AD_PASSWORD_POLICY_WEAK', version: 1, environment: 'AD', category: 'HYGIENE', severity: 'MEDIUM', recommendation: 'STRENGTHEN_PASSWORD_POLICY',
+    name: 'Politique de mots de passe du domaine insuffisante',
+    description: 'Politique par défaut du domaine : longueur minimale inférieure à 12, complexité désactivée sans longueur de 14, ou aucun verrouillage après échecs.',
+    rationale: 'Une politique faible laisse passer des mots de passe devinables, et sans verrouillage rien ne freine les essais en ligne.',
+    requires: ['adUsers'],
+    limits: 'Seule la politique par défaut du domaine est lue : les politiques à grain fin (PSO) ne le sont pas. Le seuil de 12 caractères suit les recommandations de l’ANSSI et de la CNIL. Requiert l’agent 1.1.0.',
+    conclusions: { risk: 'Au moins une faiblesse de la politique par défaut.', pass: 'Politique par défaut conforme aux seuils.', unknown: 'Politique non lue (agent antérieur à 1.1.0, ou attribut illisible).' },
+    evaluate: (ctx) => {
+      const policy = ctx.connection?.posture.domain?.policy;
+      if (!policy || policy.minPwdLength === null || policy.lockoutThreshold === null || policy.complexity === null) return verdict([], ['password-policy']);
+      const weaknesses = [
+        ...(policy.minPwdLength < 12 ? ['MIN_LENGTH_BELOW_12'] : []),
+        ...(!policy.complexity && policy.minPwdLength < 14 ? ['NO_COMPLEXITY'] : []),
+        ...(policy.lockoutThreshold === 0 ? ['NO_LOCKOUT'] : []),
+      ];
+      return verdict(weaknesses.length > 0 ? [scopeHit(ctx, 'password-policy', { weaknesses, minPwdLength: policy.minPwdLength, complexity: policy.complexity, lockoutThreshold: policy.lockoutThreshold, pwdHistoryLength: policy.pwdHistoryLength }, weaknesses.includes('NO_LOCKOUT') && policy.minPwdLength < 12 ? 'HIGH' : 'MEDIUM')] : []);
+    },
+  },
+  {
+    id: 'AD_MACHINE_ACCOUNT_QUOTA', version: 1, environment: 'AD', category: 'HYGIENE', severity: 'MEDIUM', recommendation: 'SET_MACHINE_ACCOUNT_QUOTA',
+    name: 'Tout utilisateur peut créer des comptes ordinateurs',
+    description: 'ms-DS-MachineAccountQuota est supérieur à 0 (10 par défaut) : chaque utilisateur peut joindre des machines au domaine.',
+    rationale: 'Un compte ordinateur créé par n’importe quel utilisateur est la première étape de plusieurs escalades connues (délégation basée sur la ressource, abus de certificats).',
+    requires: ['adUsers'],
+    limits: 'Le quota ne dit pas qui détient en plus une délégation de jonction au domaine. Requiert l’agent 1.1.0.',
+    conclusions: { risk: 'Quota supérieur à 0.', pass: 'Quota à 0 : seules les personnes déléguées joignent des machines.', unknown: 'Quota non lu.' },
+    evaluate: (ctx) => {
+      const quota = ctx.connection?.posture.domain?.policy?.machineAccountQuota;
+      if (quota === null || quota === undefined) return verdict([], ['machine-account-quota']);
+      return verdict(quota > 0 ? [scopeHit(ctx, 'machine-account-quota', { machineAccountQuota: quota })] : []);
     },
   },
 
@@ -527,10 +717,23 @@ export const RULES: Rule[] = [
   },
 ];
 
+/**
+ * How sure a finding of each rule is (P2-9), shown with every finding. CONFIRMED: the source states it (a flag, a role, a policy). PROBABLE: an indicator that
+ * is right in most cases but can mislead (replicated dates, a configuration read). TO_INVESTIGATE: something changed or looks off, and only a person can say
+ * whether it is a risk. A rule not listed is CONFIRMED.
+ */
+export type FindingConfidence = 'CONFIRMED' | 'PROBABLE' | 'TO_INVESTIGATE';
+const CONFIDENCE: Record<string, FindingConfidence> = {
+  AD_INACTIVE: 'PROBABLE', AD_PRIV_INACTIVE: 'PROBABLE', AD_NEVER_LOGGED_ON: 'PROBABLE', HYBRID_UNCORRELATED: 'PROBABLE', ENTRA_PRIV_CA_EXCLUDED: 'PROBABLE',
+  AD_SERVICE_ACCOUNT_REVIEW: 'TO_INVESTIGATE', AD_PRIV_NEW_MEMBER: 'TO_INVESTIGATE', AD_PRIV_NON_USER_MEMBERS: 'TO_INVESTIGATE', AD_ADMINCOUNT_ORPHAN: 'TO_INVESTIGATE',
+  AD_CONSTRAINED_DELEGATION: 'TO_INVESTIGATE', HYBRID_AMBIGUOUS: 'TO_INVESTIGATE',
+};
+export const ruleConfidence = (id: string): FindingConfidence => CONFIDENCE[id] ?? 'CONFIRMED';
+
 const BY_ID = new Map(RULES.map((rule) => [rule.id, rule]));
 export const ruleById = (id: string) => BY_ID.get(id);
 /** `publicRule` removes the only thing a client has no use for. */
 export function publicRule(rule: Rule) {
   const { evaluate: _evaluate, ...rest } = rule;
-  return rest;
+  return { ...rest, confidence: ruleConfidence(rule.id) };
 }

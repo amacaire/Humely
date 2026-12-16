@@ -4046,7 +4046,7 @@ async function testEmployeeImportTemplate(orgA) {
  * SENTINEL_MICROSOFT_CLIENT_ID, SENTINEL_MICROSOFT_CLIENT_SECRET and SENTINEL_GRAPH_TEST_HOST, then SENTINEL_GRAPH_MOCK_URL here. These are simulated directories: nothing here proves an integration with a real tenant or domain. */
 async function testSentinel(orgA, orgB) {
   console.log('\nHumely Sentinel: tenant isolation, permissions, agent protocol, truth of results');
-  const { createHash, createHmac, randomUUID } = await import('node:crypto');
+  const { createHash, generateKeyPairSync, randomUUID, sign: edSign } = await import('node:crypto');
   const stamp = Date.now();
   const A = orgA.accessToken;
   const B = orgB.accessToken;
@@ -4087,14 +4087,24 @@ async function testSentinel(orgA, orgB) {
   assert(enrollBad.status === 401, 'a wrong token is refused');
   const enrollForged = await api('/sentinel/agent/enroll', { method: 'POST', body: JSON.stringify({ enrollmentToken: issued.body.enrollmentToken, agentVersion: '1', organizationId: orgB.user.tenantId }) });
   assert(enrollForged.status === 400, 'an enrolment cannot name an organisation');
-  const enrolled = await api('/sentinel/agent/enroll', { method: 'POST', body: JSON.stringify({ enrollmentToken: issued.body.enrollmentToken, agentVersion: '1.0.0' }) });
-  assert(enrolled.status === 200 && Boolean(enrolled.body.secret), 'a valid token gives the agent its secret');
-  const { agentId, secret } = enrolled.body;
-  assert((await api('/sentinel/agent/enroll', { method: 'POST', body: JSON.stringify({ enrollmentToken: issued.body.enrollmentToken, agentVersion: '1' }) })).status === 401, 'the token works only once');
+  // Protocol 2 (SEC-03): the agent makes its Ed25519 key pair; only the public key is sent, and Humely never returns nor keeps a secret.
+  const newKeys = () => {
+    const pair = generateKeyPairSync('ed25519');
+    return { publicKey: pair.publicKey.export({ format: 'der', type: 'spki' }).toString('base64'), privateKey: pair.privateKey };
+  };
+  const agentKeys = newKeys();
+  const noKey = await api('/sentinel/agent/enroll', { method: 'POST', body: JSON.stringify({ enrollmentToken: issued.body.enrollmentToken, agentVersion: '1.0.0' }) });
+  assert(noKey.status === 400 && noKey.body?.code === 'PUBLIC_KEY_REQUIRED', 'an agent without a public key (older than 1.1.0) cannot enrol: no new shared secret is ever created');
+  const enrolled = await api('/sentinel/agent/enroll', { method: 'POST', body: JSON.stringify({ enrollmentToken: issued.body.enrollmentToken, agentVersion: '1.1.0', publicKey: agentKeys.publicKey }) });
+  assert(enrolled.status === 200 && Boolean(enrolled.body.agentId) && !('secret' in enrolled.body), 'a valid token registers the agent\'s public key, and no secret comes back (the refused attempt did not burn the token)');
+  const { agentId } = enrolled.body;
+  const secret = agentKeys.privateKey;
+  assert((await api('/sentinel/agent/enroll', { method: 'POST', body: JSON.stringify({ enrollmentToken: issued.body.enrollmentToken, agentVersion: '1.1.0', publicKey: newKeys().publicKey }) })).status === 401, 'the token works only once');
 
   // Signed requests.
   let lastTs = Date.now();
-  const sign = (id, key, method, path, ts, raw) => createHmac('sha256', key).update(`${method}\n${path}\n${ts}\n${createHash('sha256').update(raw).digest('hex')}`).digest('hex');
+  // `key` is the agent's private key (protocol 2): an Ed25519 signature of the same signed content as before.
+  const sign = (id, key, method, path, ts, raw) => edSign(null, Buffer.from(`${method}\n${path}\n${ts}\n${createHash('sha256').update(raw).digest('hex')}`), key).toString('base64url');
   const apiPrefix = new URL(API_URL).pathname.replace(/\/$/, '');
   const agentCall = async (route, body, { id = agentId, key = secret, ts, signature } = {}) => {
     const path = `${apiPrefix}/sentinel/agent${route}`;
@@ -4102,10 +4112,16 @@ async function testSentinel(orgA, orgB) {
     lastTs = Math.max(Date.now(), lastTs + 1);
     const timestamp = String(ts ?? lastTs);
     const response = await fetch(`${new URL(API_URL).origin}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-humely-agent-id': id, 'x-humely-timestamp': timestamp, 'x-humely-signature': signature ?? sign(id, key, 'POST', path, timestamp, raw) }, body: raw === '' ? undefined : raw });
+    // Opening a run is limited to 10 a minute (kept on purpose). The suite opens about that many: past it, wait for the next window, signed anew.
+    if (response.status === 429 && route === '/runs' && ts === undefined && signature === undefined) {
+      console.log('  (agent run limit reached: waiting for the next minute)');
+      await sleep(61_000);
+      return agentCall(route, body, { id, key });
+    }
     return { status: response.status, body: await response.json().catch(() => null), timestamp, raw };
   };
   assert((await agentCall('/heartbeat', { agentVersion: '1.0.0' })).status === 200, 'a signed heartbeat is accepted');
-  assert((await agentCall('/heartbeat', {}, { key: 'wrong-secret' })).status === 401, 'a wrong signature is refused');
+  assert((await agentCall('/heartbeat', {}, { key: newKeys().privateKey })).status === 401, 'a signature by another key is refused');
   assert((await agentCall('/heartbeat', {}, { id: randomUUID() })).status === 401, 'an unknown agent is refused');
   assert((await agentCall('/heartbeat', {}, { ts: Date.now() - 3_600_000 })).status === 401, 'an old timestamp is refused');
   const unsigned = await fetch(`${new URL(API_URL).origin}${apiPrefix}/sentinel/agent/runs`, { method: 'POST' });
@@ -4136,7 +4152,21 @@ async function testSentinel(orgA, orgB) {
   const started = await agentCall('/runs');
   assert(started.status === 201, 'the agent opens a run');
   const runId = started.body.runId;
-  assert((await agentCall('/runs')).status === 409, 'a second concurrent run on the same connection is refused');
+  // Another agent of the same connection cannot open a second run alongside. (The same agent re-opening abandons its own open run: FUN-11, checked
+  // by docs/security-audit/evidence/verify-run-lifecycle.mjs.)
+  const twinKeys = newKeys();
+  const twinIssued = (await post(`/connections/${adConn.id}/agents`, A, { name: 'Agent jumeau' })).body;
+  // Enrolment allows 5 calls a minute (kept on purpose), and the checks above used them: past it, wait for the next window.
+  let twinEnrol = await api('/sentinel/agent/enroll', { method: 'POST', body: JSON.stringify({ enrollmentToken: twinIssued.enrollmentToken, agentVersion: '1.1.0', publicKey: twinKeys.publicKey }) });
+  if (twinEnrol.status === 429) {
+    console.log('  (enrolment limit reached: waiting for the next minute)');
+    await sleep(61_000);
+    twinEnrol = await api('/sentinel/agent/enroll', { method: 'POST', body: JSON.stringify({ enrollmentToken: twinIssued.enrollmentToken, agentVersion: '1.1.0', publicKey: twinKeys.publicKey }) });
+  }
+  const twinAgent = twinEnrol.body;
+  const twinOpen = await agentCall('/runs', undefined, { id: twinAgent.agentId, key: twinKeys.privateKey });
+  assert(twinOpen.status === 409, `a second concurrent run on the same connection is refused (got ${twinOpen.status}, issued ${twinIssued?.enrollmentToken ? 'yes' : 'no'}, enrolled ${twinAgent?.agentId ? 'yes' : 'no'})`);
+  await del(`/agents/${twinAgent.agentId}`, A);
   assert((await agentCall(`/runs/${runId}/chunks`, { seq: 0, users: [{ ...USERS[0], unicodePwd: 'x' }] })).status === 400, 'a field outside the protocol is refused');
   assert((await agentCall(`/runs/${runId}/chunks`, { seq: 0, organizationId: orgB.user.tenantId, users: [] })).status === 400, 'a chunk cannot name an organisation');
   assert((await agentCall(`/runs/${randomUUID()}/chunks`, { seq: 0, users: [] })).status === 404, 'a run of nobody is refused');
@@ -4176,6 +4206,17 @@ async function testSentinel(orgA, orgB) {
   assert((await q(`/findings/${baselineFinding.id}`, A)).body.state === 'OPEN', 'a partial collection resolves nothing');
   assert((await q('/controls', A)).body.find((c) => c.ruleId === 'AD_PRIV_NESTED' && c.scopeKey === adConn.id)?.status !== 'PASS', 'a partial collection gives no PASS');
 
+  // FUN-01: a computer and a member the agent could not read, in Domain Admins. Even if the agent claims its groups complete, the API does not.
+  const gapGroups = [{ ...GROUPS[0], computerMembers: 1, unresolvedMembers: 1 }, GROUPS[1]];
+  const gapRun = (await agentCall('/runs')).body.runId;
+  assert((await agentCall(`/runs/${gapRun}/chunks`, { seq: 0, users: USERS, groups: gapGroups })).status === 200, 'agent 1.1.0 member counts are accepted by the protocol');
+  await agentCall(`/runs/${gapRun}/complete`, completion());
+  const gapDone = await waitAgentRun(adConn.id, gapRun);
+  assert(gapDone?.status === 'PARTIAL' && gapDone?.coverage?.adGroups?.status === 'PARTIAL', `an unreadable member makes the groups partial, whatever the agent claims (got ${gapDone?.status}, ${gapDone?.coverage?.adGroups?.status})`);
+  const gapFinding = (await q('/findings?ruleId=AD_PRIV_NON_USER_MEMBERS', A)).body.data?.[0];
+  assert(gapFinding?.severity === 'HIGH' && gapFinding?.evidence?.computers === 1 && gapFinding?.evidence?.unreadable === 1 && gapFinding?.evidence?.group === 'Domain Admins', 'a computer and an unreadable member of Domain Admins are reported, not dropped');
+  assert((await q(`/findings/${baselineFinding.id}`, A)).body.state === 'OPEN', 'and that partial collection resolves nothing');
+
   // The agent reports a failure.
   const failing = (await agentCall('/runs')).body.runId;
   assert((await agentCall(`/runs/${failing}/fail`, { errorCode: 'AD_UNREACHABLE' })).status === 200, 'the agent reports a failure');
@@ -4207,6 +4248,18 @@ async function testSentinel(orgA, orgB) {
   const newMember = await send([...USERS, adUser(8)], [domainAdmins([guid(1), nested.objectGuid, guid(3), guid(8)]), nested]);
   assert(newMember?.status === 'SUCCEEDED' && (await q('/findings?ruleId=AD_PRIV_NEW_MEMBER&search=Utilisateur%208', A)).body.total === 1, 'a member added after the baseline is flagged as new');
   assert((await q('/findings?ruleId=AD_PRIV_NEW_MEMBER&search=Utilisateur%201', A)).body.total === 0, 'a member present at the baseline is not');
+  // FUN-14: Utilisateur 1 leaves Domain Admins directly and comes back through the nested group: same privilege, other path. Not an arrival.
+  const reorganised = await send([...USERS, adUser(8)], [domainAdmins([nested.objectGuid, guid(3), guid(8)]), { ...nested, memberGuids: [guid(2), guid(1)] }]);
+  assert(reorganised?.status === 'SUCCEEDED', `the reorganised domain is collected (got ${reorganised?.status})`);
+  const user1 = (await q('/identities?source=AD&search=Utilisateur%201', A)).body.data.find((i) => i.accountName === 'user1');
+  assert(user1?.privileges.some((p) => p.assignment === 'NESTED') && !user1?.privileges.some((p) => p.assignment === 'DIRECT'), 'the privilege now comes through the nested group');
+  assert((await q('/findings?ruleId=AD_PRIV_NEW_MEMBER&search=Utilisateur%201', A)).body.total === 0, 'a privilege that only changed path is not flagged as a new member');
+  // FUN-15: same DNS name, another domain SID: another forest that happens to share the name. Refused, never mixed in.
+  const twin = (await agentCall('/runs')).body.runId;
+  await agentCall(`/runs/${twin}/chunks`, { seq: 0, users: USERS, groups: GROUPS });
+  await agentCall(`/runs/${twin}/complete`, completion({ domain: { dnsName: 'corp.example', netbiosName: 'CORP', sid: 'S-1-5-21-7-7-7', forestName: 'corp.example' } }));
+  const twinRun = await waitAgentRun(adConn.id, twin);
+  assert(twinRun?.status === 'FAILED' && twinRun?.errorCode === 'DOMAIN_MISMATCH', `a domain of the same name but another SID is refused (got ${twinRun?.status}, ${twinRun?.errorCode})`);
 
   const mismatch = (await agentCall('/runs')).body.runId;
   await agentCall(`/runs/${mismatch}/chunks`, { seq: 0, users: USERS, groups: GROUPS });
@@ -4248,16 +4301,17 @@ async function testSentinel(orgA, orgB) {
   assert(exportA.status === 200 && (await exportA.text()).includes('Utilisateur'), 'the export contains the organisation\'s own findings');
   const bConn = (await post('/connections/ad', B, { label: 'Domaine B' })).body;
   const bIssued = (await post(`/connections/${bConn.id}/agents`, B, { name: 'Agent B' })).body;
-  const bAgent = (await api('/sentinel/agent/enroll', { method: 'POST', body: JSON.stringify({ enrollmentToken: bIssued.enrollmentToken, agentVersion: '1' }) })).body;
-  assert((await agentCall(`/runs/${runId}/chunks`, { seq: 1, users: [] }, { id: bAgent.agentId, key: bAgent.secret })).status === 404, "an agent cannot write into another organisation's run");
-  assert((await agentCall('/heartbeat', {}, { id: agentId, key: bAgent.secret })).status === 401, "an agent cannot pass itself off as another");
+  const bKeys = newKeys();
+  const bAgent = (await api('/sentinel/agent/enroll', { method: 'POST', body: JSON.stringify({ enrollmentToken: bIssued.enrollmentToken, agentVersion: '1.1.0', publicKey: bKeys.publicKey }) })).body;
+  assert((await agentCall(`/runs/${runId}/chunks`, { seq: 1, users: [] }, { id: bAgent.agentId, key: bKeys.privateKey })).status === 404, "an agent cannot write into another organisation's run");
+  assert((await agentCall('/heartbeat', {}, { id: agentId, key: bKeys.privateKey })).status === 401, "an agent cannot pass itself off as another");
   await del(`/connections/${bConn.id}`, B);
 
   // No secret ever comes back.
   const listed = await q('/connections', A);
   const text = JSON.stringify(listed.body);
-  assert(listed.status === 200 && !text.includes(secret) && !/secret_?encrypted|enrollmentTokenHash/i.test(text), 'the connections list carries no secret');
-  assert(!JSON.stringify(adRun).includes(secret), 'neither does a run');
+  assert(listed.status === 200 && !/PRIVATE KEY|secret_?encrypted|enrollmentTokenHash|publicKey|"secret"/i.test(text), 'the connections list carries no secret and no key');
+  assert(!/PRIVATE KEY|"secret"/.test(JSON.stringify(adRun)), 'neither does a run');
 
   // Settings (sentinel.admin) and their effect.
   assert((await api('/sentinel/settings', { method: 'PUT', body: JSON.stringify({ inactivityDays: 5, staleAfterHours: 48, retentionDays: 90 }) }, A)).status === 400, 'settings are bounded');
@@ -4277,13 +4331,36 @@ async function testSentinel(orgA, orgB) {
   } else {
     const tenant = (suffix) => `${randomUUID().slice(0, 32)}${suffix}`;
     const setTenant = (id, body) => fetch(`${mock}/__set/${id}`, { method: 'POST', body: JSON.stringify(body) });
+    // Synthetic directory objects of the stand-in (test/mock-graph-server.mjs): a Global Administrator, and a member with no admin role.
+    const MOCK_GA = '00000000-0000-4000-a000-000000000001';
+    const MOCK_MEMBER = '00000000-0000-4000-a000-000000000005';
+    const callbackUrl = (params) => `${API_URL}/sentinel/connections/microsoft/callback?${new URLSearchParams(params)}`;
+    // The browser's part, played by the test: the admin consent comes back (step 2), then the administrator's sign-in comes back with a code (step 3).
+    // The stand-in reads the "code" as who signed in; a real Microsoft only issues it to someone who really signed in to that tenant.
     const connect = async (id, token) => {
-      const started = await post('/connections/microsoft', token, { tenantId: id });
+      let started = await post('/connections/microsoft', token, { tenantId: id });
+      // The route allows 10 starts a minute (a protection kept on purpose): past that, the test waits for the next window instead of failing.
+      if (started.status === 429) {
+        await sleep(61_000);
+        started = await post('/connections/microsoft', token, { tenantId: id });
+      }
       if (started.status !== 201) return { started };
       const state = new URL(started.body.authorizationUrl).searchParams.get('state');
-      const callback = (over = {}) => fetch(`${API_URL}/sentinel/connections/microsoft/callback?${new URLSearchParams({ state, tenant: id, admin_consent: 'True', ...over })}`, { redirect: 'manual' });
-      return { started, state, callback };
+      const consent = (over = {}) => fetch(callbackUrl({ state, tenant: id, admin_consent: 'True', ...over }), { redirect: 'manual' });
+      const signIn = (signInUrl, { oid = MOCK_GA, tid, nonce, challenge, code, ...over } = {}) => {
+        const url = new URL(signInUrl);
+        const claims = { oid, tid, nonce: nonce ?? url.searchParams.get('nonce'), challenge: challenge ?? url.searchParams.get('code_challenge') };
+        return fetch(callbackUrl({ state: url.searchParams.get('state'), code: code ?? Buffer.from(JSON.stringify(claims)).toString('base64url'), ...over }), { redirect: 'manual' });
+      };
+      // The whole parcours as the given person: consent, then sign-in. Returns the final redirect.
+      const callback = async (signInAs = {}) => {
+        const afterConsent = await consent();
+        const location = afterConsent.headers.get('location') ?? '';
+        return /\/oauth2\/v2\.0\/authorize/.test(location) ? signIn(location, signInAs) : afterConsent;
+      };
+      return { started, state, consent, signIn, callback };
     };
+    const landingOf = (response) => response.headers.get('location') ?? '';
     const waitRun = async (connectionId, token) => {
       for (let i = 0; i < 200; i += 1) {
         const runs = (await q(`/connections/${connectionId}/runs`, token)).body;
@@ -4302,17 +4379,43 @@ async function testSentinel(orgA, orgB) {
     const flow = await connect(ok, A);
     assert(flow.started.body.authorizationUrl.includes('/adminconsent'), 'the connection goes through the admin consent');
     const denied = await connect(ok, A);
-    const refusedConsent = await denied.callback({ admin_consent: 'False', error: 'access_denied' });
-    assert((refusedConsent.headers.get('location') ?? '').includes('error=CONSENT_DENIED'), 'a refused consent connects nothing');
-    const landing = await flow.callback();
-    assert((landing.headers.get('location') ?? '').includes('connected=1'), 'a granted consent lands on the connections page');
-    assert(((await flow.callback()).headers.get('location') ?? '').includes('error=INVALID_STATE'), 'the consent state works only once');
+    const refusedConsent = await denied.consent({ admin_consent: 'False', error: 'access_denied' });
+    assert(landingOf(refusedConsent).includes('error=CONSENT_DENIED'), 'a refused consent connects nothing');
+
+    // SEC-01: the consent redirect proves nothing (its parameters come from the browser). It only leads to the administrator's sign-in.
+    const afterConsent = await flow.consent();
+    const signInUrl = landingOf(afterConsent);
+    const signInParams = new URL(signInUrl).searchParams;
+    assert(signInUrl.startsWith(`https://login.microsoftonline.com/${ok}/oauth2/v2.0/authorize`) && signInParams.get('response_type') === 'code' && signInParams.get('code_challenge_method') === 'S256' && Boolean(signInParams.get('nonce')), 'a granted consent connects nothing yet: it leads to a sign-in to that tenant, with PKCE and a nonce');
+    assert(!(await q('/connections', A)).body.connections.some((c) => c.tenantId === ok), 'the forged-able consent redirect alone links no tenant');
+    assert(landingOf(await flow.consent()).includes('error=INVALID_STATE'), 'the consent state works only once');
+    const proofFails = async (label, signInAs, expected) => {
+      const attempt = await connect(ok, A);
+      const landing = landingOf(await attempt.callback(signInAs));
+      assert(landing.includes(`error=${expected}`), `${label} (got ${landing.replace(/^.*\?/, '')})`);
+    };
+    await proofFails('an invented authorization code is refused', { code: 'forged-code' }, 'ADMIN_PROOF_FAILED');
+    await proofFails('an ID token issued by another tenant (an account of the attacker\'s own tenant) is refused', { tid: tenant('0001') }, 'ADMIN_PROOF_FAILED');
+    await proofFails('an ID token from another sign-in (nonce replay) is refused', { nonce: 'another-sign-in' }, 'ADMIN_PROOF_FAILED');
+    await proofFails('a code bound to another PKCE challenge is refused', { challenge: 'not-the-challenge' }, 'ADMIN_PROOF_FAILED');
+    await proofFails('a member of the tenant who is not an administrator cannot connect it', { oid: MOCK_MEMBER }, 'NOT_TENANT_ADMIN');
+    await proofFails('a cancelled sign-in connects nothing', { error: 'access_denied' }, 'ADMIN_SIGN_IN_CANCELLED');
+    assert(!(await q('/connections', A)).body.connections.some((c) => c.tenantId === ok), 'and none of those attempts linked the tenant');
+
+    const signedIn = await flow.signIn(signInUrl, { oid: MOCK_GA });
+    assert(landingOf(signedIn).includes('connected=1'), 'a Global Administrator of that very tenant, signed in, connects it');
+    assert(landingOf(await flow.signIn(signInUrl, { oid: MOCK_GA })).includes('error=INVALID_STATE'), 'the sign-in state works only once');
     const connections = (await q('/connections', A)).body;
     const entra = connections.connections.find((c) => c.tenantId === ok);
     entraId = entra.id;
     assert(entra.missingPermissions.length === 0 && entra.grantedPermissions.includes('Policy.Read.All'), 'the permissions really granted are read from the token');
     assert(connections.requiredPermissions.every((p) => /\.Read/.test(p.permission)), 'only read permissions are required');
-    assert((await connect(ok, B)).started.status === 409, 'the same tenant cannot be connected to another organisation');
+    // SEC-08: starting says nothing about other organisations. Only a proven administrator of the tenant learns that it is linked elsewhere.
+    const elsewhere = await connect(ok, B);
+    assert(elsewhere.started.status === 201, `typing a tenant id tells nothing about who else uses it (got ${elsewhere.started.status})`);
+    assert(landingOf(await elsewhere.callback()).includes('error=TENANT_ALREADY_LINKED'), 'the same tenant cannot be connected to another organisation');
+    const again = await connect(ok, A);
+    assert(again.started.status === 409 && again.started.body?.code === 'ALREADY_CONNECTED', `an organisation is told that it already connected this tenant itself (got ${again.started.status})`);
     const firstRun = await waitRun(entraId, A);
     assert(firstRun?.status === 'SUCCEEDED', `the first collection follows the consent and succeeds, through a 429 and over several pages (got ${firstRun?.status}, ${firstRun?.errorCode})`);
     assert(firstRun?.counts?.users === 11, `every page of users was read (${firstRun?.counts?.users})`);
@@ -4406,11 +4509,16 @@ async function testSentinel(orgA, orgB) {
     assert((await q('/findings?ruleId=ENTRA_MFA_NOT_REGISTERED', B)).body.total === 0, 'an unreadable report invents no risk either');
     await del(`/connections/${bConnection.id}`, B);
 
-    const noPerms = tenant('0003');
+    const noProof = tenant('0003');
+    const noProofLanding = landingOf(await (await connect(noProof, B)).callback());
+    assert(noProofLanding.includes('error=ADMIN_PROOF_UNAVAILABLE'), `without RoleManagement.Read.Directory nobody can be proven an administrator: refused, never assumed (got ${noProofLanding.replace(/^.*\?/, '')})`);
+    assert(!(await q('/connections', B)).body.connections.some((c) => c.tenantId === noProof), 'and nothing is connected');
+
+    const noPerms = tenant('0005');
     const permsFlow = await connect(noPerms, B);
     await permsFlow.callback();
     const permsConnection = (await q('/connections', B)).body.connections.find((c) => c.tenantId === noPerms);
-    assert(permsConnection.missingPermissions.includes('Policy.Read.All'), 'a consent that lacks permissions is shown as such');
+    assert(permsConnection?.missingPermissions.includes('Policy.Read.All'), 'a consent that lacks permissions is shown as such');
     const permsRun = await waitRun(permsConnection.id, B);
     assert(permsRun?.coverage?.mfaRegistration?.status === 'DENIED', 'and the dataset says denied');
     await del(`/connections/${permsConnection.id}`, B);

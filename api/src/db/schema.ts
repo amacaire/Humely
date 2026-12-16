@@ -2538,6 +2538,8 @@ export const sentinelAgents = pgTable(
     enrollmentTokenHash: varchar('enrollment_token_hash', { length: 64 }),
     enrollmentExpiresAt: timestamp('enrollment_expires_at'),
     secretEncrypted: text('secret_encrypted'),
+    // Protocol 2 (SEC-03): the agent's Ed25519 public key (base64 SPKI). The private key never leaves the agent; with it set, no secret is stored here.
+    publicKey: text('public_key'),
     enrolledAt: timestamp('enrolled_at'),
     // Timestamp (ms) of the last accepted signed request: it must always grow, which is what refuses a replay.
     lastRequestTs: varchar('last_request_ts', { length: 20 }),
@@ -2574,6 +2576,8 @@ export const sentinelSyncRuns = pgTable(
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     startedAt: timestamp('started_at'),
     finishedAt: timestamp('finished_at'),
+    // Last sign of life (opened, chunk received, completed, stage changed). A run silent for too long is timed out from here, not from its creation (FUN-04).
+    lastActivityAt: timestamp('last_activity_at'),
     createdAt: timestamp('created_at').notNull().defaultNow(),
   },
   (table) => [
@@ -2593,6 +2597,8 @@ export const sentinelAgentChunks = pgTable(
     runId: uuid('run_id').notNull(),
     seq: integer('seq').notNull(),
     payload: jsonb('payload').notNull(),
+    /** Size of the payload as received, in bytes: the upload quotas sum this, instead of re-serialising every pending chunk (SEC-04, PERF). */
+    bytes: integer('bytes').notNull().default(0),
     createdAt: timestamp('created_at').notNull().defaultNow(),
   },
   (table) => [
@@ -2648,6 +2654,10 @@ export const sentinelIdentities = pgTable(
     uniqueIndex('sentinel_identities_source_idx').on(table.organizationId, table.connectionId, table.sourceObjectId),
     index('sentinel_identities_search_idx').on(table.organizationId, table.source, table.displayName),
     index('sentinel_identities_principal_idx').on(table.organizationId, table.principalName),
+    // PERF-06: the search box is an `ilike '%…%'` on three columns; trigram indexes serve it without scanning every account (pg_trgm).
+    index('sentinel_identities_display_trgm_idx').using('gin', sql`${table.displayName} gin_trgm_ops`),
+    index('sentinel_identities_principal_trgm_idx').using('gin', sql`${table.principalName} gin_trgm_ops`),
+    index('sentinel_identities_account_trgm_idx').using('gin', sql`${table.accountName} gin_trgm_ops`),
   ],
 );
 
@@ -2754,6 +2764,12 @@ export const sentinelFindings = pgTable(
     lastObservedAt: timestamp('last_observed_at').notNull(),
     resolvedAt: timestamp('resolved_at'),
     reopenCount: integer('reopen_count').notNull().default(0),
+    // P2-9: a documented exception (an emergency access account, an accepted risk). The finding stays visible and keeps its lifecycle; while the exception
+    // runs, it no longer counts in indicators, posture and recommendations. Always dated, justified, attributed, and limited in time.
+    exceptionReason: varchar('exception_reason', { length: 500 }),
+    exceptionBy: varchar('exception_by', { length: 320 }),
+    exceptionAt: timestamp('exception_at'),
+    exceptionUntil: timestamp('exception_until'),
     updatedAt: timestamp('updated_at').notNull().defaultNow(),
   },
   (table) => [
@@ -2763,6 +2779,7 @@ export const sentinelFindings = pgTable(
     uniqueIndex('sentinel_findings_fingerprint_idx').on(table.organizationId, table.fingerprint),
     index('sentinel_findings_list_idx').on(table.organizationId, table.state, table.severity),
     index('sentinel_findings_identity_idx').on(table.organizationId, table.identityId),
+    index('sentinel_findings_label_trgm_idx').using('gin', sql`${table.subjectLabel} gin_trgm_ops`),
   ],
 );
 

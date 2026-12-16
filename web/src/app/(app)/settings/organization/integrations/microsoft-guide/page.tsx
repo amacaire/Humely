@@ -67,7 +67,7 @@ export default function MicrosoftGuidePage() {
           </Step>
           <Step n={6} title={t('Ajouter les permissions de lecture')}>
             <p><Rich text={t('Allez dans <b>Autorisations d’API → Ajouter une autorisation → Microsoft Graph → Autorisations d’application</b>, puis cochez :')} /></p>
-            <ul className="list-disc space-y-1 pl-5"><li><Code>User.Read.All</Code>{t(' : lire les utilisateurs (nom, adresse, état du compte).')}</li><li><Code>Organization.Read.All</Code>{t(' : lire le nom de l’annuaire.')}</li></ul>
+            <ul className="list-disc space-y-1 pl-5"><li><Code>User.Read.All</Code>{t(' : lire les utilisateurs (nom, adresse, état du compte).')}</li><li><Code>Organization.Read.All</Code>{t(' : lire le nom de l’annuaire.')}</li><li><Code>RoleManagement.Read.Directory</Code>{t(' : vérifier que la personne qui relie l’annuaire en est administrateur générale ou de rôle privilégié.')}</li></ul>
             <p><Rich text={t('Ne cochez rien d’autre : aucune lecture de messagerie, de fichiers ou de calendriers n’est nécessaire.')} /></p>
           </Step>
           <Step n={7} title={t('Renseigner la configuration de l’API Humely')}>

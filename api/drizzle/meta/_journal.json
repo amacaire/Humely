@@ -820,6 +820,41 @@
       "when": 1796986705286,
       "tag": "0116_erasure_opposition_list",
       "breakpoints": true
+    },
+    {
+      "idx": 117,
+      "version": "7",
+      "when": 1797432568487,
+      "tag": "0117_sentinel_run_activity",
+      "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1797433221240,
+      "tag": "0118_sentinel_agent_public_key",
+      "breakpoints": true
+    },
+    {
+      "idx": 119,
+      "version": "7",
+      "when": 1797435767444,
+      "tag": "0119_sentinel_finding_exceptions",
+      "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1797450946008,
+      "tag": "0120_sentinel_chunk_bytes",
+      "breakpoints": true
+    },
+    {
+      "idx": 121,
+      "version": "7",
+      "when": 1797454218541,
+      "tag": "0121_sentinel_search_trgm",
+      "breakpoints": true
     }
   ]
 }

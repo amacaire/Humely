@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import { chmod, readFile, writeFile } from 'node:fs/promises';
 import { AGENT_VERSION, runOnce } from './agent.mjs';
-import { HumelyClient } from './client.mjs';
+import { HumelyClient, newAgentKeyPair } from './client.mjs';
+import { openCredential, protectionOf, sealCredential } from './credential.mjs';
+import { assertCredentialFilePrivate } from './protect.mjs';
 import { collectorFor } from './collector.mjs';
 
 const USAGE = `Humely Sentinel AD agent ${AGENT_VERSION}
@@ -25,8 +27,10 @@ async function loadConfig() {
 }
 
 async function clientFrom(config) {
-  const credential = JSON.parse(await readFile(config.credentialFile, 'utf8'));
-  return new HumelyClient({ apiUrl: config.apiUrl, agentId: credential.agentId, secret: credential.secret });
+  // SEC-09: an exposed credential file is a stolen identity waiting to happen: the agent refuses to run until it is restricted.
+  await assertCredentialFilePrivate(config.credentialFile);
+  const { agentId, privateKey, secret } = await openCredential(JSON.parse(await readFile(config.credentialFile, 'utf8')));
+  return new HumelyClient({ apiUrl: config.apiUrl, agentId, privateKey, secret });
 }
 
 async function main() {
@@ -37,10 +41,15 @@ async function main() {
     // Through the environment, not an argument: a command line is visible to every process on the machine and often logged.
     const token = process.env.HUMELY_ENROLLMENT_TOKEN;
     if (!token) throw new Error('HUMELY_ENROLLMENT_TOKEN is not set');
-    const { agentId, secret } = await new HumelyClient({ apiUrl: config.apiUrl }).enroll(token, AGENT_VERSION);
-    await writeFile(config.credentialFile, JSON.stringify({ agentId, secret }), { mode: 0o600 });
+    // The key pair is made here: only the public key is sent, the private key is written to the credential file and nowhere else (SEC-03).
+    const { publicKey, privateKey } = newAgentKeyPair();
+    const protection = protectionOf(config);
+    // SEC-09: the key is sealed BEFORE the token is spent, so that a DPAPI failure leaves the token usable.
+    const placeholder = await sealCredential('pending', privateKey, { protection });
+    const { agentId } = await new HumelyClient({ apiUrl: config.apiUrl }).enroll(token, AGENT_VERSION, publicKey);
+    await writeFile(config.credentialFile, JSON.stringify({ ...placeholder, agentId }), { mode: 0o600 });
     await chmod(config.credentialFile, 0o600);
-    return log(`enrolled as agent ${agentId}. Restrict ${config.credentialFile} to the service account (see the documentation).`);
+    return log(`enrolled as agent ${agentId} (key protection: ${protection}). Restrict ${config.credentialFile} to the service account (see the documentation): the agent refuses to run while it is readable by a broad group.`);
   }
   if (command === 'heartbeat') {
     await (await clientFrom(await loadConfig())).heartbeat({ agentVersion: AGENT_VERSION });

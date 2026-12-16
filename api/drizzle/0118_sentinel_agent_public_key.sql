@@ -1,0 +1,1 @@
+ALTER TABLE "sentinel_agents" ADD COLUMN "public_key" text;

@@ -8,7 +8,7 @@ import { ConfirmDialog } from '../../../../components/ui/ConfirmDialog';
 import { Modal } from '../../../../components/ui/Modal';
 import { apiFetch } from '../../../../lib/api';
 import { useAuth } from '../../../../lib/auth-context';
-import { connectionHealth, DATASET_LABEL, DATASET_META, dateTime, errorMessage, RUN_META, toneChip, type Agent, type Connection, type ConnectionList, type Run } from '../../../../lib/sentinel';
+import { connectionHealth, DATASET_LABEL, DATASET_META, dateTime, errorMessage, RUN_META, runProgressLabel, toneChip, type Agent, type Connection, type ConnectionList, type Run } from '../../../../lib/sentinel';
 import { useToast } from '../../../../lib/toast-context';
 
 const COLLECTED = ['Identifiant, nom, UPN, état et type de chaque compte', 'Attributs de synchronisation, pour relier le compte à l’AD', 'Méthodes MFA enregistrées et dernière connexion', 'Rôles d’annuaire attribués, permanents ou éligibles', 'Politiques d’accès conditionnel et sécurité par défaut'];
@@ -34,6 +34,7 @@ function ConnectMicrosoftModal({ open, onClose, list }: { open: boolean; onClose
         <div><h3 className="font-semibold text-slate-900 dark:text-slate-100">Ce qui est lu</h3><ul className="mt-1 list-disc space-y-0.5 pl-5">{COLLECTED.map((c) => <li key={c}>{c}</li>)}</ul></div>
         <p className="flex items-start gap-2 rounded-xl bg-slate-50 p-3 text-xs dark:bg-slate-800/50"><ShieldCheck size={15} aria-hidden className="mt-0.5 shrink-0 text-emerald-600" />{NOT_COLLECTED}</p>
         <div><h3 className="font-semibold text-slate-900 dark:text-slate-100">Permissions demandées (lecture seule)</h3><ul className="mt-1 space-y-1 text-xs">{list.requiredPermissions.map((p) => <li key={p.permission}><code className="font-semibold">{p.permission}</code> : {p.purpose}</li>)}</ul></div>
+        <div><h3 className="font-semibold text-slate-900 dark:text-slate-100">Deux étapes chez Microsoft</h3><ol className="mt-1 list-decimal space-y-0.5 pl-5"><li>Un administrateur accorde l’accès en lecture seule.</li><li>Il se connecte ensuite à ce même annuaire : Sentinel vérifie qu’il en est administrateur général ou administrateur de rôle privilégié avant de le relier à votre organisation.</li></ol></div>
         <p className="text-xs text-slate-500 dark:text-slate-400">Prérequis : une licence Entra ID P1 rend l’accès conditionnel et les dernières connexions lisibles, P2 les rôles éligibles. Sans elles, ces contrôles s’affichent « non vérifiables », jamais comme satisfaits.</p>
         <label className="block"><span className="font-semibold text-slate-900 dark:text-slate-100">Identifiant de l’annuaire (tenant ID)</span><input value={tenantId} onChange={(e) => setTenantId(e.target.value)} placeholder="00000000-0000-0000-0000-000000000000" autoComplete="off" spellCheck={false} className={`${inputClass} mt-1 font-mono`} /><span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">Centre d’administration Microsoft Entra, page Vue d’ensemble.</span></label>
       </div>
@@ -102,6 +103,7 @@ function RunsList({ connectionId, live }: { connectionId: string; live: boolean 
           <span>{dateTime(run.finishedAt ?? run.startedAt ?? run.createdAt)}</span>
           <span>{run.trigger === 'AGENT' ? 'Agent' : run.trigger === 'AUTO' ? 'Automatique' : 'Manuelle'}</span>
           {typeof run.counts.users === 'number' && <span>{run.counts.users} comptes</span>}
+          {runProgressLabel(run) && <span className="text-violet-700 dark:text-violet-300">{runProgressLabel(run)}{run.lastActivityAt ? ` · dernière activité ${dateTime(run.lastActivityAt)}` : ''}</span>}
           {run.errorCode && <span className="text-rose-700 dark:text-rose-300">{errorMessage(run.errorCode)}</span>}
         </li>
       ))}

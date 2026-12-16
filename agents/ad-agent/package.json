@@ -1,12 +1,13 @@
 {
   "name": "humely-sentinel-ad-agent",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Read-only Active Directory collector for Humely Sentinel. Outgoing HTTPS only; no dependency.",
   "type": "module",
   "bin": { "humely-sentinel-agent": "src/cli.mjs" },
   "engines": { "node": ">=20" },
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "checksums": "node scripts/checksums.mjs"
   }
 }

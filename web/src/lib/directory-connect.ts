@@ -71,6 +71,10 @@ export type ConnectFailure = 'denied' | 'rights' | 'unavailable' | 'already' | '
 const FAILURES: Record<string, ConnectFailure> = {
   CONSENT_DENIED: 'denied',
   SCOPE_MISSING: 'denied',
+  ADMIN_SIGN_IN_CANCELLED: 'denied',
+  ADMIN_PROOF_FAILED: 'rights',
+  NOT_TENANT_ADMIN: 'rights',
+  ADMIN_PROOF_UNAVAILABLE: 'rights',
   CONSENT_REQUIRED: 'rights',
   PERMISSION_DENIED: 'rights',
   WORKSPACE_REQUIRED: 'rights',

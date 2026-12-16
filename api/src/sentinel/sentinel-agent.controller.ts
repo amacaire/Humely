@@ -6,6 +6,8 @@ import { type AgentContext, type AgentRequest, SentinelAgentGuard, SentinelAgent
 class EnrollBody {
   @IsString() @MaxLength(100) @Matches(/^hse_[A-Za-z0-9_-]+$/) enrollmentToken!: string;
   @IsString() @MaxLength(40) agentVersion!: string;
+  /** Protocol 2: the agent's Ed25519 public key, base64 SPKI. Required (checked by the service, which says why when it is missing). */
+  @IsOptional() @IsString() @MaxLength(200) publicKey?: string;
 }
 class HeartbeatBody {
   @IsOptional() @IsString() @MaxLength(40) agentVersion?: string;
@@ -27,7 +29,7 @@ export class SentinelAgentController {
 
   @Post('enroll') @HttpCode(200) @Throttle({ default: { limit: 5, ttl: 60_000 } })
   enroll(@Body() body: EnrollBody) {
-    return this.agents.enroll(body.enrollmentToken, body.agentVersion);
+    return this.agents.enroll(body.enrollmentToken, body.agentVersion, body.publicKey);
   }
 
   @Post('heartbeat') @HttpCode(200) @UseGuards(SentinelAgentGuard) @Throttle({ default: { limit: 30, ttl: 60_000 } })

@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { systemPowerShell } from './protect.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(HERE, '..', 'collector', 'Collect-AdSnapshot.ps1');
@@ -12,18 +13,52 @@ export function classifyCollectorFailure(stderr) {
   return match ? match[1] : 'COLLECTOR_FAILED';
 }
 
-function parse(stdout) {
+const invalid = (message) => Object.assign(new Error(message), { code: 'COLLECTOR_INVALID_OUTPUT' });
+
+/**
+ * The collector's output: JSON Lines since 1.1.0 (one object per line, with its `kind`, ending with a `complete` line), or one JSON document (fixtures,
+ * older collectors). JSON Lines without its closing line is a cut-short output: refused, never taken for a complete collection.
+ */
+export function parseCollectorOutput(stdout) {
+  const text = String(stdout).replace(/^\uFEFF/, '').trim();
+  // One JSON document first, whatever its layout: a fixture or an older collector may spread it over many lines.
   try {
-    return JSON.parse(String(stdout).replace(/^\uFEFF/, ''));
+    const whole = JSON.parse(text);
+    if (!whole?.kind) return whole;
   } catch {
-    throw Object.assign(new Error('collector output is not JSON'), { code: 'COLLECTOR_INVALID_OUTPUT' });
+    // Not one document: read it as JSON Lines below.
   }
+  const lines = text.split(/\r?\n/).filter((line) => line.trim() !== '');
+  const snapshot = { domain: null, users: [], groups: [], complete: null };
+  for (const line of lines) {
+    let item;
+    try {
+      item = JSON.parse(line);
+    } catch {
+      throw invalid('collector output has an unreadable line');
+    }
+    const { kind, ...rest } = item ?? {};
+    if (kind === 'domain') snapshot.domain = rest;
+    else if (kind === 'user') snapshot.users.push(rest);
+    else if (kind === 'group') snapshot.groups.push(rest);
+    else if (kind === 'complete') snapshot.complete = rest;
+    else throw invalid('collector output has an unknown line');
+  }
+  if (!snapshot.domain || !snapshot.complete) throw invalid('collector output is cut short');
+  return snapshot;
 }
+const parse = parseCollectorOutput;
 
 /** Runs the one read-only script shipped with the agent, always the same file, with no argument coming from anywhere else. Integrated authentication: no directory password exists here. */
-export function runPowerShellCollector(exec = execFile) {
+/** How long the directory read may take (FUN-04): 30 minutes by default, `collector.timeoutMinutes` (5 to 240) for a large domain. */
+export function collectorTimeoutMs(config) {
+  const minutes = Number(config?.collector?.timeoutMinutes ?? 30);
+  return (Number.isInteger(minutes) && minutes >= 5 && minutes <= 240 ? minutes : 30) * 60_000;
+}
+
+export function runPowerShellCollector(exec = execFile, timeoutMs = 30 * 60_000) {
   return new Promise((resolve, reject) => {
-    exec('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-File', SCRIPT], { maxBuffer: 1024 * 1024 * 1024, timeout: 30 * 60_000, windowsHide: true }, (error, stdout, stderr) => {
+    exec(systemPowerShell(), ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-File', SCRIPT], { maxBuffer: 1024 * 1024 * 1024, timeout: timeoutMs, windowsHide: true }, (error, stdout, stderr) => {
       if (error) return reject(Object.assign(new Error('collector failed'), { code: classifyCollectorFailure(stderr) }));
       try {
         resolve(parse(stdout));
@@ -41,7 +76,7 @@ export async function readFixture(path) {
 
 export function collectorFor(config) {
   const mode = config.collector?.mode ?? 'powershell';
-  if (mode === 'powershell') return () => runPowerShellCollector();
+  if (mode === 'powershell') return () => runPowerShellCollector(execFile, collectorTimeoutMs(config));
   if (mode === 'fixture') return () => readFixture(config.collector.path);
   throw new Error(`unknown collector mode: ${mode}`);
 }

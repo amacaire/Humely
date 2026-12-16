@@ -5,6 +5,7 @@ import Redis from 'ioredis';
 import { DatabaseService } from '../db/database.service';
 import { SentinelAnalysisService } from './sentinel-analysis.service';
 import { SentinelSyncService } from './sentinel-sync.service';
+import { sentinelProcessRole } from './sentinel.config';
 
 export type SentinelJob = { kind: 'ENTRA_RUN' | 'AGENT_RUN'; organizationId: string; runId: string } | { kind: 'ANALYSE'; organizationId: string };
 
@@ -18,6 +19,8 @@ export class SentinelQueueService implements OnModuleDestroy {
   private readonly queue: Queue<SentinelJob> | null = null;
   private readonly worker: Worker<SentinelJob> | null = null;
   private readonly connections: Redis[] = [];
+  /** Whether this process runs Sentinel's jobs and schedules, or only enqueues them (PERF-02). */
+  private readonly runsJobs = sentinelProcessRole() !== 'producer';
 
   constructor(
     private readonly sync: SentinelSyncService,
@@ -34,6 +37,10 @@ export class SentinelQueueService implements OnModuleDestroy {
     const workerConnection = new Redis(redisUrl, { ...options, maxRetriesPerRequest: null });
     this.connections.push(queueConnection, workerConnection);
     this.queue = new Queue<SentinelJob>('sentinel', { connection: queueConnection });
+    if (!this.runsJobs) {
+      this.logger.log('Sentinel jobs run in the separate worker process (SENTINEL_WORKER=external): this process only enqueues them.');
+      return;
+    }
     this.worker = new Worker<SentinelJob>('sentinel', async (job) => this.run(job.data), { connection: workerConnection, concurrency: 2 });
     this.worker.on('failed', (job, error) => this.logger.error(`sentinel job ${job?.id ?? 'unknown'} failed: ${error.name}`));
   }
@@ -59,7 +66,7 @@ export class SentinelQueueService implements OnModuleDestroy {
   /** Daily: a Microsoft collection for each connection due, spread out to respect Graph's limits. Agents collect on their own schedule. */
   @Cron('25 3 * * *')
   async dailyCollections() {
-    if (!this.database.enabled) return;
+    if (!this.database.enabled || !this.runsJobs) return;
     const due = await this.sync.dueConnections();
     for (const [index, connection] of due.entries()) {
       try {
@@ -74,7 +81,7 @@ export class SentinelQueueService implements OnModuleDestroy {
   /** Hourly: lost runs are ended. */
   @Cron('5 * * * *')
   async sweep() {
-    if (!this.database.enabled) return;
+    if (!this.database.enabled || !this.runsJobs) return;
     const released = await this.sync.releaseStaleRuns();
     if (released > 0) this.logger.warn(`sentinel: ${released} run(s) timed out.`);
   }
@@ -82,7 +89,7 @@ export class SentinelQueueService implements OnModuleDestroy {
   /** Daily: without any new data the world still ages. This is what turns old data into STALE, and it applies each organisation's retention. */
   @Cron('50 4 * * *')
   async nightly() {
-    if (!this.database.enabled) return;
+    if (!this.database.enabled || !this.runsJobs) return;
     const organizations = await this.sync.organizationsWithConnections();
     for (const [index, organizationId] of organizations.entries()) {
       this.enqueue({ kind: 'ANALYSE', organizationId }, index * 5_000);

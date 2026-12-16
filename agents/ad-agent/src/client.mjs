@@ -1,9 +1,21 @@
-import { createHash, createHmac } from 'node:crypto';
+import { createHash, createHmac, createPrivateKey, generateKeyPairSync, sign } from 'node:crypto';
 
-/** Same construction as the server's (api/src/sentinel/engine/ad-protocol.ts). */
+const signingString = (method, path, timestamp, rawBody) => `${method.toUpperCase()}\n${path}\n${timestamp}\n${createHash('sha256').update(rawBody).digest('hex')}`;
+
+/** Protocol 1 (agents enrolled before 1.1.0): HMAC with a secret Humely also holds. Same construction as the server's (api/src/sentinel/engine/ad-protocol.ts). */
 export function signRequest(secret, method, path, timestamp, rawBody) {
-  const digest = createHash('sha256').update(rawBody).digest('hex');
-  return createHmac('sha256', secret).update(`${method.toUpperCase()}\n${path}\n${timestamp}\n${digest}`).digest('hex');
+  return createHmac('sha256', secret).update(signingString(method, path, timestamp, rawBody)).digest('hex');
+}
+
+/** Protocol 2 (SEC-03): Ed25519 with this agent's private key, which never leaves the machine. Humely only knows the public key. */
+export function signRequestEd25519(privateKeyPem, method, path, timestamp, rawBody) {
+  return sign(null, Buffer.from(signingString(method, path, timestamp, rawBody)), createPrivateKey(privateKeyPem)).toString('base64url');
+}
+
+/** A new identity for enrolment: the private key (PKCS#8 PEM) stays in the credential file, the public key (base64 SPKI) goes to Humely. */
+export function newAgentKeyPair() {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  return { publicKey: publicKey.export({ format: 'der', type: 'spki' }).toString('base64'), privateKey: privateKey.export({ format: 'pem', type: 'pkcs8' }) };
 }
 
 export class ApiError extends Error {
@@ -31,13 +43,15 @@ const PREFIX = '/api/v1/sentinel/agent';
  */
 export class HumelyClient {
   #secret;
+  #privateKey;
   #lastTimestamp = 0;
 
-  constructor({ apiUrl, agentId, secret, fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now(), maxAttempts = 5 }) {
+  constructor({ apiUrl, agentId, secret, privateKey, fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now(), maxAttempts = 5 }) {
     assertSafeApiUrl(apiUrl);
     this.apiUrl = apiUrl.replace(/\/$/, '');
     this.agentId = agentId;
     this.#secret = secret;
+    this.#privateKey = privateKey;
     this.fetchImpl = fetchImpl;
     this.sleep = sleep;
     this.now = now;
@@ -59,7 +73,7 @@ export class HumelyClient {
         const timestamp = this.#timestamp();
         headers['x-humely-agent-id'] = this.agentId;
         headers['x-humely-timestamp'] = timestamp;
-        headers['x-humely-signature'] = signRequest(this.#secret, 'POST', path, timestamp, raw);
+        headers['x-humely-signature'] = this.#privateKey ? signRequestEd25519(this.#privateKey, 'POST', path, timestamp, raw) : signRequest(this.#secret, 'POST', path, timestamp, raw);
       }
       let response;
       try {
@@ -80,8 +94,8 @@ export class HumelyClient {
     }
   }
 
-  enroll(enrollmentToken, agentVersion) {
-    return this.#send('/enroll', { enrollmentToken, agentVersion });
+  enroll(enrollmentToken, agentVersion, publicKey) {
+    return this.#send('/enroll', { enrollmentToken, agentVersion, publicKey });
   }
   heartbeat(body) {
     return this.#send('/heartbeat', body);

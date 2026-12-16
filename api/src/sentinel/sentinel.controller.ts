@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { Type } from 'class-transformer';
-import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 import type { Request, Response } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/permissions.guard';
@@ -71,6 +71,11 @@ class RecommendationBody {
 class CorrelationBody {
   @ValidateIf((_, value) => value !== null) @IsIn(['CONFIRMED', 'REJECTED']) decision!: 'CONFIRMED' | 'REJECTED' | null;
 }
+/** P2-9: a documented exception on a finding. */
+class FindingExceptionBody {
+  @IsString() @MinLength(10) @MaxLength(500) reason!: string;
+  @IsISO8601() until!: string;
+}
 class SettingsBody {
   @IsInt() @Min(30) @Max(730) inactivityDays!: number;
   @IsInt() @Min(24) @Max(720) staleAfterHours!: number;
@@ -88,9 +93,16 @@ class CallbackQuery {
   @IsOptional() @IsString() trace_id?: string;
   @IsOptional() @IsString() correlation_id?: string;
   @IsOptional() @IsString() timestamp?: string;
+  // Returned by the administrator's sign-in (authorization code flow).
+  @IsOptional() @IsString() @MaxLength(4096) code?: string;
+  @IsOptional() @IsString() session_state?: string;
 }
 
-/** The consent redirect comes from the browser, without a session: its single-use state is what authorises it, so it lives outside the guarded controller. */
+/**
+ * Microsoft's redirects come from the browser, without a session: the single-use state is what authorises them, so this lives outside the guarded
+ * controller. The consent redirect leads to the administrator's sign-in (a Microsoft URL built server-side from the configured tenant), and only the
+ * sign-in, once proven, connects the tenant.
+ */
 @Controller('api/v1/sentinel/connections/microsoft')
 export class SentinelMicrosoftCallbackController {
   constructor(private readonly connections: SentinelConnectionsService, private readonly sync: SentinelSyncService, private readonly queue: SentinelQueueService) {}
@@ -99,7 +111,9 @@ export class SentinelMicrosoftCallbackController {
   async callback(@Query() query: CallbackQuery, @Res() res: Response) {
     const web = sentinelMicrosoftConfig()?.webUrl ?? process.env.APP_URL ?? 'http://localhost:3000';
     try {
-      const { connectionId, organizationId } = await this.connections.completeMicrosoftConnect(query);
+      const outcome = await this.connections.completeMicrosoftConnect(query);
+      if (outcome.kind === 'SIGN_IN') return res.redirect(outcome.url);
+      const { connectionId, organizationId } = outcome;
       // The first collection starts on its own: the parcours continues from the connections page, which follows it.
       const run = await this.sync.createRun(organizationId, connectionId, 'MANUAL', null);
       this.queue.enqueue({ kind: 'ENTRA_RUN', organizationId, runId: run.id });
@@ -171,6 +185,21 @@ export class SentinelController {
   @Get('findings/:id') @RequirePermissions('sentinel.view')
   finding(@Req() req: Req_, @Param('id', ParseUUIDPipe) id: string) {
     return this.query.finding(this.org(req), id);
+  }
+
+  @Put('findings/:id/exception') @RequirePermissions('sentinel.admin')
+  async setFindingException(@Req() req: Req_, @Param('id', ParseUUIDPipe) id: string, @Body() body: FindingExceptionBody) {
+    const organizationId = this.org(req);
+    const finding = await this.query.setFindingException(organizationId, id, body.reason, new Date(body.until), req.user!.email);
+    this.queue.enqueue({ kind: 'ANALYSE', organizationId });
+    return finding;
+  }
+  @Delete('findings/:id/exception') @RequirePermissions('sentinel.admin')
+  async clearFindingException(@Req() req: Req_, @Param('id', ParseUUIDPipe) id: string) {
+    const organizationId = this.org(req);
+    const finding = await this.query.clearFindingException(organizationId, id, req.user!.email);
+    this.queue.enqueue({ kind: 'ANALYSE', organizationId });
+    return finding;
   }
 
   @Get('recommendations') @RequirePermissions('sentinel.view')

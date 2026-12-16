@@ -73,3 +73,19 @@ describe('truth: what cannot resolve anything', () => {
     expect(reconcile([finding('a')], evaluation.controls, evaluation.findings).changed[0].state).toBe('RESOLVED');
   });
 });
+
+describe('hybrid findings when one source is gone (FUN-10)', () => {
+  const hybrid = (state: ExistingFinding['state'] = 'OPEN'): ExistingFinding => ({ id: 'h1', fingerprint: fingerprintOf('HYBRID_STATE_MISMATCH', null, 'cloud-1'), ruleId: 'HYBRID_STATE_MISMATCH', connectionId: null, identityId: 'cloud-1', state, severity: 'HIGH', reopenCount: 0 });
+  it('an open hybrid finding with no hybrid control any more (one side disconnected) becomes not verifiable, never stays open', () => {
+    const onlyEntra = evaluate(input({ connections: [entraConnection()], identities: [cloudUser()] }));
+    const out = reconcile([hybrid()], onlyEntra.controls, onlyEntra.findings);
+    expect(out.changed).toEqual([{ existing: hybrid(), state: 'NOT_VERIFIABLE', event: 'NOT_VERIFIABLE' }]);
+  });
+  it('one already not verifiable or resolved is left as it is', () => {
+    const out = reconcile([hybrid('NOT_VERIFIABLE'), { ...hybrid('RESOLVED'), id: 'h2' }], [], []);
+    expect(out.changed).toEqual([]);
+  });
+  it('a source-bound finding without its control (connection gone) is still left untouched: the disconnection handles it', () => {
+    expect(reconcile([finding('u1')], [], []).untouched).toHaveLength(1);
+  });
+});

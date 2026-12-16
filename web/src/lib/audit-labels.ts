@@ -247,6 +247,8 @@ const LABELS: Record<string, string> = {
   SENTINEL_DATA_PURGED: tx('Données Sentinel effacées'),
   SENTINEL_FINDINGS_EXPORTED: tx('Constats Sentinel exportés'),
   SENTINEL_RECOMMENDATION_STATUS_CHANGED: tx('Statut d’une recommandation Sentinel modifié'),
+  SENTINEL_FINDING_EXCEPTION_SET: tx('Exception documentée sur un constat Sentinel'),
+  SENTINEL_FINDING_EXCEPTION_CLEARED: tx('Exception retirée d’un constat Sentinel'),
   SENTINEL_SETTINGS_CHANGED: tx('Réglages Sentinel modifiés'),
   STUDIO_COMPONENT_CREATED: tx('Composant du studio créé'),
   STUDIO_COMPONENT_DELETED: tx('Composant du studio supprimé'),

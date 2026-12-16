@@ -114,9 +114,15 @@ export const ERROR_MESSAGES: Record<string, string> = {
   STATE_EXPIRED: 'La connexion a pris trop de temps. Relancez-la.',
   INVALID_TENANT: 'L’annuaire qui a répondu n’est pas celui indiqué.',
   TENANT_ALREADY_LINKED: 'Cet annuaire est déjà relié à une autre organisation Humely.',
+  ADMIN_SIGN_IN_CANCELLED: 'La connexion d’administrateur a été annulée : rien n’a été connecté.',
+  ADMIN_PROOF_FAILED: 'La connexion d’administrateur n’a pas pu être vérifiée pour cet annuaire. Connectez-vous avec un compte de ce tenant, puis relancez.',
+  NOT_TENANT_ADMIN: 'Ce compte n’est pas administrateur général ni administrateur de rôle privilégié de cet annuaire : il ne peut pas le connecter.',
+  ADMIN_PROOF_UNAVAILABLE: 'Sentinel n’a pas pu vérifier que vous administrez cet annuaire : accordez la permission RoleManagement.Read.Directory, puis relancez.',
   ALREADY_CONNECTED: 'Cet annuaire est déjà connecté à Sentinel.',
   PERMISSION_DENIED: 'L’application n’a pas la permission de lire ces données, ou vos droits ont changé.',
   WRITE_PERMISSION_PRESENT: 'L’application dispose d’une permission d’écriture : Sentinel refuse de l’utiliser. Retirez cette permission.',
+  UNEXPECTED_PERMISSION: 'L’application dispose d’une permission que Sentinel ne demande pas : il refuse de l’utiliser. Retirez cette permission dans Entra.',
+  AGENT_RESTARTED: 'L’agent a relancé une collecte avant d’avoir terminé la précédente : celle-ci est abandonnée.',
   GRAPH_UNAVAILABLE: 'Microsoft 365 est momentanément indisponible. Réessayez dans quelques minutes.',
   RATE_LIMITED: 'Microsoft limite temporairement les demandes. Réessayez plus tard.',
   TIMEOUT: 'Microsoft 365 n’a pas répondu à temps.',
@@ -194,6 +200,8 @@ export type Overview = {
   connections: Array<{ id: string; kind: 'ENTRA' | 'AD'; label: string; syncStatus: string; lastRunAt: string | null; lastRunStatus: RunStatus | null; lastErrorCode: string | null; lastSuccessAt: string | null; stale: boolean; coverage: Record<string, { status: DatasetStatus; errorCode?: string | null; collectedAt?: string | null; lastCompleteAt?: string | null; count?: number }> }>;
   limitedControls: Array<{ ruleId: string; name: string; status: ControlStatus; detail: string | null; scopeKey: string }>;
   topRecommendations: Recommendation[];
+  /** What Sentinel never checks in an Active Directory (shown while one is connected). */
+  adUncoveredAreas: string[];
 };
 export type Metrics = {
   posture: Posture;
@@ -202,16 +210,36 @@ export type Metrics = {
   mfa: { population: number; evaluable: number; registered: number; notRegistered: number; unknown: number; rate: number | null; rateIsPartial: boolean; localNotVerifiable: number; policy: Array<{ connectionId: string; state: PolicyPosture }> };
   privileged: { identified: number; evaluable: number; atRisk: number; insufficientlyVerifiable: number; cloud: number; local: number };
   hygiene: { inactive: number; disabledInSensitiveGroups: number; serviceAccountsToReview: number; hybridInconsistencies: number };
-  findings: { open: Record<Severity, number>; notVerifiable: number };
+  findings: { open: Record<Severity, number>; notVerifiable: number; excepted?: number };
   controls: { total: number; risk: number; pass: number; notVerifiable: number; insufficientData: number; notRun: number; stale: number; collectionError: number };
+  scopeLimits?: Array<'AD_PARTIAL_SCOPE'>;
 };
 export type Recommendation = { key: string; title: string; risk: string; explanation: string; technical: string; steps: string[]; prerequisites: string[]; license: string | null; effort: string; maxSeverity: Severity; affected: number; privilegedAffected: number; priority: string; status: RecommendationStatus; statusNote: string | null; statusBy: string | null; statusAt: string | null; controls: Array<{ id: string; name: string }> };
-export type Finding = { id: string; ruleId: string; ruleVersion: number; ruleName: string; category: string | null; connectionId: string | null; environment: string | null; identityId: string | null; subjectScope: string; subjectLabel: string; severity: Severity; state: FindingState; evidence: Record<string, unknown>; isDuplicate: boolean; collectedAt: string | null; firstDetectedAt: string; lastObservedAt: string; resolvedAt: string | null; reopenCount: number; trend: string };
+export type Confidence = 'CONFIRMED' | 'PROBABLE' | 'TO_INVESTIGATE';
+/** How sure a finding is (P2-9): said next to its severity, so that a lead to investigate is never read as a proven risk. */
+export const CONFIDENCE_META: Record<Confidence, { label: string; help: string; chip: string }> = {
+  CONFIRMED: { label: 'Risque confirmé', help: 'La source l’établit directement (indicateur, rôle, politique).', chip: TONE.rose },
+  PROBABLE: { label: 'Anomalie probable', help: 'Un indice juste dans la plupart des cas, qui peut tromper (dates répliquées, lecture de configuration).', chip: TONE.amber },
+  TO_INVESTIGATE: { label: 'À investiguer', help: 'Quelque chose a changé ou semble anormal : seule une personne peut dire si c’est un risque.', chip: TONE.sky },
+};
+export type FindingException = { reason: string | null; by: string | null; at: string | null; until: string; active: boolean };
+export type Finding = { id: string; ruleId: string; ruleVersion: number; ruleName: string; category: string | null; connectionId: string | null; environment: string | null; identityId: string | null; subjectScope: string; subjectLabel: string; severity: Severity; state: FindingState; evidence: Record<string, unknown>; isDuplicate: boolean; collectedAt: string | null; firstDetectedAt: string; lastObservedAt: string; resolvedAt: string | null; reopenCount: number; trend: string; confidence?: Confidence; exception?: FindingException | null };
 export type FindingDetail = Finding & { events: Array<{ event: string; at: string }>; rule: { name: string; description: string; rationale: string; limits: string; version: number; conclusions: { risk: string; pass: string; unknown: string } } | null; recommendation: Omit<Recommendation, 'status' | 'priority' | 'affected' | 'privilegedAffected' | 'maxSeverity' | 'controls' | 'statusNote' | 'statusBy' | 'statusAt'> | null };
 export type IdentityRow = { id: string; source: 'ENTRA' | 'AD'; kind: string; displayName: string | null; principalName: string | null; accountName: string | null; enabled: boolean | null; syncedFromOnPrem: boolean | null; lastActivityAt: string | null; lastActivitySource: string | null; mfaStatus: MfaStatus; serviceAccount: string; missingSince: string | null; environment: string | null; privileges: Array<{ name: string; tier: number; assignment: string; via: string[] }>; openFindings: number; correlation: CorrelationStatus | null };
 export type IdentityDetail = Omit<IdentityRow, 'openFindings' | 'correlation' | 'privileges'> & { sourceObjectId: string; mfaCapable: boolean | null; mfaMethods: string[] | null; mfaObservedAt: string | null; activityObservedAt: string | null; onPremDomain: string | null; signals: Record<string, unknown>; firstSeenAt: string; lastSeenAt: string; createdAtSource: string | null; privileges: Array<{ name: string; tier: number; assignment: string; via: string[]; scope: string | null; firstSeenAt: string; type: string }>; findings: Finding[]; correlations: Array<{ id: string; status: CorrelationStatus; method: string; confidence: number; adminDecision: string | null; other: { id: string; displayName: string | null; principalName: string | null; source: string } | null }> };
 export type Paged<T> = { total: number; page: number; limit: number; data: T[] };
-export type Run = { id: string; trigger: string; status: RunStatus; stage: string | null; coverage: Record<string, { status: DatasetStatus; count?: number; errorCode?: string | null }>; counts: Record<string, unknown>; errorCode: string | null; startedAt: string | null; finishedAt: string | null; createdAt: string };
+export type Run = { id: string; trigger: string; status: RunStatus; stage: string | null; lastActivityAt?: string | null; coverage: Record<string, { status: DatasetStatus; count?: number; errorCode?: string | null }>; counts: Record<string, unknown>; errorCode: string | null; startedAt: string | null; finishedAt: string | null; createdAt: string };
+/** FUN-18: what a run in progress is doing, said in words. Unknown stages are shown as such, never hidden. */
+export const RUN_STAGE_LABEL: Record<string, string> = {
+  USERS: 'Lecture des comptes', MFA: 'Lecture des méthodes MFA', ROLES: 'Lecture des rôles', POLICIES: 'Lecture des politiques',
+  RECEIVED: 'Envoi de l’agent reçu, en attente de traitement', PROCESSING: 'Traitement de l’envoi', STORING: 'Enregistrement', FINISHING: 'Analyse',
+};
+export function runProgressLabel(run: Pick<Run, 'status' | 'stage' | 'trigger'>): string | null {
+  if (run.status !== 'RUNNING' && run.status !== 'QUEUED') return null;
+  if (run.status === 'QUEUED') return 'En file d’attente';
+  if (!run.stage) return run.trigger === 'AGENT' ? 'Envoi de l’agent en cours' : 'Démarrage';
+  return RUN_STAGE_LABEL[run.stage] ?? `Étape ${run.stage}`;
+}
 export type Agent = { id: string; name: string; status: 'PENDING' | 'ACTIVE' | 'REVOKED'; enrolledAt: string | null; enrollmentExpiresAt: string | null; lastSeenAt: string | null; agentVersion: string | null; health: { lastError?: string | null }; revokedAt: string | null };
 export type Connection = Overview['connections'][number] & { status: string; tenantId: string | null; domainName: string | null; grantedPermissions: string[]; missingPermissions: string[]; posture?: { foreignMembers?: number; forestComplete?: boolean }; syncStartedAt: string | null; baselineAt: string | null; autoSyncEnabled: boolean; createdAt: string; agents: Agent[] };
 export type ConnectionList = { microsoftConfigured: boolean; requiredPermissions: Array<{ permission: string; purpose: string; acceptedAlso?: string[] }>; connections: Connection[] };

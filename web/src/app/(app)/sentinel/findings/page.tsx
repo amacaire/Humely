@@ -10,7 +10,7 @@ import { Pagination } from '../../../../components/ui/Pagination';
 import { apiFetch } from '../../../../lib/api';
 import { downloadCsv } from '../../../../lib/course-learning';
 import { useAuth } from '../../../../lib/auth-context';
-import { dateTime, SCOPE_LABEL, SEVERITIES, SEVERITY_META, TREND_LABEL, type Finding, type Paged } from '../../../../lib/sentinel';
+import { dateTime, SCOPE_LABEL, SEVERITIES, SEVERITY_META, TREND_LABEL, type Finding, type Paged, CONFIDENCE_META } from '../../../../lib/sentinel';
 import { useToast } from '../../../../lib/toast-context';
 
 const CATEGORIES = [{ value: '', label: 'Toutes les catégories' }, { value: 'MFA', label: 'MFA' }, { value: 'PRIVILEGE', label: 'Privilèges' }, { value: 'HYGIENE', label: 'Hygiène' }, { value: 'HYBRID', label: 'Hybride' }, { value: 'COLLECTION', label: 'Collecte' }];
@@ -75,7 +75,7 @@ function FindingsContent() {
               <li key={f.id}>
                 <button type="button" onClick={() => setSelected(f.id)} className="grid w-full gap-1.5 px-4 py-3 text-left hover:bg-slate-50 md:grid-cols-[6.5rem_minmax(0,1fr)_minmax(0,14rem)] md:items-center md:gap-4 dark:hover:bg-slate-800/50">
                   <span><SeverityChip severity={f.severity} /></span>
-                  <span className="min-w-0"><span className="block truncate text-sm font-semibold text-slate-900 dark:text-slate-100">{f.ruleName}</span><span className="block truncate text-xs text-slate-500 dark:text-slate-400">{f.subjectLabel} · {SCOPE_LABEL[f.subjectScope]}{f.environment && f.environment !== SCOPE_LABEL[f.subjectScope] ? ` · ${f.environment}` : ''}</span></span>
+                  <span className="min-w-0"><span className="block truncate text-sm font-semibold text-slate-900 dark:text-slate-100">{f.ruleName}</span><span className="block truncate text-xs text-slate-500 dark:text-slate-400">{f.subjectLabel} · {SCOPE_LABEL[f.subjectScope]}{f.environment && f.environment !== SCOPE_LABEL[f.subjectScope] ? ` · ${f.environment}` : ''}{f.confidence && f.confidence !== 'CONFIRMED' ? ` · ${CONFIDENCE_META[f.confidence].label}` : ''}{f.exception?.active ? ' · Exception documentée, non comptée' : ''}</span></span>
                   <span className="flex flex-wrap items-center gap-2 text-xs text-slate-500 md:justify-end dark:text-slate-400"><FindingStateChip state={f.state} />{TREND_LABEL[f.trend]}<span title={`Dernière observation : ${dateTime(f.lastObservedAt)}`}>· {new Date(f.lastObservedAt).toLocaleDateString('fr-FR')}</span></span>
                 </button>
               </li>

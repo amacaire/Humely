@@ -74,7 +74,7 @@ export default function SentinelOverviewPage() {
 
   if (query.isLoading) return <div className="space-y-5">{header}<Loading /></div>;
   if (query.isError || !query.data) return <div className="space-y-5">{header}<LoadError error={query.error} onRetry={() => void query.refetch()} /></div>;
-  const { metrics: m, connections, limitedControls, topRecommendations, definitions, computedAt } = query.data;
+  const { metrics: m, connections, limitedControls, topRecommendations, definitions, computedAt, adUncoveredAreas } = query.data;
   if (connections.length === 0) return <div className="space-y-5">{header}<ConnectFirst canManage={canManage} /></div>;
 
   const posture = POSTURE_META[m?.posture ?? 'NO_DATA'];
@@ -94,6 +94,15 @@ export default function SentinelOverviewPage() {
           {computedAt && <p className="mt-1 text-xs opacity-80">Analyse du {dateTime(computedAt)}</p>}
         </div>
       </section>
+
+      {m?.scopeLimits?.includes('AD_PARTIAL_SCOPE') && (adUncoveredAreas?.length ?? 0) > 0 && (
+        <section aria-labelledby="sentinel-ad-scope" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+          <h2 id="sentinel-ad-scope" className="font-semibold">Périmètre Active Directory partiel</h2>
+          <p className="mt-1">Sentinel vérifie les comptes et les groupes sensibles de vos domaines. Il ne regarde pas encore :</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">{adUncoveredAreas.map((area) => <li key={area}>{area}</li>)}</ul>
+          <p className="mt-1">Aucun constat sur ces sujets ne veut donc pas dire qu’ils sont sûrs : pour eux, un audit dédié reste nécessaire.</p>
+        </section>
+      )}
 
       {failing.length > 0 && (
         <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200">
@@ -127,6 +136,7 @@ export default function SentinelOverviewPage() {
             <div className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-5">
               {SEVERITIES.map((s) => <Stat key={s} label={SEVERITY_META[s].label} value={m.findings.open[s]} href={`/sentinel/findings?severity=${s}`} />)}
             </div>
+            {(m.findings.excepted ?? 0) > 0 && <p className="mt-3 text-xs text-slate-600 dark:text-slate-400">{m.findings.excepted} constat{(m.findings.excepted ?? 0) > 1 ? 's' : ''} sous exception documentée, non compté{(m.findings.excepted ?? 0) > 1 ? 's' : ''} ci-dessus : chaque exception a une justification et une date de fin, visibles sur le constat.</p>}
             {m.findings.notVerifiable > 0 && <p className="mt-3 text-xs text-slate-600 dark:text-slate-400"><Link href="/sentinel/findings?state=NOT_VERIFIABLE" className="font-semibold underline">{m.findings.notVerifiable} constat{m.findings.notVerifiable > 1 ? 's' : ''} devenu{m.findings.notVerifiable > 1 ? 's' : ''} non vérifiable{m.findings.notVerifiable > 1 ? 's' : ''}</Link> : ni confirmés, ni résolus.</p>}
           </section>
 

@@ -670,6 +670,8 @@ export const SHELL: Record<string, string> = {
   "Données Sentinel effacées": "Sentinel data erased",
   "Constats Sentinel exportés": "Sentinel findings exported",
   "Statut d’une recommandation Sentinel modifié": "Sentinel recommendation status changed",
+  "Exception documentée sur un constat Sentinel": "Exception documented on a Sentinel finding",
+  "Exception retirée d’un constat Sentinel": "Exception removed from a Sentinel finding",
   "Réglages Sentinel modifiés": "Sentinel settings changed",
   "Composant du studio créé": "Studio component created",
   "Composant du studio supprimé": "Studio component deleted",
