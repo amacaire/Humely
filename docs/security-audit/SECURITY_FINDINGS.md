@@ -7,7 +7,7 @@
 > - Corrigé en P3 : SEC-07 (liste d'autorisation). SEC-02 appliqué pour l'API.
 > - Nouveau constat : SEC-12 (build de développement suivi par git), voir en fin de document.
 > - Corrigé en P4 : SEC-09 (DPAPI, contrôle des droits, chemin absolu de PowerShell, empreintes du paquet ; jamais exécuté sous Windows).
-> - Toujours ouvert : SEC-10 (clé et destination de sauvegarde à fournir).
+> - SEC-10 : chiffrement prêt et testé, activé dès réception de votre certificat (`ops/SEC-10-BACKUP-ENCRYPTION.md`). Une destination hors du serveur reste à choisir.
 >
 > Le détail des preuves est dans `FINAL_VALIDATION.md`. Les constats ci-dessous sont l'état **avant** correction, conservés pour la traçabilité.
 

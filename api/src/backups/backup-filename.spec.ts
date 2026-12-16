@@ -1,4 +1,4 @@
-import { isValidBackupFilename, parseBackupTimestamp } from './backup-filename';
+import { isEncryptedBackup, isValidBackupFilename, parseBackupTimestamp } from './backup-filename';
 
 describe('isValidBackupFilename', () => {
   it('accepts a well-formed backup filename', () => {
@@ -29,5 +29,19 @@ describe('parseBackupTimestamp', () => {
   it('returns null for an invalid filename rather than throwing', () => {
     expect(parseBackupTimestamp('not-a-backup.txt')).toBeNull();
     expect(parseBackupTimestamp('../../etc/passwd')).toBeNull();
+  });
+});
+
+describe('encrypted backups (SEC-10)', () => {
+  it('accepts the encrypted form, with the same closed shape', () => {
+    expect(isValidBackupFilename('humely-20260117T093000Z.sql.gz.cms')).toBe(true);
+    expect(isEncryptedBackup('humely-20260117T093000Z.sql.gz.cms')).toBe(true);
+    expect(isEncryptedBackup('humely-20260117T093000Z.sql.gz')).toBe(false);
+    expect(parseBackupTimestamp('humely-20260117T093000Z.sql.gz.cms')?.toISOString()).toBe('2026-01-17T09:30:00.000Z');
+  });
+  it('still refuses anything else', () => {
+    expect(isValidBackupFilename('humely-20260117T093000Z.sql.gz.cms.part')).toBe(false);
+    expect(isValidBackupFilename('humely-20260117T093000Z.sql.gz.cms/../../x')).toBe(false);
+    expect(isValidBackupFilename('humely-20260117T093000Z.cms')).toBe(false);
   });
 });

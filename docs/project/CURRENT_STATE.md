@@ -30,6 +30,10 @@ Migrations **0117** (`sentinel_sync_runs.last_activity_at`), **0118** (`sentinel
 
 Nouveau constat SEC-12 : `web/.next-broken-1790528798` est suivi par git (`git rm -r --cached` au prochain commit).
 
+**Commits (2026-12-16 soir), non poussés** : branche `securite/sentinel-audit`. Laissés hors des commits : `api/src/onboarding/email-domains.service.ts` (travail antérieur, déjà en production) et `api/tsconfig.tsbuildinfo`. `web/.next-broken-1790528798` n'est plus suivi par git (SEC-12).
+
+**Chiffrement des sauvegardes (SEC-10) prêt, non activé** : il attend un certificat public dont la clé privée reste hors du serveur. Procédure complète : `docs/security-audit/ops/SEC-10-BACKUP-ENCRYPTION.md`. Les sauvegardes actuelles sont toujours en clair.
+
 **Lot P4 fait et déployé le même jour (21:20)** :
 - agent : DPAPI, contrôle des droits du fichier, PowerShell par chemin absolu, `npm run checksums` ;
 - étape des runs visible et alerte à la 3ᵉ collecte perdue d'affilée ;

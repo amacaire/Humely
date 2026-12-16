@@ -4,6 +4,7 @@ import { createReadStream } from 'node:fs';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PlatformAdminGuard } from '../auth/platform-admin.guard';
 import { DatabaseBackupService } from './database-backup.service';
+import { isEncryptedBackup } from './backup-filename';
 
 /** Platform-admin only: a database dump is the single most sensitive artifact in the whole product —
  * every client organization's employee data and encrypted secrets, outside any tenant's own access
@@ -27,7 +28,7 @@ export class AdminBackupsController {
   @Get(':filename/download')
   download(@Param('filename') filename: string, @Res() res: Response) {
     const path = this.backups.resolvePathForDownload(filename);
-    res.set('Content-Type', 'application/gzip');
+    res.set('Content-Type', isEncryptedBackup(filename) ? 'application/pkcs7-mime' : 'application/gzip');
     res.set('Content-Disposition', `attachment; filename="${filename}"`);
     createReadStream(path).on('error', () => res.status(404).end()).pipe(res);
   }

@@ -2,7 +2,10 @@
 // download request and a path-traversal read of an arbitrary file on disk. A filename that doesn't match
 // this exact shape (as produced by backup-db.sh / database-backup.service.ts) is never resolved to a path.
 
-const BACKUP_FILENAME_PATTERN = /^humely-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z\.sql\.gz$/;
+// `.sql.gz.cms`: the same dump, encrypted for an offline key (SEC-10, see scripts/README-backups.md).
+const BACKUP_FILENAME_PATTERN = /^humely-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z\.sql\.gz(\.cms)?$/;
+
+export const isEncryptedBackup = (name: string) => name.endsWith('.sql.gz.cms');
 
 export function isValidBackupFilename(name: string): boolean {
   return BACKUP_FILENAME_PATTERN.test(name);
