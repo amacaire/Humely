@@ -51,7 +51,12 @@ export function evaluate(input: AnalysisInput & { uncorrelatedCloud?: string[] }
   const presentIds = new Set(present.map((i) => i.id));
   const privileges = input.privileges.filter((p) => presentIds.has(p.identityId));
   const privilegesByIdentity = new Map<string, Privilege[]>();
-  for (const privilege of privileges) privilegesByIdentity.set(privilege.identityId, [...(privilegesByIdentity.get(privilege.identityId) ?? []), privilege]);
+  // PERF-04: appended in place; copying the list at each privilege was quadratic for an account holding many.
+  for (const privilege of privileges) {
+    const list = privilegesByIdentity.get(privilege.identityId);
+    if (list) list.push(privilege);
+    else privilegesByIdentity.set(privilege.identityId, [privilege]);
+  }
   const privilegesOf = (id: string) => privilegesByIdentity.get(id) ?? [];
 
   const controls: ControlResult[] = [];

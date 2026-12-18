@@ -49,8 +49,9 @@ export const DIRECTORY_TRUST: Record<DirectoryProvider, DirectoryTrust> = {
     permissions: [
       { plain: tx('Lire les utilisateurs de l’annuaire'), technical: 'User.Read.All' },
       { plain: tx('Lire le nom de l’organisation'), technical: 'Organization.Read.All' },
+      { plain: tx('Vérifier que la personne qui connecte l’annuaire en est administrateur'), technical: 'RoleManagement.Read.Directory' },
     ],
-    permissionsNote: tx('Microsoft ne propose pas de permission limitée à certains champs : Humely ne demande et n’enregistre que ceux listés ci-dessus.'),
+    permissionsNote: tx('Microsoft ne propose pas de permission limitée à certains champs : Humely ne demande et n’enregistre que ceux listés ci-dessus. Après l’autorisation, l’administrateur se connecte une fois à l’annuaire pour prouver qu’il l’administre.'),
   },
   google: {
     reads: [

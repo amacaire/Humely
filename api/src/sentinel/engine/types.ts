@@ -34,6 +34,12 @@ export type AdSignals = {
   hasSpn?: boolean;
   passwordLastSetAt?: string | null;
   adminCount?: boolean;
+  // FUN-06 (agent 1.1.0): undefined when the agent did not say.
+  reversibleEncryption?: boolean;
+  desOnly?: boolean;
+  notDelegated?: boolean;
+  protectedUsers?: boolean;
+  accountExpiresAt?: string | null;
 };
 
 /** A normalised account, as the rules read it. */
@@ -107,6 +113,10 @@ export type EntraPosture = {
   policies?: CaPolicySummary[];
   /** Transitive user members of the groups named by the policies. An absent group could not be read: nothing can be concluded about it. */
   groupMembers?: Record<string, string[]>;
+  /** AD connections only: what sensitive groups hold besides collected accounts (computers, other objects, unreadable members). Absent before agent 1.1.0. */
+  memberGaps?: Array<{ key: string; name: string; tier: number; computers: number; others: number; unresolved: number }>;
+  /** AD connections only: the collected domain, with its domain-wide settings when the agent read them (agent 1.1.0). */
+  domain?: { dnsName: string; policy?: { minPwdLength: number | null; pwdHistoryLength: number | null; maxPwdAgeDays: number | null; lockoutThreshold: number | null; complexity: boolean | null; reversibleEncryption: boolean | null; machineAccountQuota: number | null } };
 };
 
 export type ConnectionState = {

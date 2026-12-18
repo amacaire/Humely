@@ -300,6 +300,7 @@ export const SETTINGS_ORG_B: Record<string, string> = {
   'Allez dans <b>Autorisations d’API → Ajouter une autorisation → Microsoft Graph → Autorisations d’application</b>, puis cochez :': 'Go to <b>API permissions → Add a permission → Microsoft Graph → Application permissions</b>, then tick:',
   ' : lire les utilisateurs (nom, adresse, état du compte).': ': read users (name, address, account status).',
   ' : lire le nom de l’annuaire.': ': read the directory name.',
+  " : vérifier que la personne qui relie l’annuaire en est administrateur générale ou de rôle privilégié.": ": check that the person connecting the directory is a Global or Privileged Role Administrator of it.",
   'Ne cochez rien d’autre : aucune lecture de messagerie, de fichiers ou de calendriers n’est nécessaire.': 'Tick nothing else: no reading of mail, files or calendars is needed.',
   'Renseigner la configuration de l’API Humely': 'Fill in the Humely API configuration',
   'Dans la configuration de l’API (fichier <c>api/.env</c>), renseignez :': 'In the API configuration (file <c>api/.env</c>), set:',

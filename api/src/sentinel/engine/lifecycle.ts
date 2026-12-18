@@ -35,7 +35,10 @@ export function reconcile(existing: ExistingFinding[], controls: ControlResult[]
     }
     if (finding.state === 'RESOLVED') continue;
     const control = controlOf.get(`${finding.ruleId}|${finding.connectionId ?? 'HYBRID'}`);
-    if (!control) {
+    if (!control && finding.connectionId === null && finding.state === 'OPEN') {
+      // FUN-10: a hybrid control only runs while both sources are connected. Its absence means one side is gone: what it said can no longer be checked.
+      out.changed.push({ existing: finding, state: 'NOT_VERIFIABLE', event: 'NOT_VERIFIABLE' });
+    } else if (!control) {
       out.untouched.push(finding);
     } else if (control.unverifiable) {
       if (finding.state === 'OPEN') out.changed.push({ existing: finding, state: 'NOT_VERIFIABLE', event: 'NOT_VERIFIABLE' });

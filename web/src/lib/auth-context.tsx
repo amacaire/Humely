@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
+import { sessionEndedBy } from './session-check';
 import { apiFetch, AuthUser, clearSession, getAccessToken, getExpectedTenant, getStoredUser, SESSION_STORED_EVENT, storeSession, HttpError, sendToLoginForMfa, TENANT_MISMATCH_EVENT, PERMISSIONS_STALE_EVENT } from './api';
 import { tenantChangedByOtherTab } from './tenant-conflict';
 import { LOGIN_PATH } from './app-surface';
@@ -67,9 +68,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         storeSession({ accessToken: token, user: fresh });
       })
       .catch((cause) => {
-        // On the app's first read any failure means the session is unusable (the historical behaviour); later, a network blip must not sign anyone out
-        // (a real 401 is already handled by apiFetch, which clears the session).
-        if (initial || (cause instanceof HttpError && cause.status === 401)) {
+        // Only a refusal ends the session (session-check.ts). An outage (5xx, API unreachable) used to sign out anyone who opened a page during it,
+        // the first read included; now each page shows its own error and the next refresh recovers. A real 401 is also handled by apiFetch.
+        if (sessionEndedBy(cause, initial)) {
           clearSession();
           setUser(null);
           queryClient.clear();

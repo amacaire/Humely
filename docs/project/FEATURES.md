@@ -37,7 +37,7 @@
 | Facturation Stripe | Répond 503 sans clé ; parcours réel non vérifié dans ce bilan |
 | Microsoft Entra ID | Tests unitaires ; pas de vérification sur un vrai annuaire dans ce bilan |
 | Google Workspace (annuaire, 2026-11-19) | Tests unitaires + parcours de bout en bout contre un faux Google (`api/test/google-workspace-smoke.mjs`) + navigateur ; pas encore essayé sur un vrai Workspace ni avec un projet Google Cloud validé |
-| Humely Sentinel | Testé sur Graph simulé et données AD synthétiques. Jamais exécuté sur un vrai tenant ni un vrai domaine ; le collecteur PowerShell n'a jamais tourné (`docs/integrations/sentinel.md`) |
+| Humely Sentinel | Testé sur Graph simulé et données AD synthétiques. Jamais exécuté sur un vrai tenant ni un vrai domaine ; le collecteur PowerShell n'a jamais tourné (`docs/integrations/sentinel.md`). Agent AD 1.2.0 : exécutable autonome, package de déploiement (GPO, Intune, SCCM, PDQ, script), jetons de déploiement, suivi de flotte ; jamais exécuté sous Windows (`docs/integrations/sentinel-ad-agent.md`) |
 | Bouton de signalement (Gmail, autres) | Non vérifié de bout en bout ; son nouveau message pour un signalement écarté non plus |
 
 ## En cours

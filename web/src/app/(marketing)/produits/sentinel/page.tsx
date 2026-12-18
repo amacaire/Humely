@@ -32,7 +32,7 @@ const PROBLEMS = [
 
 const SOURCES = [
   { icon: Cloud, tint: 'bg-sky-100 text-sky-700', border: 'border-sky-100', title: 'Microsoft 365 et Entra ID', text: 'Un administrateur de votre tenant accorde un accès en lecture seule en quelques clics. Humely lit l’inventaire des comptes, leurs méthodes de double authentification, les rôles d’administration et les politiques d’accès conditionnel.' },
-  { icon: Server, tint: 'bg-emerald-100 text-emerald-700', border: 'border-emerald-100', title: 'Active Directory local', text: 'Un petit agent installé chez vous lit l’annuaire et envoie les résultats en HTTPS sortant. Aucun port à ouvrir, aucun droit Domain Admin, et Humely ne peut lui envoyer aucune commande.' },
+  { icon: Server, tint: 'bg-emerald-100 text-emerald-700', border: 'border-emerald-100', title: 'Active Directory local', text: 'Un petit agent installé chez vous lit les comptes et les groupes sensibles de l’annuaire et envoie les résultats en HTTPS sortant. Aucun port à ouvrir, aucun droit Domain Admin, et Humely ne peut lui envoyer aucune commande. Ordinateurs, GPO et permissions de l’annuaire ne sont pas encore analysés, et Sentinel le dit.' },
 ];
 
 const CONTROLS = [

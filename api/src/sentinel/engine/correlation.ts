@@ -85,8 +85,10 @@ export function correlate(cloud: Identity[], local: Identity[], collectedDomains
   }
 
   // A pair the administrator confirmed stands, whatever the evidence says now, and is shown as their decision. A decision on a pair not found above is added back.
+  // PERF-04: pairs indexed once, not searched for each decision.
+  const pairByKey = new Map(pairs.map((p) => [`${p.cloudIdentityId}|${p.localIdentityId}`, p]));
   for (const decision of decisions.filter((d) => d.adminDecision === 'CONFIRMED')) {
-    const existing = pairs.find((p) => p.cloudIdentityId === decision.cloudIdentityId && p.localIdentityId === decision.localIdentityId);
+    const existing = pairByKey.get(`${decision.cloudIdentityId}|${decision.localIdentityId}`);
     if (existing) {
       existing.status = 'CONFIRMED';
       existing.adminDecision = 'CONFIRMED';

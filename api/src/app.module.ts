@@ -221,6 +221,7 @@ import { DirectoryPeopleService } from './integrations/directory/directory-peopl
 import { SentinelController, SentinelMicrosoftCallbackController } from './sentinel/sentinel.controller';
 import { SentinelAgentController } from './sentinel/sentinel-agent.controller';
 import { SentinelAgentGuard, SentinelAgentService } from './sentinel/sentinel-agent.service';
+import { SentinelAgentReleasesService } from './sentinel/sentinel-agent-releases.service';
 import { SentinelAnalysisService } from './sentinel/sentinel-analysis.service';
 import { SentinelConnectionsService } from './sentinel/sentinel-connections.service';
 import { SentinelQueryService } from './sentinel/sentinel-query.service';
@@ -502,6 +503,7 @@ import { TrainingSignalProvider } from './risk/providers/training-signal.provide
     SentinelConnectionsService,
     SentinelQueryService,
     SentinelAgentService,
+    SentinelAgentReleasesService,
     SentinelAgentGuard,
     EmployeeHistoryService,
     PrivacySettingsService,

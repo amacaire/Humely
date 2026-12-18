@@ -1,0 +1,15 @@
+# Secret scanning (P3-5). The default rules, minus findings reviewed as not secrets on 2026-12-16 (docs/security-audit/SECURITY_FINDINGS.md, SEC-12).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Reviewed: test fixtures, documentation examples, an old development build (keys not used in production)"
+paths = [
+  '''(^|/)node_modules/''',
+  '''\.spec\.ts$''',
+  '''\.test\.ts$''',
+  '''^api/README\.md$''',
+  '''^api/src/common/email-kit/preview-samples\.ts$''',
+  '''^web/src/lib/portfolio-advanced\.ts$''',
+  '''^web/\.next-broken-[0-9]+/''',
+]

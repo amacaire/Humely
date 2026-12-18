@@ -35,11 +35,22 @@ class AutoSyncBody {
   @IsOptional() @IsIn([...AUTO_SYNC_INTERVALS]) intervalHours?: number;
 }
 
+/** Everything Microsoft's redirects may carry (consent, sign-in, refusal): the global pipe refuses unknown fields, and a refusal must still land on the app. */
 class CallbackQuery {
   @IsOptional() @IsString() state?: string;
   @IsOptional() @IsString() tenant?: string;
   @IsOptional() @IsString() admin_consent?: string;
   @IsOptional() @IsString() error?: string;
+  @IsOptional() @IsString() error_description?: string;
+  @IsOptional() @IsString() error_subcode?: string;
+  @IsOptional() @IsString() error_uri?: string;
+  @IsOptional() @IsString() scope?: string;
+  @IsOptional() @IsString() trace_id?: string;
+  @IsOptional() @IsString() correlation_id?: string;
+  @IsOptional() @IsString() timestamp?: string;
+  // Returned by the administrator's sign-in (authorization code flow).
+  @IsOptional() @IsString() @MaxLength(4096) code?: string;
+  @IsOptional() @IsString() session_state?: string;
 }
 
 /** Stable error body: a code and a French message, never a Microsoft payload. */
@@ -93,8 +104,10 @@ export class MicrosoftIntegrationController {
     const web = microsoftConfig()?.webUrl ?? process.env.APP_URL ?? 'http://localhost:3000';
     const landing = (returnTo: string | undefined, suffix: string) => `${web}${returnTo ?? '/settings/organization/integrations'}${(returnTo ?? '').includes('?') ? '&' : '?'}${suffix}`;
     try {
-      const { returnTo } = await this.integration.completeConnect(query);
-      res.redirect(landing(returnTo, 'microsoft=connected'));
+      const outcome = await this.integration.completeConnect(query);
+      // After the consent: the administrator signs in to that tenant (a Microsoft URL built server-side), to prove they administer it.
+      if (outcome.kind === 'SIGN_IN') return res.redirect(outcome.url);
+      res.redirect(landing(outcome.returnTo, 'microsoft=connected'));
     } catch (error) {
       const code = error instanceof MicrosoftIntegrationError ? error.code : 'SYNC_FAILED';
       const returnTo = error instanceof MicrosoftIntegrationError ? error.returnTo : undefined;

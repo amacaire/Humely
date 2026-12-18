@@ -107,6 +107,11 @@ export class EntraGraphClient extends MicrosoftGraphClient {
     yield* this.pages<RawDirectoryMember>(tenantId, `${this.graphBase}/groups/${groupId}/transitiveMembers`);
   }
 
+  /** The administrator proof (`tenantConsentAdmin`, in the parent) reads the same Graph as the collection, stand-in included. */
+  protected override get graphRoot() {
+    return this.graphBase;
+  }
+
   async organizationDisplayName(tenantId: string): Promise<string> {
     const body = await this.request<{ value?: Array<{ displayName?: string | null }> }>(tenantId, `${this.graphBase}/organization?$select=displayName`, { method: 'GET' });
     return body.value?.[0]?.displayName?.trim() || 'Annuaire Microsoft 365';

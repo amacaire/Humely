@@ -1,0 +1,97 @@
+# P3-5 (audit Sentinel, docs/security-audit). Every push and pull request: types, lint, tests, the Sentinel smoke in the throw-away environment,
+# secrets, vulnerable dependencies and static analysis. Nothing here reaches a real tenant, domain, mailbox or database.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx tsc --noEmit -p tsconfig.build.json
+        working-directory: api
+      - run: npm run lint
+        working-directory: api
+      - run: npx jest --ci
+        working-directory: api
+        env: { DOTENV_CONFIG_PATH: /dev/null, AUTH_SECRET: ci-only-secret-0123456789abcdef0123456789abcdef }
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx tsc --noEmit -p tsconfig.json
+        working-directory: web
+      - run: npm run lint
+        working-directory: web
+      - run: npx vitest run
+        working-directory: web
+
+  ad-agent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node --test
+        working-directory: agents/ad-agent
+      - name: "PowerShell collector parses (it has never run on a domain, see docs/security-audit)"
+        shell: pwsh
+        run: |
+          $t = $null; $e = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile("$PWD/agents/ad-agent/collector/Collect-AdSnapshot.ps1", [ref]$t, [ref]$e)
+          if ($e.Count -gt 0) { $e | ForEach-Object { Write-Error "$($_.Extent.StartLineNumber): $($_.Message)" }; exit 1 }
+
+  sentinel-smoke:
+    runs-on: ubuntu-latest
+    needs: api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx tsc -p tsconfig.build.json --outDir /tmp/humely-audit-dist --incremental false
+        working-directory: api
+      - run: touch api/.env && bash docs/security-audit/env/up.sh /tmp/humely-audit-dist
+      - run: bash docs/security-audit/env/run-smoke.sh
+      - run: node docs/security-audit/evidence/verify-run-lifecycle.mjs && node docs/security-audit/evidence/verify-exceptions.mjs && node docs/security-audit/evidence/verify-lost-runs.mjs
+        env: { API_URL: http://127.0.0.1:3901/api/v1 }
+      - name: Same smoke with the Sentinel worker in its own process
+        run: WORKER_MODE=1 bash docs/security-audit/env/up.sh /tmp/humely-audit-dist && bash docs/security-audit/env/run-smoke.sh
+      - if: always()
+        run: bash docs/security-audit/env/down.sh
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.28.0 git /repo --config /repo/.gitleaks.toml --redact --no-banner
+
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm audit --omit=dev --audit-level=high
+
+  static-analysis:
+    runs-on: ubuntu-latest
+    # Reported, not blocking, until the first results have been triaged.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker run --rm -v "$PWD:/src" semgrep/semgrep semgrep scan --config p/typescript --config p/nodejsscan --config p/secrets --metrics=off --exclude node_modules --exclude 'web/.next*' --error

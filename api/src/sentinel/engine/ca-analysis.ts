@@ -12,7 +12,7 @@ export type RawCaPolicy = {
   state?: string;
   conditions?: {
     users?: RawCondition | null;
-    applications?: { includeApplications?: string[]; excludeApplications?: string[] } | null;
+    applications?: { includeApplications?: string[]; excludeApplications?: string[]; [other: string]: unknown } | null;
     locations?: unknown;
     platforms?: unknown;
     devices?: unknown;
@@ -20,6 +20,8 @@ export type RawCaPolicy = {
     userRiskLevels?: string[];
     signInRiskLevels?: string[];
     clientAppTypes?: string[];
+    /** Conditions Microsoft adds over time (insiderRiskLevels, authenticationFlows, servicePrincipalRiskLevels…): any of them narrows the policy. */
+    [other: string]: unknown;
   } | null;
   grantControls?: { operator?: string; builtInControls?: string[]; authenticationStrength?: unknown } | null;
 };
@@ -35,14 +37,27 @@ function requiresMfa(policy: RawCaPolicy): boolean {
   return (controls.operator ?? 'OR').toUpperCase() === 'AND' || alternatives === 0;
 }
 
+/** A condition value that says something: not null, not an empty list, not an object whose every field is empty. */
+function present(value: unknown): boolean {
+  if (value === null || value === undefined || value === '') return false;
+  if (Array.isArray(value)) return value.length > 0;
+  if (typeof value === 'object') return Object.values(value as Record<string, unknown>).some(present);
+  return true;
+}
+
 export function summarisePolicy(policy: RawCaPolicy): CaPolicySummary {
   const users = policy.conditions?.users ?? {};
   const apps = policy.conditions?.applications ?? {};
   const c = policy.conditions ?? {};
   const clientTypes = c.clientAppTypes ?? [];
-  const conditional = Boolean(c.locations || c.platforms || c.devices || c.clientApplications)
-    || (c.userRiskLevels?.length ?? 0) > 0 || (c.signInRiskLevels?.length ?? 0) > 0
-    || (clientTypes.length > 0 && !clientTypes.includes('all'));
+  // FUN-09: any condition other than users, applications and "all client apps" narrows when the policy applies. An allow-list of what is understood, rather
+  // than a list of what is not: a condition Microsoft adds tomorrow (as insiderRiskLevels or authenticationFlows were) makes the policy conditional, never
+  // silently universal.
+  const UNDERSTOOD = new Set(['users', 'applications', 'clientAppTypes']);
+  const narrowing = Object.entries(c).some(([key, value]) => !UNDERSTOOD.has(key) && present(value));
+  // Within the applications too: a filter, user actions or authentication contexts restrict an "All applications" policy.
+  const appNarrowing = Object.entries(apps).some(([key, value]) => key !== 'includeApplications' && key !== 'excludeApplications' && present(value));
+  const conditional = narrowing || appNarrowing || (clientTypes.length > 0 && !clientTypes.includes('all'));
   return {
     id: policy.id ?? '',
     name: (policy.displayName ?? '').slice(0, 200),

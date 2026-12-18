@@ -96,8 +96,20 @@ export const SENSITIVE_ROLES: Record<string, { name: string; tier: 0 | 1 }> = {
   'b1be1c3e-b65d-4f19-8427-f6fa0d97feb9': { name: 'Conditional Access Administrator', tier: 0 },
   '194ae4cb-b126-40b2-bd5b-6091b380977d': { name: 'Security Administrator', tier: 0 },
   '8ac3fc64-6eca-42ea-9e69-59f4c7b60eb2': { name: 'Hybrid Identity Administrator', tier: 0 },
-  '9b895d92-2cd3-44c7-9d02-a6ac2d5ea5c3': { name: 'Application Administrator', tier: 1 },
-  '158c047a-c907-4556-b7ef-446551a6b5f7': { name: 'Cloud Application Administrator', tier: 1 },
+  // FUN-08: tier 0, not 1. They can add credentials to any application, including one holding a tier-0 permission, then act as it: one step from the tenant.
+  // Microsoft marks both "privileged".
+  '9b895d92-2cd3-44c7-9d02-a6ac2d5ea5c3': { name: 'Application Administrator', tier: 0 },
+  '158c047a-c907-4556-b7ef-446551a6b5f7': { name: 'Cloud Application Administrator', tier: 0 },
+  // Added (FUN-08). Template ids checked against Microsoft's permissions reference on 2026-12-16.
+  'e00e864a-17c5-4a4b-9c06-f5b95a8d5bd8': { name: 'Partner Tier2 Support', tier: 0 }, // resets the password of any user, administrators included
+  '8329153b-31d0-4727-b945-745eb3bc5f31': { name: 'Domain Name Administrator', tier: 0 }, // a federated domain lets its owner sign in as anyone of it
+  '4ba39ca4-527c-499a-b93d-d9b492c50246': { name: 'Partner Tier1 Support', tier: 1 },
+  'be2f45a1-457d-42af-a067-6ec1fa63bc45': { name: 'External Identity Provider Administrator', tier: 1 },
+  '0526716b-113d-4c15-b2c8-68e3c22b9f80': { name: 'Authentication Policy Administrator', tier: 1 },
+  'fdd7a751-b60b-444a-984c-02652fe8fa1c': { name: 'Groups Administrator', tier: 1 },
+  '9360feb5-f418-4baa-8175-e2a00bac4301': { name: 'Directory Writers', tier: 1 },
+  // The Entra Connect synchronisation account: powerful, but without MFA by nature; tier 0 would flag it on every MFA control.
+  'd29b2b05-8046-44ba-8758-1e26182fcf32': { name: 'Directory Synchronization Accounts', tier: 1 },
   'fe930be7-5e62-47db-91af-98c3a49a38b1': { name: 'User Administrator', tier: 1 },
   'c4e39bd9-1100-46d3-8c65-fb160da0071f': { name: 'Authentication Administrator', tier: 1 },
   '29232cdf-9323-42fd-ade2-1d097af3e4de': { name: 'Exchange Administrator', tier: 1 },
@@ -112,7 +124,7 @@ export const GLOBAL_ADMINISTRATOR_ROLE = '62e90394-69f5-4237-9190-012177145e10';
 export const REQUIRED_GRAPH_PERMISSIONS: Array<{ permission: string; acceptedAlso?: string[]; purpose: string; datasets: string[] }> = [
   { permission: 'User.Read.All', acceptedAlso: ['Directory.Read.All'], purpose: 'Inventaire des comptes : identifiant, nom, état, invité, attributs de synchronisation.', datasets: ['users'] },
   { permission: 'AuditLog.Read.All', purpose: 'Méthodes MFA enregistrées (rapport userRegistrationDetails) et date de dernière connexion (signInActivity).', datasets: ['mfaRegistration', 'signIn'] },
-  { permission: 'RoleManagement.Read.Directory', acceptedAlso: ['RoleManagement.Read.All', 'Directory.Read.All'], purpose: 'Rôles d’annuaire attribués, permanents, activés et éligibles.', datasets: ['roles', 'roleSchedules'] },
+  { permission: 'RoleManagement.Read.Directory', acceptedAlso: ['RoleManagement.Read.All', 'Directory.Read.All'], purpose: 'Rôles d’annuaire attribués, permanents, activés et éligibles. Indispensable à la connexion : elle sert à vérifier que la personne qui connecte l’annuaire en est administrateur.', datasets: ['roles', 'roleSchedules'] },
   { permission: 'Policy.Read.All', purpose: 'Politiques d’accès conditionnel et paramètres de sécurité par défaut.', datasets: ['caPolicies', 'securityDefaults'] },
   { permission: 'GroupMember.ReadBasic.All', acceptedAlso: ['GroupMember.Read.All', 'Group.Read.All', 'Directory.Read.All'], purpose: 'Membres des groupes cités par une politique ou portant un rôle.', datasets: ['caGroups'] },
   { permission: 'Organization.Read.All', acceptedAlso: ['Directory.Read.All'], purpose: 'Nom de l’annuaire, pour identifier ce qui est connecté.', datasets: [] },
@@ -124,9 +136,27 @@ export function missingPermissions(granted: string[]): string[] {
   return REQUIRED_GRAPH_PERMISSIONS.filter((p) => !have.has(p.permission) && !(p.acceptedAlso ?? []).some((other) => have.has(other))).map((p) => p.permission);
 }
 
-/** A permission that would let Humely change something must never be in the token: the connection is refused rather than used. */
+/** Every permission Sentinel may hold: the required ones and their accepted read-only equivalents. Nothing else, read or write. */
+export const ALLOWED_GRAPH_PERMISSIONS: ReadonlySet<string> = new Set(REQUIRED_GRAPH_PERMISSIONS.flatMap((p) => [p.permission, ...(p.acceptedAlso ?? [])]));
+
+/**
+ * SEC-07: the token must carry nothing beyond what Sentinel reads. An allow-list, not a list of dangerous words: names such as
+ * User.EnableDisableAccount.All, User.RevokeSessions.All or Sites.FullControl.All write without saying "Write". Any permission outside the list refuses
+ * the connection rather than using it.
+ */
+export function unexpectedPermissions(granted: string[]): string[] {
+  return granted.filter((p) => !ALLOWED_GRAPH_PERMISSIONS.has(p));
+}
+
+/** The unexpected permissions that are recognisably writes (for the message): a subset of unexpectedPermissions, never the whole test. */
 export function writePermissions(granted: string[]): string[] {
-  return granted.filter((p) => /\.ReadWrite\b|\.Write\b|\.Manage\b|\.Send\b/i.test(p));
+  return unexpectedPermissions(granted).filter((p) => /\.ReadWrite\b|\.Write\b|\.Manage|\.Send\b|\.Create\b|\.Delete|FullControl|EnableDisable|Revoke|Invite/i.test(p));
+}
+
+/** The refusal code for a token carrying unexpected permissions, or null when it carries none. */
+export function permissionRefusal(granted: string[]): 'WRITE_PERMISSION_PRESENT' | 'UNEXPECTED_PERMISSION' | null {
+  if (unexpectedPermissions(granted).length === 0) return null;
+  return writePermissions(granted).length > 0 ? 'WRITE_PERMISSION_PRESENT' : 'UNEXPECTED_PERMISSION';
 }
 
 /** The roles claim of the app-only token. Read to report what was really granted, on a token Microsoft just gave us over TLS; it authorises nothing here. */

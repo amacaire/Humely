@@ -1,13 +1,14 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { and, asc, count, desc, eq, exists, ilike, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, ilike, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
 import { AuditService } from '../audit/audit.service';
 import { AppException } from '../common/app-exception';
 import { csvCell } from '../common/csv';
 import { DatabaseService } from '../db/database.service';
 import { sentinelConnections, sentinelControlResults, sentinelCorrelations, sentinelFindingEvents, sentinelFindings, sentinelIdentities, sentinelPrivileges, sentinelRecommendationEvents, sentinelRecommendationStates, sentinelSettings } from '../db/schema';
-import { METRIC_DEFINITIONS } from './engine/metrics';
+import { AD_UNCOVERED_AREAS, METRIC_DEFINITIONS } from './engine/metrics';
 import { priorityLabel, priorityOrder, RECOMMENDATION_STATUSES, recommendationByKey, supportFrom, type RecommendationStatus } from './engine/recommendations';
-import { publicRule, ruleById, RULES } from './engine/rules';
+import { publicRule, ruleById, ruleConfidence, ruleIdsNamed, RULES } from './engine/rules';
+import { isStale, topSeverity } from './engine/run-health';
 import { DEFAULT_SETTINGS, SentinelAnalysisService } from './sentinel-analysis.service';
 
 const escapeLike = (term: string) => `%${term.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
@@ -46,7 +47,8 @@ export class SentinelQueryService {
       metrics: snapshot?.metrics ?? null,
       computedAt: snapshot?.takenAt ?? null,
       definitions: METRIC_DEFINITIONS,
-      connections: connections.map((c) => ({ ...c, stale: Boolean(c.lastSuccessAt) && now - (c.lastSuccessAt as Date).getTime() > settings.staleAfterHours * 3_600_000 })),
+      adUncoveredAreas: AD_UNCOVERED_AREAS,
+      connections: connections.map((c) => ({ ...c, stale: isStale(c.lastSuccessAt, settings.staleAfterHours, now) })),
       limitedControls: controls.filter((c) => c.status !== 'RISK' && c.status !== 'PASS').map((c) => ({ ruleId: c.ruleId, name: c.name, status: c.status, detail: c.detail, scopeKey: c.scopeKey })),
       topRecommendations: recommendations.items.filter((r) => r.status === 'OPEN' || r.status === 'IN_PROGRESS').slice(0, 5),
     };
@@ -113,6 +115,8 @@ export class SentinelQueryService {
         environment: labels.get(row.connectionId) ?? null,
         privileges: privileges.filter((p) => p.identityId === row.id),
         openFindings: openFindings.filter((f) => f.identityId === row.id).length,
+        // Additive: the highest severity among those same open findings (null when there are none), so the inventory can say which accounts come first.
+        openFindingsTop: topSeverity(openFindings.filter((f) => f.identityId === row.id).map((f) => f.severity)),
         correlation: pairs.find((p) => (p.cloud === row.id || p.local === row.id) && p.status !== 'REJECTED')?.status ?? null,
       })),
     };
@@ -153,6 +157,8 @@ export class SentinelQueryService {
       id: f.id, ruleId: f.ruleId, ruleVersion: f.ruleVersion, ruleName: rule?.name ?? f.ruleId, category: rule?.category ?? null, connectionId: f.connectionId, environment: f.connectionId ? labels.get(f.connectionId) ?? null : 'Hybride',
       identityId: f.identityId, subjectScope: f.subjectScope, subjectLabel: f.subjectLabel, severity: f.severity, state: f.state, evidence: f.evidence, isDuplicate: Boolean(f.duplicateOfFingerprint), collectedAt: f.collectedAt, firstDetectedAt: f.firstDetectedAt, lastObservedAt: f.lastObservedAt, resolvedAt: f.resolvedAt, reopenCount: f.reopenCount,
       trend: f.state === 'RESOLVED' ? 'RESOLVED' : f.state === 'NOT_VERIFIABLE' ? 'NOT_VERIFIABLE' : f.reopenCount > 0 && isNew ? 'REOPENED' : f.reopenCount > 0 ? 'REOPENED' : isNew ? 'NEW' : 'STILL_PRESENT',
+      confidence: ruleConfidence(f.ruleId),
+      exception: f.exceptionUntil ? { reason: f.exceptionReason, by: f.exceptionBy, at: f.exceptionAt, until: f.exceptionUntil, active: f.exceptionUntil.getTime() > Date.now() } : null,
     };
   }
 
@@ -169,7 +175,12 @@ export class SentinelQueryService {
     if (filters.connectionId) conditions.push(eq(sentinelFindings.connectionId, filters.connectionId));
     if (filters.identityId) conditions.push(eq(sentinelFindings.identityId, filters.identityId));
     if (filters.includeDuplicates !== 'true') conditions.push(isNull(sentinelFindings.duplicateOfFingerprint));
-    if (filters.search) conditions.push(ilike(sentinelFindings.subjectLabel, escapeLike(filters.search.trim())));
+    if (filters.search) {
+      // A subject (name, account) or a control by its name: both read the same box, and the export follows the list.
+      const named = ruleIdsNamed(filters.search);
+      const bySubject = ilike(sentinelFindings.subjectLabel, escapeLike(filters.search.trim()));
+      conditions.push(named.length > 0 ? (or(bySubject, inArray(sentinelFindings.ruleId, named)) as SQL) : bySubject);
+    }
     return and(...conditions);
   }
 
@@ -209,7 +220,8 @@ export class SentinelQueryService {
   /** Recommendations supported by a real open finding, in processing order, each with its declared status. */
   async recommendations(organizationId: string) {
     const [open, states, privileged] = await Promise.all([
-      this.db.select({ ruleId: sentinelFindings.ruleId, severity: sentinelFindings.severity, identityId: sentinelFindings.identityId }).from(sentinelFindings).where(and(eq(sentinelFindings.organizationId, organizationId), eq(sentinelFindings.state, 'OPEN'), isNull(sentinelFindings.duplicateOfFingerprint))),
+      // A finding under a running exception supports no recommendation (P2-9).
+      this.db.select({ ruleId: sentinelFindings.ruleId, severity: sentinelFindings.severity, identityId: sentinelFindings.identityId }).from(sentinelFindings).where(and(eq(sentinelFindings.organizationId, organizationId), eq(sentinelFindings.state, 'OPEN'), isNull(sentinelFindings.duplicateOfFingerprint), or(isNull(sentinelFindings.exceptionUntil), lte(sentinelFindings.exceptionUntil, new Date())) as SQL)),
       this.db.select().from(sentinelRecommendationStates).where(eq(sentinelRecommendationStates.organizationId, organizationId)),
       this.db.selectDistinct({ identityId: sentinelPrivileges.identityId }).from(sentinelPrivileges).where(eq(sentinelPrivileges.organizationId, organizationId)),
     ]);
@@ -268,6 +280,28 @@ export class SentinelQueryService {
     await this.audit.record({ organizationId, actorEmail, action: 'SENTINEL_CORRELATION_DECIDED', resourceType: 'sentinel_correlation', resourceId: id, metadata: { decision } });
     await this.analysis.analyse(organizationId);
     return { id, decision };
+  }
+
+  /**
+   * P2-9: documents an exception on one finding: a justification, an author, an end date within a year. The finding keeps its state and history; while the
+   * exception runs it is left out of the indicators, the posture and the recommendations. Replacing or removing it is recorded too.
+   */
+  async setFindingException(organizationId: string, id: string, reason: string, until: Date, actorEmail: string) {
+    const now = new Date();
+    const text = reason.trim();
+    if (text.length < 10) throw new AppException('EXCEPTION_REASON_REQUIRED', 'Expliquez en quelques mots pourquoi ce constat est accepté.', HttpStatus.BAD_REQUEST);
+    if (!(until.getTime() > now.getTime()) || until.getTime() > now.getTime() + 366 * 86_400_000) throw new AppException('EXCEPTION_DATE_INVALID', 'Une exception se termine dans le futur, au plus tard dans un an.', HttpStatus.BAD_REQUEST);
+    const [row] = await this.db.update(sentinelFindings).set({ exceptionReason: text.slice(0, 500), exceptionBy: actorEmail, exceptionAt: now, exceptionUntil: until, updatedAt: now }).where(and(eq(sentinelFindings.id, id), eq(sentinelFindings.organizationId, organizationId))).returning({ id: sentinelFindings.id, ruleId: sentinelFindings.ruleId });
+    if (!row) throw new AppException('FINDING_NOT_FOUND', 'Constat introuvable.', HttpStatus.NOT_FOUND);
+    await this.audit.record({ organizationId, actorEmail, action: 'SENTINEL_FINDING_EXCEPTION_SET', resourceType: 'sentinel_finding', resourceId: id, metadata: { ruleId: row.ruleId, until: until.toISOString() } });
+    return this.finding(organizationId, id);
+  }
+
+  async clearFindingException(organizationId: string, id: string, actorEmail: string) {
+    const [row] = await this.db.update(sentinelFindings).set({ exceptionReason: null, exceptionBy: null, exceptionAt: null, exceptionUntil: null, updatedAt: new Date() }).where(and(eq(sentinelFindings.id, id), eq(sentinelFindings.organizationId, organizationId))).returning({ id: sentinelFindings.id, ruleId: sentinelFindings.ruleId });
+    if (!row) throw new AppException('FINDING_NOT_FOUND', 'Constat introuvable.', HttpStatus.NOT_FOUND);
+    await this.audit.record({ organizationId, actorEmail, action: 'SENTINEL_FINDING_EXCEPTION_CLEARED', resourceType: 'sentinel_finding', resourceId: id, metadata: { ruleId: row.ruleId } });
+    return this.finding(organizationId, id);
   }
 
   async getSettings(organizationId: string) {

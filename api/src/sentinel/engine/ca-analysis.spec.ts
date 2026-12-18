@@ -24,6 +24,29 @@ describe('summarisePolicy', () => {
   });
 });
 
+describe('conditions the engine does not model (FUN-09)', () => {
+  const allUsersAllApps = (conditions: Record<string, unknown>, applications: Record<string, unknown> = {}) => summarisePolicy({ id: 'p', displayName: 'MFA', state: 'enabled', conditions: { users: { includeUsers: ['All'] }, applications: { includeApplications: ['All'], ...applications }, ...conditions }, grantControls: { operator: 'OR', builtInControls: ['mfa'] } });
+  it.each([
+    ['insider risk', { insiderRiskLevels: 'elevated' }],
+    ['authentication flows', { authenticationFlows: { transferMethods: 'deviceCodeFlow' } }],
+    ['service principal risk', { servicePrincipalRiskLevels: ['high'] }],
+    ['a condition Microsoft has not invented yet', { somethingNew: { mode: 'on' } }],
+  ])('%s narrows the policy: it is never read as all users, all apps', (_label, conditions) => {
+    const policy = allUsersAllApps(conditions);
+    expect(policy.conditional).toBe(true);
+    expect(tenantPolicyPosture({ securityDefaultsEnabled: false, policies: [policy] })).toBe('PARTIAL');
+  });
+  it('an application filter or user actions narrow an "All applications" policy', () => {
+    expect(allUsersAllApps({}, { applicationFilter: { mode: 'include', rule: 'x' } }).conditional).toBe(true);
+    expect(allUsersAllApps({}, { includeUserActions: ['urn:user:registersecurityinfo'] }).conditional).toBe(true);
+  });
+  it('empty values, as Graph returns them for an unconditional policy, narrow nothing', () => {
+    const policy = allUsersAllApps({ locations: null, platforms: null, devices: { deviceFilter: null }, userRiskLevels: [], signInRiskLevels: [], servicePrincipalRiskLevels: [], insiderRiskLevels: null, authenticationFlows: null, clientApplications: null, clientAppTypes: ['all'] }, { includeUserActions: [], includeAuthenticationContextClassReferences: [], applicationFilter: null });
+    expect(policy.conditional).toBe(false);
+    expect(tenantPolicyPosture({ securityDefaultsEnabled: false, policies: [policy] })).toBe('ALL_USERS_ALL_APPS');
+  });
+});
+
 describe('tenantPolicyPosture', () => {
   it('cannot conclude without reading both sources', () => {
     expect(tenantPolicyPosture({})).toBe('NOT_VERIFIABLE');

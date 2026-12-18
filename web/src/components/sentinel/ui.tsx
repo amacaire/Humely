@@ -4,6 +4,7 @@ import { ChevronRight, Search } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { HttpError } from '../../lib/api';
+import { useToast } from '../../lib/toast-context';
 import { CONTROL_META, FINDING_STATE_META, MFA_META, SEVERITY_META, type ControlStatus, type FindingState, type MfaStatus, type Severity } from '../../lib/sentinel';
 
 export const cardClass = 'rounded-2xl border border-slate-200/80 bg-white shadow-[0_2px_10px_rgba(15,23,42,0.025)] dark:border-slate-800 dark:bg-slate-900';
@@ -11,6 +12,12 @@ export const buttonClass = 'inline-flex min-h-10 items-center justify-center gap
 export const primaryButtonClass = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-violet-700 px-3.5 text-sm font-semibold text-white hover:bg-violet-800 disabled:opacity-50';
 export const selectClass = 'h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200';
 export const inputClass = 'h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100';
+
+/** What a failed action says: the API's own sentence. */
+export function useErr() {
+  const toast = useToast();
+  return (cause: unknown) => toast.error(cause instanceof Error ? cause.message : 'Action impossible');
+}
 
 type ChipMeta = { label: string; icon?: React.ComponentType<{ size?: number; 'aria-hidden'?: boolean }>; chip: string };
 export function Chip({ meta, title }: { meta: ChipMeta; title?: string }) {
@@ -48,12 +55,12 @@ export function LoadError({ error, onRetry }: { error: unknown; onRetry: () => v
   );
 }
 
-export function SearchBox({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
+export function SearchBox({ value, onChange, label, placeholder }: { value: string; onChange: (value: string) => void; label: string; placeholder?: string }) {
   return (
     <label className="relative min-w-0 grow sm:grow-0">
       <span className="sr-only">{label}</span>
       <Search size={14} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-      <input type="search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={label} className={`${inputClass} pl-8 sm:w-56`} />
+      <input type="search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder ?? label} className={`${inputClass} pl-8 sm:w-56`} />
     </label>
   );
 }

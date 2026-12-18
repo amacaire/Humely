@@ -1,74 +1,192 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { Info } from 'lucide-react';
 import Link from 'next/link';
-import { useState } from 'react';
-import { cardClass, ConnectFirst, inputClass, LoadError, Loading, PageHeader, selectClass, SeverityChip } from '../../../../components/sentinel/ui';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { ActiveFilters, ListSkeleton } from '../../../../components/sentinel/findings-list';
+import { RecommendationRow } from '../../../../components/sentinel/recommendation-parts';
+import { buttonClass, cardClass, ConnectFirst, FilterSelect, LoadError, Loading, PageHeader, SearchBox } from '../../../../components/sentinel/ui';
 import { apiFetch } from '../../../../lib/api';
 import { useAuth } from '../../../../lib/auth-context';
-import { dateTime, RECOMMENDATION_STATUS_LABEL, type Recommendation, type RecommendationStatus } from '../../../../lib/sentinel';
-import { useToast } from '../../../../lib/toast-context';
+import type { Recommendation, RecommendationStatus } from '../../../../lib/sentinel';
+import { activeRecFilters, DEFAULT_REC_FILTERS, EFFORT_HELP, emptyState, ORDERING_TEXT, parseRecFilters, PRIORITIES, PRIORITY_META, ranks, recFiltersQuery, SOURCE_NAME, sourcesOf, viewCounts, viewOf, VIEWS, visible, type RecFilterKey, type RecFilters, type View } from '../../../../lib/sentinel-recommendations';
 
-function RecommendationCard({ item, canManage }: { item: Recommendation; canManage: boolean }) {
-  const toast = useToast();
-  const client = useQueryClient();
-  const [note, setNote] = useState(item.statusNote ?? '');
-  const history = useQuery<Array<{ fromStatus: RecommendationStatus | null; toStatus: RecommendationStatus; note: string | null; actor: string; at: string }>>({ queryKey: ['sentinel', 'recommendation-history', item.key], queryFn: () => apiFetch(`/sentinel/recommendations/${item.key}/history`), enabled: false });
-  const update = useMutation({
-    mutationFn: (status: RecommendationStatus) => apiFetch(`/sentinel/recommendations/${item.key}`, { method: 'PATCH', body: JSON.stringify({ status, ...(note.trim() ? { note: note.trim() } : {}) }) }),
-    onSuccess: () => { toast.success('Statut enregistré. Les constats restent inchangés jusqu’à la prochaine collecte.'); void client.invalidateQueries({ queryKey: ['sentinel'] }); },
-    onError: (cause) => toast.error(cause instanceof Error ? cause.message : 'Action impossible'),
-  });
+const ONE_RETRY = 1;
+const subscribeHash = (onChange: () => void) => { window.addEventListener('hashchange', onChange); return () => window.removeEventListener('hashchange', onChange); };
+const readHash = () => { try { return decodeURIComponent(window.location.hash.slice(1)); } catch { return ''; } };
+const PRIORITY_OPTIONS = [{ value: '', label: 'Toutes les priorités' }, ...PRIORITIES.map((p) => ({ value: p, label: `Priorité ${p}` }))];
+
+export default function SentinelRecommendationsPage() {
   return (
-    <details className={`${cardClass} group`} onToggle={(event) => { if ((event.target as HTMLDetailsElement).open && !history.data) void history.refetch(); }}>
-      <summary className="flex cursor-pointer list-none items-start gap-3 p-4 [&::-webkit-details-marker]:hidden">
-        <span className="mt-0.5 w-8 shrink-0 text-sm font-bold text-slate-500 dark:text-slate-400">{item.priority}</span>
-        <span className="min-w-0 grow">
-          <span className="block text-sm font-semibold text-slate-900 dark:text-slate-100">{item.title}</span>
-          <span className="mt-0.5 block text-xs text-slate-600 dark:text-slate-400">{item.risk}</span>
-          <span className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400"><SeverityChip severity={item.maxSeverity} />{item.affected} élément{item.affected > 1 ? 's' : ''} concerné{item.affected > 1 ? 's' : ''}{item.privilegedAffected > 0 ? `, dont ${item.privilegedAffected} privilégié${item.privilegedAffected > 1 ? 's' : ''}` : ''} · Effort {item.effort.toLowerCase()} · {RECOMMENDATION_STATUS_LABEL[item.status]}</span>
-        </span>
-        <ChevronDown size={16} aria-hidden className="mt-1 shrink-0 text-slate-400 transition-transform group-open:rotate-180 motion-reduce:transition-none" />
-      </summary>
-      <div className="space-y-4 border-t border-slate-100 p-4 text-sm leading-6 text-slate-700 dark:border-slate-800 dark:text-slate-300">
-        <p>{item.explanation}</p>
-        <div><h4 className="font-semibold text-slate-900 dark:text-slate-100">Étapes de correction</h4><ol className="mt-1 list-decimal space-y-1 pl-5">{item.steps.map((step) => <li key={step}>{step}</li>)}</ol></div>
-        {item.prerequisites.length > 0 && <p><span className="font-semibold">Prérequis :</span> {item.prerequisites.join(' ')}</p>}
-        {item.license && <p><span className="font-semibold">Licence :</span> {item.license}</p>}
-        <p className="text-xs text-slate-500 dark:text-slate-400"><span className="font-semibold">Justification technique :</span> {item.technical}</p>
-        <p className="text-xs text-slate-500 dark:text-slate-400">Contrôles concernés : {item.controls.map((c, index) => <span key={c.id}>{index > 0 ? ', ' : ''}<Link href={`/sentinel/findings`} className="underline">{c.name}</Link></span>)}.</p>
-        <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
-          <p className="text-xs text-slate-600 dark:text-slate-400">Humely n’exécute aucune de ces actions. Ce statut est une déclaration de votre part : il ne modifie ni les constats ni les contrôles, qui changent seulement quand une collecte ne voit plus le risque.</p>
-          {canManage && (
-            <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
-              <label><span className="sr-only">Note</span><input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder="Note (facultatif) : ticket, justification…" className={inputClass} /></label>
-              <label><span className="sr-only">Statut</span><select value={item.status} disabled={update.isPending} onChange={(e) => update.mutate(e.target.value as RecommendationStatus)} className={selectClass}>{(Object.keys(RECOMMENDATION_STATUS_LABEL) as RecommendationStatus[]).map((s) => <option key={s} value={s}>{RECOMMENDATION_STATUS_LABEL[s]}</option>)}</select></label>
-            </div>
-          )}
-          {history.data && history.data.length > 0 && <ul className="mt-2 space-y-0.5 text-xs text-slate-600 dark:text-slate-400">{history.data.map((h) => <li key={h.at}>{dateTime(h.at)} · {h.actor} · {RECOMMENDATION_STATUS_LABEL[h.toStatus]}{h.note ? ` : ${h.note}` : ''}</li>)}</ul>}
+    <div className="space-y-5">
+      <PageHeader title="Recommandations" description="Quoi faire, et dans quel ordre, d’après les constats ouverts. Chaque recommandation repose sur des constats réels ; Humely propose, vos administrateurs agissent dans leurs propres outils." />
+      <Suspense fallback={<Loading />}><Recommendations /></Suspense>
+    </div>
+  );
+}
+
+function Recommendations() {
+  const { hasPermission } = useAuth();
+  const canManage = hasPermission('sentinel.recommendations.manage');
+  const params = useSearchParams();
+  const filters = useMemo(() => parseRecFilters(new URLSearchParams(params.toString())), [params]);
+  const [input, setInput] = useState(filters.search);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [openKeys, setOpenKeys] = useState<ReadonlySet<string>>(new Set());
+  // Changed here, so kept in view under their new status until the tab or a filter changes.
+  const [pinned, setPinned] = useState<ReadonlySet<string>>(new Set());
+  // An anchor (#KEY, the overview's links) opens that recommendation, brings it into view once and keeps it shown like a just-changed one.
+  // Read as an external store: React re-reads it after the commit, so a client navigation that sets the address late still lands here.
+  const urlHash = useSyncExternalStore(subscribeHash, readHash, () => '');
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const hashKey = urlHash && urlHash !== dismissed ? urlHash : null;
+
+  const query = useQuery<{ items: Recommendation[]; ordering: string }>({ queryKey: ['sentinel', 'recommendations'], queryFn: () => apiFetch('/sentinel/recommendations'), retry: ONE_RETRY });
+  const connections = useQuery<{ connections: unknown[] }>({ queryKey: ['sentinel', 'connections'], queryFn: () => apiFetch('/sentinel/connections'), retry: ONE_RETRY });
+  // The rule catalogue, for the source filter only: without it the list stands, the filter is hidden.
+  const rules = useQuery<{ rules: Array<{ id: string; environment: string }> }>({ queryKey: ['sentinel', 'rules'], queryFn: () => apiFetch('/sentinel/rules'), retry: ONE_RETRY, staleTime: 3_600_000 });
+  const environments = useMemo(() => (rules.data ? new Map(rules.data.rules.map((r) => [r.id, r.environment])) : null), [rules.data]);
+
+  // The address holds the view; every change starts from it, not from the last render, and leaves any anchor behind.
+  const go = (next: RecFilters) => { setPinned(new Set()); window.history.replaceState(null, '', `${window.location.pathname}${recFiltersQuery(next)}`); };
+  const current = () => parseRecFilters(new URLSearchParams(window.location.search));
+  const change = (key: RecFilterKey) => (value: string) => go({ ...current(), [key]: value });
+  const setView = (view: View) => go({ ...current(), view });
+  const onSearch = (value: string) => {
+    setInput(value);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => go({ ...current(), search: value.trim().slice(0, 120) }), 250);
+  };
+  const remove = (key: RecFilterKey) => { if (key === 'search') setInput(''); go({ ...current(), [key]: '' }); };
+  const clear = () => { setInput(''); go({ ...DEFAULT_REC_FILTERS, view: current().view }); };
+
+  const items = useMemo(() => query.data?.items ?? [], [query.data]);
+  const counts = viewCounts(items);
+  const rankOf = useMemo(() => ranks(items), [items]);
+  const shown = visible(items, filters, environments, hashKey ? new Set([...pinned, hashKey]) : pinned);
+  const present = new Set(items.flatMap((i) => (environments ? sourcesOf(i, environments) : [])));
+  const sourceOptions = [{ value: '', label: 'Toutes les sources' }, ...Object.entries(SOURCE_NAME).filter(([value]) => present.has(value) || filters.source === value).map(([value, label]) => ({ value, label }))];
+  const showSource = environments !== null && (sourceOptions.length > 2 || Boolean(filters.source));
+
+  const scrolled = useRef<string | null>(null);
+  const hasData = Boolean(query.data);
+  useEffect(() => {
+    if (!hashKey || !hasData || scrolled.current === hashKey) return;
+    scrolled.current = hashKey;
+    document.getElementById(hashKey)?.scrollIntoView({ block: 'start' });
+  }, [hashKey, hasData]);
+  const isOpen = (key: string) => openKeys.has(key) || key === hashKey;
+
+  const toggle = (key: string) => {
+    const opening = !isOpen(key);
+    setOpenKeys((keys) => { const next = new Set(keys); if (opening) next.add(key); else next.delete(key); return next; });
+    const { pathname, search, hash } = window.location;
+    if (opening) {
+      // Opened by hand: it is already in view, the anchor only records it for a reload or a shared link.
+      scrolled.current = key;
+      setDismissed(null);
+      window.history.replaceState(null, '', `${pathname}${search}#${encodeURIComponent(key)}`);
+    } else {
+      if (key === hashKey) setDismissed(key);
+      if (hash === `#${encodeURIComponent(key)}`) window.history.replaceState(null, '', `${pathname}${search}`);
+    }
+  };
+  const onSaved = (key: string, status: RecommendationStatus) => { if (viewOf(status) !== filters.view && filters.view !== 'ALL') setPinned((keys) => new Set([...keys, key])); };
+
+  if (query.isLoading) return <section className={cardClass}><ListSkeleton label="Chargement des recommandations" /></section>;
+  if (query.isError) return <LoadError error={query.error} onRetry={() => void query.refetch()} />;
+  if (connections.data && connections.data.connections.length === 0) return <ConnectFirst canManage={hasPermission('sentinel.connections.manage')} />;
+  if (!query.data) return null;
+  if (items.length === 0) return <NoRecommendation />;
+
+  const active = activeRecFilters(filters);
+  const empty = emptyState(filters, counts);
+  const todo = items.filter((i) => i.status === 'OPEN' || i.status === 'IN_PROGRESS');
+  const p1 = todo.filter((i) => i.priority === 'P1').length;
+  const inProgress = todo.filter((i) => i.status === 'IN_PROGRESS').length;
+
+  return (
+    <div className="space-y-3">
+      <section className={`${cardClass} overflow-hidden`} aria-label="Liste des recommandations">
+        <div className="space-y-3 border-b border-slate-100 px-4 py-3 sm:px-5 dark:border-slate-800">
+          <div role="group" aria-label="Statut déclaré" className="grid grid-cols-2 gap-1 sm:flex">
+            {VIEWS.map((v) => (
+              <button key={v.value} type="button" aria-pressed={filters.view === v.value} onClick={() => setView(v.value)}
+                className="inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-lg px-3 sm:justify-start text-sm font-semibold text-slate-600 hover:bg-slate-100 aria-pressed:bg-slate-900 aria-pressed:text-white dark:text-slate-300 dark:hover:bg-slate-800 dark:aria-pressed:bg-slate-100 dark:aria-pressed:text-slate-900">
+                {v.label}<span className="tabular-nums text-xs font-medium opacity-75">{counts[v.value]}</span>
+              </button>
+            ))}
+          </div>
+          <div className="grid grid-cols-1 gap-2 min-[480px]:grid-cols-2 sm:flex sm:flex-wrap sm:items-center [&_select]:w-full sm:[&_select]:w-auto min-[480px]:[&>label:first-child]:col-span-2">
+            <SearchBox value={input} onChange={onSearch} label="Rechercher une recommandation ou un contrôle" placeholder="Rechercher…" />
+            <FilterSelect label="Priorité" value={filters.priority} onChange={change('priority')} options={PRIORITY_OPTIONS} />
+            {showSource && <FilterSelect label="Source" value={filters.source} onChange={change('source')} options={sourceOptions} />}
+          </div>
+          <ActiveFilters items={active} onRemove={remove} onClear={clear} />
         </div>
+
+        <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 px-4 pb-1 pt-3 text-xs text-slate-500 sm:px-5 dark:text-slate-400">
+          <p aria-live="polite">
+            <span className="font-semibold text-slate-700 dark:text-slate-300">{shown.length} recommandation{shown.length > 1 ? 's' : ''}</span>
+            {filters.view === 'TODO' && !active.length && (p1 > 0 || inProgress > 0) ? ` · ${[p1 > 0 ? `${p1} en priorité P1` : '', inProgress > 0 ? `${inProgress} en cours` : ''].filter(Boolean).join(', ')}` : ''}
+            {filters.view !== 'TODO' && filters.view !== 'ALL' ? ' · hors de l’ordre de traitement, constats toujours ouverts' : ''}
+          </p>
+          <OrderingHelp />
+        </div>
+
+        {shown.length === 0 ? (
+          <div className="px-6 py-12 text-center">
+            <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">{empty.title}</p>
+            {empty.text && <p className="mx-auto mt-1.5 max-w-md text-sm leading-6 text-slate-500 dark:text-slate-400">{empty.text}</p>}
+            <div className="mt-4 flex justify-center gap-2">
+              {empty.reset && <button type="button" onClick={clear} className={buttonClass}>Effacer les filtres</button>}
+              {!empty.reset && filters.view !== 'ALL' && <button type="button" onClick={() => setView('ALL')} className={buttonClass}>Voir toutes les recommandations</button>}
+            </div>
+          </div>
+        ) : (
+          <ol className="divide-y divide-slate-100 dark:divide-slate-800">
+            {shown.map((item) => (
+              <RecommendationRow key={item.key} item={item} rank={rankOf.get(item.key)} open={isOpen(item.key)} onToggle={() => toggle(item.key)} canManage={canManage} sources={sourcesOf(item, environments)} onSaved={onSaved} />
+            ))}
+          </ol>
+        )}
+      </section>
+      {!canManage && <p className="px-1 text-xs text-slate-500 dark:text-slate-400">Vous consultez ces recommandations en lecture seule : déclarer un statut demande la permission « Changer le statut des recommandations Sentinel ».</p>}
+    </div>
+  );
+}
+
+/** How the order and the labels read: said once, next to the list, rather than on every row. */
+function OrderingHelp() {
+  return (
+    <details className="group text-xs [&[open]]:basis-full">
+      <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-sm font-semibold text-slate-600 outline-none hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-violet-400 dark:text-slate-300 dark:hover:text-white [&::-webkit-details-marker]:hidden">
+        <Info size={13} aria-hidden />Comment cet ordre est établi
+      </summary>
+      <div className="mb-2 mt-1 max-w-3xl space-y-2 rounded-xl bg-slate-50 p-3 leading-5 text-slate-600 dark:bg-slate-800/50 dark:text-slate-300">
+        <p>{ORDERING_TEXT}</p>
+        <ul className="grid gap-x-6 gap-y-0.5 sm:grid-cols-2">
+          {PRIORITIES.map((p) => <li key={p}><span className="font-semibold text-slate-900 dark:text-slate-100">{p}</span> · {PRIORITY_META[p].meaning}</li>)}
+        </ul>
+        <p>La priorité classe les recommandations entre elles ; la sévérité, elle, qualifie chaque constat. Le compteur compte des constats ouverts : un constat peut porter sur un compte, un groupe, un domaine ou un tenant. Les constats sous exception ne comptent pas.</p>
+        <p>Effort : {EFFORT_HELP.charAt(0).toLowerCase()}{EFFORT_HELP.slice(1)}</p>
       </div>
     </details>
   );
 }
 
-export default function SentinelRecommendationsPage() {
-  const { hasPermission } = useAuth();
-  const query = useQuery<{ items: Recommendation[]; ordering: string }>({ queryKey: ['sentinel', 'recommendations'], queryFn: () => apiFetch('/sentinel/recommendations') });
-  const connections = useQuery<{ connections: unknown[] }>({ queryKey: ['sentinel', 'connections'], queryFn: () => apiFetch('/sentinel/connections') });
-  const canManage = hasPermission('sentinel.recommendations.manage');
+/** Nothing to recommend is not a clean bill of health: a control may not have concluded, or a finding may sit under an exception. */
+function NoRecommendation() {
   return (
-    <div className="space-y-5">
-      <PageHeader title="Recommandations" description="Quoi faire, dans quel ordre, à partir des constats ouverts. Chacune repose sur des constats réels." />
-      {query.isLoading ? <Loading /> : query.isError ? <LoadError error={query.error} onRetry={() => void query.refetch()} /> : connections.data && connections.data.connections.length === 0 ? <ConnectFirst canManage={hasPermission('sentinel.connections.manage')} /> : query.data && query.data.items.length === 0 ? (
-        <div className={`${cardClass} px-6 py-10 text-center`}><p className="text-sm font-semibold text-slate-700 dark:text-slate-300">Aucune recommandation pour l’instant.</p><p className="mx-auto mt-1 max-w-md text-sm text-slate-500 dark:text-slate-400">Aucun constat ouvert ne l’exige. Vérifiez sur la vue d’ensemble que tous les contrôles ont pu conclure.</p></div>
-      ) : query.data && (
-        <>
-          <p className="text-xs text-slate-600 dark:text-slate-400">{query.data.ordering}</p>
-          <div className="space-y-3">{query.data.items.map((item) => <RecommendationCard key={item.key} item={item} canManage={canManage} />)}</div>
-        </>
-      )}
+    <div className={`${cardClass} px-6 py-12 text-center`}>
+      <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">Aucune recommandation pour l’instant</p>
+      <p className="mx-auto mt-1.5 max-w-lg text-sm leading-6 text-slate-500 dark:text-slate-400">Aucun constat ouvert n’en appelle une. Cela ne prouve pas que vos annuaires sont sûrs : un contrôle sans conclusion faute de données, ou un constat sous exception, ne produit aucune recommandation.</p>
+      <div className="mt-4 flex flex-wrap justify-center gap-2">
+        <Link href="/sentinel" className={buttonClass}>Vérifier les contrôles sur la vue d’ensemble</Link>
+        <Link href="/sentinel/findings" className={buttonClass}>Constats</Link>
+      </div>
     </div>
   );
 }

@@ -1,9 +1,54 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { resolveTxt } from 'node:dns/promises';
+import { Resolver, resolveNs, resolveTxt } from 'node:dns/promises';
 import { eq } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service';
 import { emailDomains } from '../db/schema';
 import { generateSecureToken, hashToken } from '../common/tokens';
+
+const PUBLIC_RESOLVERS = ['1.1.1.1', '8.8.8.8'];
+
+/** Un enregistrement TXT peut être copié avec des guillemets ou des espaces autour : on les ignore. */
+function normalizeTxt(value: string): string {
+  return value.trim().replace(/^"+|"+$/g, '').trim();
+}
+
+async function txtFrom(servers: string[] | null, name: string): Promise<string[]> {
+  const resolver = new Resolver({ timeout: 3000, tries: 2 });
+  if (servers) resolver.setServers(servers);
+  const chunks = servers ? await resolver.resolveTxt(name) : await resolveTxt(name);
+  return chunks.map((chunk) => normalizeTxt(chunk.join('')));
+}
+
+/**
+ * Cherche le TXT sans se fier au cache du résolveur du serveur : une vérification lancée avant
+ * la publication de l'enregistrement y laisse un « introuvable » qui dure plusieurs minutes.
+ * On interroge d'abord les serveurs faisant autorité pour le domaine (toujours à jour), puis des
+ * résolveurs publics, puis le résolveur système.
+ */
+async function lookupTxt(domain: string, name: string): Promise<string[]> {
+  const found: string[] = [];
+  const attempts: Array<() => Promise<string[]>> = [
+    async () => {
+      const nameServers = await resolveNs(domain);
+      const addresses = (
+        await Promise.all(nameServers.map((ns) => new Resolver({ timeout: 3000, tries: 1 }).resolve4(ns).catch(() => [] as string[])))
+      ).flat();
+      if (addresses.length === 0) return [];
+      return txtFrom(addresses, name);
+    },
+    () => txtFrom(PUBLIC_RESOLVERS, name),
+    () => txtFrom(null, name),
+  ];
+  for (const attempt of attempts) {
+    try {
+      found.push(...(await attempt()));
+    } catch {
+      // ENOTFOUND / ENODATA / délai dépassé : on essaie la source suivante.
+    }
+    if (found.length > 0) break;
+  }
+  return found;
+}
 
 @Injectable()
 export class EmailDomainsService {
@@ -58,8 +103,7 @@ export class EmailDomainsService {
     }
 
     try {
-      const chunks = await resolveTxt(`_phishaware-verification.${record.domain}`);
-      const candidates = chunks.map((chunk) => chunk.join(''));
+      const candidates = await lookupTxt(record.domain, `_phishaware-verification.${record.domain}`);
       const matched = candidates.some((candidate) => hashToken(candidate) === record.verificationTokenHash);
 
       const [updated] = await this.database.client

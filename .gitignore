@@ -23,3 +23,11 @@ apps/**/node_modules
 
 # Fichiers envoyés par l'application en dev (images de cours, avatars)
 api/public/uploads
+
+# Any Next.js build folder, including renamed ones (SEC-12)
+web/.next*
+
+# Sentinel AD agent: build outputs and downloaded runtimes (releases are published apart, never committed)
+agents/ad-agent/.build
+agents/ad-agent/.build-cache
+agents/ad-agent/dist

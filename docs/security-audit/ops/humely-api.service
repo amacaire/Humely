@@ -1,0 +1,46 @@
+# SEC-02 — Proposed hardened unit for the API. NOT INSTALLED. Apply only through docs/security-audit/ops/SEC-02-RUNBOOK.md, during a maintenance window.
+[Unit]
+Description=Humely API (NestJS)
+After=network.target postgresql.service redis-server.service
+Wants=postgresql.service redis-server.service
+
+[Service]
+Type=simple
+User=humely
+Group=humely
+WorkingDirectory=/opt/humely/api
+ExecStart=/usr/local/bin/node dist/main
+Restart=always
+RestartSec=5
+Environment=NODE_ENV=production
+UMask=0027
+
+# Least privilege
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+# Node's JIT needs writable+executable memory: MemoryDenyWriteExecute stays off on purpose.
+
+# File system: read-only everywhere, except the three folders the API writes (see api/src/common/storage-paths.ts).
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ReadWritePaths=/opt/humely/api/public/uploads /opt/humely/api/storage /opt/humely/api/backups
+
+# Network: IPv4/IPv6 and the local socket only.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

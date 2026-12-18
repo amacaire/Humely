@@ -140,6 +140,23 @@ export function clearSession() {
   expectedTenantId = null;
 }
 
+/** The HttpError for a refused response, after the session side effects every authenticated call shares (tenant mismatch, stale rights, ended session). */
+async function failure(response: Response, clearOn401: boolean) {
+  const body = await response.json().catch(() => null);
+  noteTenantMismatch(response.status, body?.code);
+  if (response.status === 403 && typeof window !== 'undefined') window.dispatchEvent(new Event(PERMISSIONS_STALE_EVENT));
+  if (response.status === 401 && clearOn401 && typeof window !== 'undefined') {
+    clearSession();
+    // The organisation now requires MFA and this account has none: back to sign-in, where enrollment starts.
+    if (body?.code === 'MFA_SETUP_REQUIRED') sendToLoginForMfa();
+    // The sign-in address was corrected or the password reset: this session is over — say why on the sign-in page.
+    if (body?.code === 'SESSION_REVOKED') sendToLogin('session-revoked');
+    // The admin console's session is short-lived (4 h by default): when it ends, back to the console's sign-in.
+    else if (IS_ADMIN_SURFACE) sendToLogin('session-expired');
+  }
+  return new HttpError(body?.message ?? 'Une erreur est survenue', response.status, body?.code, body?.fields, body?.details);
+}
+
 async function fetchWithBearer<T>(path: string, options: RequestInit, token: string | null, clearOn401: boolean) {
   const response = await fetch(`${API_URL}${path}`, {
     ...options,
@@ -150,21 +167,7 @@ async function fetchWithBearer<T>(path: string, options: RequestInit, token: str
     },
   });
 
-  if (!response.ok) {
-    const body = await response.json().catch(() => null);
-    noteTenantMismatch(response.status, body?.code);
-    if (response.status === 403 && typeof window !== 'undefined') window.dispatchEvent(new Event(PERMISSIONS_STALE_EVENT));
-    if (response.status === 401 && clearOn401 && typeof window !== 'undefined') {
-      clearSession();
-      // The organisation now requires MFA and this account has none: back to sign-in, where enrollment starts.
-      if (body?.code === 'MFA_SETUP_REQUIRED') sendToLoginForMfa();
-      // The sign-in address was corrected or the password reset: this session is over — say why on the sign-in page.
-      if (body?.code === 'SESSION_REVOKED') sendToLogin('session-revoked');
-      // The admin console's session is short-lived (4 h by default): when it ends, back to the console's sign-in.
-      else if (IS_ADMIN_SURFACE) sendToLogin('session-expired');
-    }
-    throw new HttpError(body?.message ?? 'Une erreur est survenue', response.status, body?.code, body?.fields, body?.details);
-  }
+  if (!response.ok) throw await failure(response, clearOn401);
 
   if (response.status === 204) {
     return undefined as T;
@@ -183,6 +186,32 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}) {
  */
 export async function apiFetchKeepSession<T>(path: string, options: RequestInit = {}) {
   return fetchWithBearer<T>(path, options, getAccessToken(), false);
+}
+
+/**
+ * A file from an authenticated route (GET or POST with a JSON body): the bytes, the name the API gave in Content-Disposition, and the headers.
+ * Errors are the API's own, as with apiFetch, so a refusal (expired right, missing release) is told in its words, not as a broken download.
+ */
+export async function apiDownload(path: string, options: RequestInit = {}): Promise<{ blob: Blob; fileName: string | null; headers: Headers }> {
+  const response = await fetch(`${API_URL}${path}`, {
+    ...options,
+    headers: { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...bearerHeaders(getAccessToken()), ...options.headers },
+  });
+  if (!response.ok) throw await failure(response, true);
+  const fileName = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')?.[1] ?? null;
+  return { blob: await response.blob(), fileName, headers: response.headers };
+}
+
+/** Hands bytes already in memory to the browser to save. */
+export function saveBlob(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 /** Like apiFetch, but sends a File (plus optional extra string fields) as multipart/form-data instead

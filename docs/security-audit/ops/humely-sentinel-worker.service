@@ -1,0 +1,41 @@
+# PERF-02 — Sentinel worker in its own process. NOT INSTALLED. See DEPLOY-P0-P3.md. Requires humely-api.service with Environment=SENTINEL_WORKER=external.
+[Unit]
+Description=Humely Sentinel worker (collections, analyses, Sentinel schedules)
+After=network.target postgresql.service redis-server.service
+Wants=postgresql.service redis-server.service
+
+[Service]
+Type=simple
+User=humely
+Group=humely
+WorkingDirectory=/opt/humely/api
+# Its own memory budget: a large or abusive upload stops here, not in the process that serves every organisation.
+ExecStart=/usr/local/bin/node --max-old-space-size=1024 dist/sentinel/sentinel-worker.main
+MemoryMax=1536M
+Restart=always
+RestartSec=5
+Environment=NODE_ENV=production
+UMask=0027
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+# The worker writes nothing on disk.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

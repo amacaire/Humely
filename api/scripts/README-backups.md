@@ -16,6 +16,10 @@ Une équipe Humely peut aussi :
   DATABASE_URL=postgresql://... ./api/scripts/backup-db.sh
   ```
 
+## Chiffrement (SEC-10)
+
+Avec `BACKUP_ENCRYPTION_CERT` (chemin d'un certificat PEM), chaque sauvegarde est chiffrée pour le titulaire de ce certificat (OpenSSL CMS, AES-256-GCM) et écrite en `humely-<date>.sql.gz.cms` : la version en clair n'existe jamais sur le disque. La clé privée reste hors du serveur. `BACKUP_REQUIRE_ENCRYPTION=true` refuse d'écrire une sauvegarde en clair si aucun certificat n'est configuré. `scripts/encrypt-existing-backups.sh` chiffre les sauvegardes déjà écrites en clair. Création du certificat, activation et restauration : `docs/security-audit/ops/SEC-10-BACKUP-ENCRYPTION.md`.
+
 ## Décision à prendre avant la mise en production
 
 Ce mécanisme suppose que l'API tourne en continu sur un hôte qui a accès à Postgres (directement, via

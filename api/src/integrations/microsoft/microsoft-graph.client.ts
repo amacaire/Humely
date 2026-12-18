@@ -1,6 +1,8 @@
 import { MicrosoftIntegrationError, type MicrosoftErrorCode } from './microsoft-errors';
 import { GRAPH_APP_SCOPE, MICROSOFT_GRAPH_BASE, MICROSOFT_LOGIN_BASE, type MicrosoftConfig } from './microsoft.config';
 import { isAllowedGraphNextLink } from './microsoft-oauth';
+import { clientAssertion } from './microsoft-client-assertion';
+import { consentRoleHolders, type RawConsentRoleAssignment } from './microsoft-oidc';
 import { type GraphUser, GRAPH_USER_SELECT } from './microsoft-user.mapper';
 
 /** Graph accepts at most 15 values in an `id in (…)` filter. */
@@ -29,6 +31,8 @@ const MAX_ATTEMPTS = 4;
 const MAX_BACKOFF_MS = 60_000;
 const TOKEN_SAFETY_MARGIN_MS = 60_000;
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+/** Role assignments and group members read to prove an administrator: beyond this many pages, the proof fails rather than running on. */
+const MAX_PROOF_PAGES = 200;
 
 /** Exponential backoff with jitter; `Retry-After` (seconds) wins when Microsoft provides it. Capped. */
 export function retryDelayMs(attempt: number, retryAfterHeader: string | null, random: () => number = Math.random): number {
@@ -103,12 +107,13 @@ export class MicrosoftGraphClient {
     const cached = this.tokens.get(tenantId);
     if (!forceRefresh && cached && cached.expiresAt - TOKEN_SAFETY_MARGIN_MS > this.now()) return cached.token;
 
-    const response = await this.send(`${this.loginBase}/${encodeURIComponent(tenantId)}/oauth2/v2.0/token`, {
+    const tokenUrl = `${this.loginBase}/${encodeURIComponent(tenantId)}/oauth2/v2.0/token`;
+    const response = await this.send(tokenUrl, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         client_id: this.config.clientId,
-        client_secret: this.config.clientSecret,
+        ...this.clientAuthentication(tokenUrl),
         scope: GRAPH_APP_SCOPE,
         grant_type: 'client_credentials',
       }),
@@ -121,6 +126,91 @@ export class MicrosoftGraphClient {
     const expiresInMs = (payload.expires_in ?? 3600) * 1000;
     this.tokens.set(tenantId, { token: payload.access_token, expiresAt: this.now() + expiresInMs });
     return payload.access_token;
+  }
+
+  /**
+   * Redeems the authorization code of an administrator's sign-in (confidential client and PKCE) and returns only the ID token, which is read once to prove
+   * who signed in, then dropped: never stored, logged or returned. No access token is requested beyond `openid profile`.
+   */
+  async redeemSignInCode(tenantId: string, input: { code: string; redirectUri: string; codeVerifier: string }): Promise<string> {
+    const tokenUrl = `${this.loginBase}/${encodeURIComponent(tenantId)}/oauth2/v2.0/token`;
+    const response = await this.send(tokenUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: this.config.clientId,
+        ...this.clientAuthentication(tokenUrl),
+        grant_type: 'authorization_code',
+        code: input.code,
+        redirect_uri: input.redirectUri,
+        code_verifier: input.codeVerifier,
+        scope: 'openid profile',
+      }),
+    }, 'token');
+    const payload = (await response.json().catch(() => ({}))) as { id_token?: unknown };
+    if (!response.ok || typeof payload.id_token !== 'string') {
+      throw new MicrosoftIntegrationError(response.status >= 500 ? 'GRAPH_UNAVAILABLE' : 'CONSENT_DENIED', response.status >= 500 ? 502 : 403);
+    }
+    return payload.id_token;
+  }
+
+  /** How this application proves itself to Microsoft: a fresh certificate assertion when a certificate is configured (SEC-05), the client secret otherwise. */
+  private clientAuthentication(tokenUrl: string): Record<string, string> {
+    if (this.config.certificate) {
+      return { client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer', client_assertion: clientAssertion({ ...this.config.certificate, clientId: this.config.clientId, tokenUrl, nowSeconds: Math.floor(this.now() / 1000) }) };
+    }
+    if (!this.config.clientSecret) throw new MicrosoftIntegrationError('NOT_CONFIGURED', 503);
+    return { client_secret: this.config.clientSecret };
+  }
+
+  /** Graph root this client reads. Overridden by a client pointed at a test stand-in. */
+  protected get graphRoot(): string {
+    return MICROSOFT_GRAPH_BASE;
+  }
+
+  /**
+   * Does this user of the tenant hold, right now and tenant-wide, a role able to grant application permissions (Global or Privileged Role Administrator),
+   * directly or through a role-assignable group? Read with the application's own token: it needs RoleManagement.Read.Directory, and a refusal is thrown
+   * as such, never read as "no".
+   */
+  async tenantConsentAdmin(tenantId: string, userObjectId: string): Promise<boolean> {
+    const user = userObjectId.toLowerCase();
+    const assignments = await this.allPages<RawConsentRoleAssignment>(tenantId, `${this.graphRoot}/roleManagement/directory/roleAssignments?$expand=principal`, '/roleManagement/directory/roleAssignments');
+    const { principals, groups } = consentRoleHolders(assignments);
+    if (principals.has(user)) return true;
+    for (const groupId of groups) {
+      if (!OBJECT_ID.test(groupId)) continue;
+      const members = await this.allPages<{ id?: string }>(tenantId, `${this.graphRoot}/groups/${groupId}/transitiveMembers`, `/groups/${groupId}/transitiveMembers`);
+      if (members.some((member) => member.id?.toLowerCase() === user)) return true;
+    }
+    return false;
+  }
+
+  /** Every page of one endpoint. A continuation link is followed only on the same origin and the same endpoint, and the number of pages is bounded. */
+  private async allPages<T>(tenantId: string, firstUrl: string, endpoint: string): Promise<T[]> {
+    const root = new URL(this.graphRoot);
+    const items: T[] = [];
+    let url: string | null = firstUrl;
+    for (let page = 0; url; page += 1) {
+      if (page >= MAX_PROOF_PAGES) throw new MicrosoftIntegrationError('GRAPH_UNAVAILABLE', 502);
+      const body: { value?: T[]; '@odata.nextLink'?: string } = await this.request(tenantId, url, { method: 'GET' });
+      items.push(...(body.value ?? []));
+      const next: string | null = body['@odata.nextLink'] ?? null;
+      if (next !== null) {
+        let parsed: URL;
+        try {
+          parsed = new URL(next);
+        } catch {
+          throw new MicrosoftIntegrationError('GRAPH_UNAVAILABLE', 502);
+        }
+        if (parsed.origin !== root.origin || !parsed.pathname.startsWith(`${root.pathname}${endpoint}`)) {
+          this.warn('Microsoft Graph returned an unexpected nextLink; pagination stopped.');
+          throw new MicrosoftIntegrationError('GRAPH_UNAVAILABLE', 502);
+        }
+      }
+      url = next;
+    }
+    return items;
   }
 
   protected async request<T>(tenantId: string, url: string, init: { method: 'GET' }): Promise<T> {
