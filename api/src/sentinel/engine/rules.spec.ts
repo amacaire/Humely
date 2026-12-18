@@ -1,6 +1,6 @@
 import { evaluate } from './evaluate';
 import { adConnection, adGroup, adUser, ALL_AD, ALL_ENTRA, cloudUser, coverage, daysAgo, entraConnection, GA, input, NOW, role, USER_ADMIN } from './fixtures';
-import { RULES, ruleById } from './rules';
+import { RULES, ruleById, ruleIdsNamed } from './rules';
 import { recommendationByKey } from './recommendations';
 import type { AnalysisInput, CaPolicySummary, ControlStatus } from './types';
 
@@ -449,5 +449,20 @@ describe('AD_PRIV_INACTIVE (P2-10)', () => {
     const { hits, control } = run(ad({ identities: [recent, old], privileges: [adGroup(recent), adGroup(old)] }), 'AD_PRIV_INACTIVE', 'conn-ad');
     expect(hits).toEqual([]);
     expect(control?.undeterminedSubjects).toEqual([recent.id]);
+  });
+});
+
+describe('finding a control by its name', () => {
+  it('matches part of a name, accents and case aside', () => {
+    const inactive = RULES.filter((r) => /inactifs/i.test(r.name)).map((r) => r.id);
+    expect(inactive.length).toBeGreaterThan(0);
+    expect(ruleIdsNamed('INACTIFS')).toEqual(inactive);
+    const accented = RULES.find((r) => /[éèà]/.test(r.name)) as (typeof RULES)[number];
+    expect(ruleIdsNamed(accented.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase())).toContain(accented.id);
+  });
+  it('matches nothing for a subject-like or too short text', () => {
+    expect(ruleIdsNamed('bruno.bypass@contoso.example')).toEqual([]);
+    expect(ruleIdsNamed(' a ')).toEqual([]);
+    expect(ruleIdsNamed('')).toEqual([]);
   });
 });

@@ -733,6 +733,14 @@ export const ruleConfidence = (id: string): FindingConfidence => CONFIDENCE[id] 
 const BY_ID = new Map(RULES.map((rule) => [rule.id, rule]));
 export const ruleById = (id: string) => BY_ID.get(id);
 /** `publicRule` removes the only thing a client has no use for. */
+const fold = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+/** The rules whose name contains this text, accents and case aside: lets the findings search find a control by its name as well as a subject. */
+export function ruleIdsNamed(text: string): string[] {
+  const term = fold(text);
+  if (term.length < 2) return [];
+  return RULES.filter((r) => fold(r.name).includes(term)).map((r) => r.id);
+}
+
 export function publicRule(rule: Rule) {
   const { evaluate: _evaluate, ...rest } = rule;
   return { ...rest, confidence: ruleConfidence(rule.id) };

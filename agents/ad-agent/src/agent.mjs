@@ -1,7 +1,7 @@
 import { normalizeSnapshot, toChunks } from './normalize.mjs';
 import { ApiError } from './client.mjs';
 
-export const AGENT_VERSION = '1.1.0';
+export const AGENT_VERSION = '1.2.2';
 
 /**
  * One collection: open a run, collect, send, close. If anything fails after the run opened, Humely is told, so that the failure shows up as a failure and never as an absence of risk.
@@ -22,7 +22,7 @@ export async function runOnce({ client, collect, log = () => {} }) {
     chunks = toChunks(snapshot.users, snapshot.groups);
   } catch (error) {
     const code = codeOf(error);
-    log(`collection failed before upload: ${code}`);
+    log(`collection failed before upload: ${code}${error.detail ? ` (${error.detail})` : ''}`);
     const opened = await client.startRun().catch(() => null);
     if (opened?.runId) await client.fail(opened.runId, code).catch(() => log('could not report the failure to Humely'));
     await client.heartbeat({ agentVersion: AGENT_VERSION, lastError: code }).catch(() => {});

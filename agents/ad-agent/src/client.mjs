@@ -35,6 +35,19 @@ export function assertSafeApiUrl(apiUrl) {
 }
 
 const RETRYABLE = new Set([429, 500, 502, 503, 504]);
+/** Shared by every client of the process: a client made after another (after a key rotation, say) must not reuse a timestamp already accepted. */
+let processLastTimestamp = 0;
+const TLS_CODES = /CERT|SELF_SIGNED|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER|ERR_TLS|ERR_SSL|DEPTH_ZERO|HOSTNAME|ALTNAME/;
+
+/** What went wrong below HTTP, as a stable code: the cause chain of fetch() carries the system error. TLS failures are not retried: they do not heal. */
+export function classifyNetworkError(error) {
+  for (let cause = error, depth = 0; cause && depth < 5; cause = cause.cause, depth += 1) {
+    const code = String(cause.code ?? '');
+    if (code === 'ENOTFOUND' || code === 'EAI_AGAIN' || code === 'EAI_NONAME') return 'DNS_FAILURE';
+    if (TLS_CODES.test(code)) return 'TLS_CERTIFICATE_INVALID';
+  }
+  return 'NETWORK';
+}
 const PREFIX = '/api/v1/sentinel/agent';
 
 /**
@@ -44,7 +57,6 @@ const PREFIX = '/api/v1/sentinel/agent';
 export class HumelyClient {
   #secret;
   #privateKey;
-  #lastTimestamp = 0;
 
   constructor({ apiUrl, agentId, secret, privateKey, fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now(), maxAttempts = 5 }) {
     assertSafeApiUrl(apiUrl);
@@ -60,8 +72,8 @@ export class HumelyClient {
 
   /** Strictly increasing: the server refuses any timestamp not after the last one it accepted. */
   #timestamp() {
-    this.#lastTimestamp = Math.max(this.now(), this.#lastTimestamp + 1);
-    return String(this.#lastTimestamp);
+    processLastTimestamp = Math.max(this.now(), processLastTimestamp + 1);
+    return String(processLastTimestamp);
   }
 
   async #send(route, body) {
@@ -79,7 +91,8 @@ export class HumelyClient {
       try {
         response = await this.fetchImpl(`${this.apiUrl}${path}`, { method: 'POST', headers, body: raw === '' ? undefined : raw, signal: AbortSignal.timeout(60_000) });
       } catch (error) {
-        if (attempt >= this.maxAttempts) throw Object.assign(new Error('Humely is unreachable'), { code: 'NETWORK', cause: error });
+        const code = classifyNetworkError(error);
+        if (attempt >= this.maxAttempts || code === 'TLS_CERTIFICATE_INVALID') throw Object.assign(new Error('Humely is unreachable'), { code, cause: error });
         await this.sleep(1000 * 2 ** attempt);
         continue;
       }
@@ -90,12 +103,24 @@ export class HumelyClient {
         continue;
       }
       const payload = await response.json().catch(() => null);
-      throw new ApiError(response.status, payload?.code);
+      throw new ApiError(response.status, payload?.code ?? payload?.error?.code);
     }
   }
 
-  enroll(enrollmentToken, agentVersion, publicKey) {
-    return this.#send('/enroll', { enrollmentToken, agentVersion, publicKey });
+  /** `machine` ({ hostname, machineId }) is optional: it lets Humely show which machine an agent runs on and replace, not duplicate, a reinstalled one. */
+  enroll(enrollmentToken, agentVersion, publicKey, machine = {}) {
+    const body = { enrollmentToken, agentVersion, publicKey };
+    if (machine.hostname) body.hostname = machine.hostname;
+    if (machine.machineId) body.machineId = machine.machineId;
+    return this.#send('/enroll', body);
+  }
+  /** Signed with the current key (or the protocol 1 secret): Humely then knows only the new public key. */
+  rotateKey(publicKey) {
+    return this.#send('/rotate-key', { publicKey });
+  }
+  /** Uninstall: the agent ends its own identity, so that Humely shows it as uninstalled rather than silent. */
+  deregister() {
+    return this.#send('/deregister', { reason: 'UNINSTALLED' });
   }
   heartbeat(body) {
     return this.#send('/heartbeat', body);

@@ -56,7 +56,7 @@ export function Drawer({
       >
         <div className="flex items-start justify-between gap-4 border-b border-slate-100 dark:border-slate-800 px-6 py-5">
           <div className="min-w-0">
-            <h2 id={titleId} className="truncate text-base font-bold text-slate-950 dark:text-slate-100">{title}</h2>
+            <h2 id={titleId} className="line-clamp-2 break-words text-base font-bold text-slate-950 dark:text-slate-100">{title}</h2>
             {subtitle && <div className="mt-1 text-xs text-slate-600 dark:text-slate-400">{subtitle}</div>}
           </div>
           <button onClick={onClose} aria-label={t('Fermer')} className="shrink-0 rounded-lg p-1.5 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 dark:hover:text-slate-400">

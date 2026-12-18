@@ -39,6 +39,26 @@ Sauvegarde : `/root/backups-prod/humely-before-sentinel-p4-20261216T211713.dump`
 
 > **À chaque déploiement, l'étape 4 (droits sur tout `/opt/humely`) est obligatoire après la copie, avant tout redémarrage.**
 
+## Déploiement de la page Connexions et du code serveur de l'agent 1.2.0 (2026-12-17, 21:15)
+
+Sauvegardes : `/root/backups-prod/humely-before-connexions-20261217T211307.dump` (base), `humely-src-before-connexions-20261217.tgz` (sources).
+- Migration 0122 : 123 migrations. API relancée en 3 s, web en 2 s.
+- Copiés seulement : `api/src`, `api/drizzle`, `web/src`. **Pas** copiés : `agents/ad-agent` (package 1.2.0 non publié) et `api/scripts` (chiffrement des sauvegardes, SEC-10).
+- Web construit à part sans coupure : copie de l'arbre montée sur `/opt/humely` dans un espace de montage privé (`unshare -m` + `mount --bind`), pour que le build enregistre le bon chemin, puis échange de `.next`.
+- Retour arrière : remettre `api/dist.pre-connexions` et `web/.next.pre-connexions`, puis redémarrer les trois services. La migration peut rester.
+- `app.humely.fr` n'accepte que des adresses IP autorisées : tester depuis le serveur avec `curl --resolve app.humely.fr:443:127.0.0.1`.
+
+## Installateur à fichier unique et publication de l'agent 1.2.0 (2026-12-18, 10:24 UTC)
+
+Sauvegarde : `/root/backups-prod/humely-src-before-installer-20261218T102102.tgz` (`api/src`, `web/src`, `agents/ad-agent`). Pas de migration, pas de dump de base.
+- API : build dans `/root/humely-staging-dist-installer-20261218T102102`, ne différant du build servi que par `sentinel/engine/agent-installer.*`, `sentinel-agent-releases.service.*` et `sentinel.controller.*`. Ancien build : `api/dist.pre-installer`.
+- Web : arbre de `/opt/humely` copié dans `/root/humely-staging-web-installer-20261218T102102/tree` (sans `.env`, `dist*`, `.next*`), 3 fichiers remplacés, build dans un espace de montage privé (`unshare -m`, `mount --bind … /opt/humely`), puis échange de `.next`. Ancien : `web/.next.pre-installer`, anciennes sources : `web/src.pre-installer`.
+- Agent : `src`, `collector`, `deploy`, `scripts`, `test`, `package.json`, `runtime.lock.json`, `config.example.json`, `release/release-keys.json` (clé publique) et `dist/releases/1.2.0` copiés dans `/opt/humely/agents/ad-agent/`. La clé privée de publication n'est pas copiée.
+- Étape 4 (droits) appliquée, puis redémarrage de `humely-api` et `humely-web` ; worker non relancé (code inchangé pour lui).
+- Contrôles : le code servi, lancé sous `humely` hors HTTP, vérifie la version (« agent release 1.2.0 verified (key release-2026-12; single-file installer: yes) ») et produit un installateur de 91 331 656 octets terminé par `HUMELY-SENTINEL1` ; `/login`, `/sentinel`, `/sentinel/connections`, `/api/v1/health` en 200 via HTTPS ; la nouvelle route répond 401 sans session ; le bundle servi contient l'option « Installateur unique .exe ».
+- Retour arrière : remettre `api/dist.pre-installer` et `web/.next.pre-installer`, redémarrer `humely-api` et `humely-web`. Pour retirer la version publiée, supprimer `/opt/humely/agents/ad-agent/dist/releases/1.2.0` (l'interface repasse alors à « aucune version vérifiée »).
+- **nginx, appliqué le 2026-12-18 avec l'accord du propriétaire** : `app.humely.fr` n'autorise que deux adresses IP, et un agent installé ailleurs recevait 403 (constaté depuis un conteneur). Modification dans `/etc/nginx/sites-available/humely.fr`, avant la `location ~ ^/(api/v1|…)` : `location ^~ /api/v1/sentinel/agent/ { allow all; proxy_pass http://127.0.0.1:3001; … }` et `location = /api/v1/health { allow all; … }`, sauvegarde préalable dans `/root/backups-prod/nginx-humely.fr.before-agent-routes-20261218T102102`. Retour arrière : remettre ce fichier, `nginx -t`, `systemctl reload nginx`. Contrôle depuis une adresse non autorisée : `agent/enroll` 400, `agent/heartbeat` 401, `health` 200 ; `/login`, `/sentinel/connections`, `/api/v1/sentinel/connections`, `agent-releases/current`, `/api/v1/healthx`, `/api/v1/sentinel/agentx` restent en 403.
+
 ## Ce qui part en production
 
 L'arbre `/root/Humely` actuel, soit la production d'aujourd'hui augmentée de mes corrections. Vérifié : la seule autre modification non commitée, `email-domains.service.ts`, est déjà dans le build servi. Le build web actuel date du 13 décembre, après le dernier commit, et l'arbre web ne diffère du commit que par mes fichiers.

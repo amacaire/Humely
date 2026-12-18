@@ -1,17 +1,19 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
-import { and, count, desc, eq, inArray, isNull, lt, ne } from 'drizzle-orm';
+import { and, count, desc, eq, gt, inArray, isNull, lt, ne } from 'drizzle-orm';
 import { AuditService } from '../audit/audit.service';
 import { loadEffectivePermissions } from '../auth/permissions.guard';
 import { AppException } from '../common/app-exception';
 import { AUTH_SECRET } from '../common/auth-secret';
 import { DatabaseService } from '../db/database.service';
-import { oauthStates, sentinelAgentChunks, sentinelAgents, sentinelConnections, sentinelFindingEvents, sentinelFindings, sentinelSyncRuns } from '../db/schema';
+import { oauthStates, sentinelAgentChunks, sentinelAgents, sentinelConnections, sentinelEnrollmentKeys, sentinelFindingEvents, sentinelFindings, sentinelSyncRuns } from '../db/schema';
+import { enrollmentKeyState } from './engine/agent-deployment';
 import { MicrosoftIntegrationError } from '../integrations/microsoft/microsoft-errors';
 import { adminConsentUrl, hashOAuthState, isTenantId, newOAuthState } from '../integrations/microsoft/microsoft-oauth';
 import { proveTenantAdmin } from '../integrations/microsoft/microsoft-admin-proof';
 import { adminSignInUrl, oidcFlowSecrets } from '../integrations/microsoft/microsoft-oidc';
 import { UPLOAD_LIMITS } from './engine/ad-protocol';
 import { missingPermissions, permissionRefusal, REQUIRED_GRAPH_PERMISSIONS, unexpectedPermissions } from './engine/entra-normalize';
+import { isStale } from './engine/run-health';
 import { SentinelAnalysisService } from './sentinel-analysis.service';
 import { SentinelSyncService } from './sentinel-sync.service';
 import { sentinelMicrosoftConfig } from './sentinel.config';
@@ -50,7 +52,14 @@ export class SentinelConnectionsService {
 
   async list(organizationId: string) {
     const rows = await this.db.select().from(sentinelConnections).where(and(eq(sentinelConnections.organizationId, organizationId), ne(sentinelConnections.status, 'REVOKED'))).orderBy(sentinelConnections.createdAt);
-    const agents = await this.db.select({ id: sentinelAgents.id, connectionId: sentinelAgents.connectionId, name: sentinelAgents.name, status: sentinelAgents.status, enrolledAt: sentinelAgents.enrolledAt, enrollmentExpiresAt: sentinelAgents.enrollmentExpiresAt, lastSeenAt: sentinelAgents.lastSeenAt, agentVersion: sentinelAgents.agentVersion, health: sentinelAgents.health, revokedAt: sentinelAgents.revokedAt }).from(sentinelAgents).where(eq(sentinelAgents.organizationId, organizationId)).orderBy(desc(sentinelAgents.createdAt));
+    const agents = await this.db.select({ id: sentinelAgents.id, connectionId: sentinelAgents.connectionId, name: sentinelAgents.name, status: sentinelAgents.status, enrolledAt: sentinelAgents.enrolledAt, enrollmentExpiresAt: sentinelAgents.enrollmentExpiresAt, lastSeenAt: sentinelAgents.lastSeenAt, agentVersion: sentinelAgents.agentVersion, health: sentinelAgents.health, revokedAt: sentinelAgents.revokedAt, hostname: sentinelAgents.hostname, enrollmentKeyId: sentinelAgents.enrollmentKeyId, keyRotatedAt: sentinelAgents.keyRotatedAt, revocationReason: sentinelAgents.revocationReason, createdAt: sentinelAgents.createdAt }).from(sentinelAgents).where(eq(sentinelAgents.organizationId, organizationId)).orderBy(desc(sentinelAgents.createdAt));
+    // Deployment keys: never their hash. Shown while useful, and for 7 days after they stop being so.
+    const now = new Date();
+    const keys = (await this.db.select({ id: sentinelEnrollmentKeys.id, connectionId: sentinelEnrollmentKeys.connectionId, label: sentinelEnrollmentKeys.label, maxUses: sentinelEnrollmentKeys.maxUses, usedCount: sentinelEnrollmentKeys.usedCount, expiresAt: sentinelEnrollmentKeys.expiresAt, revokedAt: sentinelEnrollmentKeys.revokedAt, lastUsedAt: sentinelEnrollmentKeys.lastUsedAt, deploymentMode: sentinelEnrollmentKeys.deploymentMode, settings: sentinelEnrollmentKeys.settings, createdAt: sentinelEnrollmentKeys.createdAt })
+      .from(sentinelEnrollmentKeys).where(and(eq(sentinelEnrollmentKeys.organizationId, organizationId), gt(sentinelEnrollmentKeys.createdAt, new Date(now.getTime() - 37 * 86_400_000)))).orderBy(desc(sentinelEnrollmentKeys.createdAt)))
+      .map((key) => ({ ...key, state: enrollmentKeyState(key, now) }))
+      .filter((key) => key.state === 'ACTIVE' || now.getTime() - Math.max(key.expiresAt.getTime() < now.getTime() ? key.expiresAt.getTime() : 0, key.revokedAt?.getTime() ?? 0, key.lastUsedAt?.getTime() ?? 0) < 7 * 86_400_000);
+    const settings = await this.analysis.settings(organizationId);
     return {
       microsoftConfigured: sentinelMicrosoftConfig() !== null,
       requiredPermissions: REQUIRED_GRAPH_PERMISSIONS,
@@ -58,8 +67,9 @@ export class SentinelConnectionsService {
         id: row.id, kind: row.kind, label: row.label, status: row.status, tenantId: row.tenantId, domainName: row.domainName,
         grantedPermissions: row.grantedPermissions, missingPermissions: row.kind === 'ENTRA' ? missingPermissions(row.grantedPermissions as string[]) : [],
         coverage: row.coverage, posture: row.kind === 'AD' ? row.posture : undefined,
-        syncStatus: row.syncStatus, syncStartedAt: row.syncStartedAt, lastRunAt: row.lastRunAt, lastRunStatus: row.lastRunStatus, lastErrorCode: row.lastErrorCode, lastSuccessAt: row.lastSuccessAt, baselineAt: row.baselineAt, autoSyncEnabled: row.autoSyncEnabled, createdAt: row.createdAt,
+        syncStatus: row.syncStatus, syncStartedAt: row.syncStartedAt, lastRunAt: row.lastRunAt, lastRunStatus: row.lastRunStatus, lastErrorCode: row.lastErrorCode, lastSuccessAt: row.lastSuccessAt, stale: isStale(row.lastSuccessAt, settings.staleAfterHours, now.getTime()), baselineAt: row.baselineAt, autoSyncEnabled: row.autoSyncEnabled, createdAt: row.createdAt,
         agents: agents.filter((agent) => agent.connectionId === row.id),
+        enrollmentKeys: row.kind === 'AD' ? keys.filter((key) => key.connectionId === row.id) : [],
       })),
     };
   }
@@ -186,7 +196,8 @@ export class SentinelConnectionsService {
   async revoke(organizationId: string, connectionId: string, actor: Actor) {
     const connection = await this.sync.activeConnection(organizationId, connectionId);
     const now = new Date();
-    await this.db.update(sentinelAgents).set({ status: 'REVOKED', revokedAt: now, secretEncrypted: null, enrollmentTokenHash: null }).where(and(eq(sentinelAgents.organizationId, organizationId), eq(sentinelAgents.connectionId, connectionId)));
+    await this.db.update(sentinelAgents).set({ status: 'REVOKED', revokedAt: now, revocationReason: 'CONNECTION_REVOKED', secretEncrypted: null, enrollmentTokenHash: null }).where(and(eq(sentinelAgents.organizationId, organizationId), eq(sentinelAgents.connectionId, connectionId), ne(sentinelAgents.status, 'REVOKED')));
+    await this.db.update(sentinelEnrollmentKeys).set({ revokedAt: now }).where(and(eq(sentinelEnrollmentKeys.organizationId, organizationId), eq(sentinelEnrollmentKeys.connectionId, connectionId), isNull(sentinelEnrollmentKeys.revokedAt)));
     const ended = await this.db.update(sentinelSyncRuns).set({ status: 'FAILED', errorCode: 'CONNECTION_REVOKED', finishedAt: now }).where(and(eq(sentinelSyncRuns.organizationId, organizationId), eq(sentinelSyncRuns.connectionId, connectionId), inArray(sentinelSyncRuns.status, ['QUEUED', 'RUNNING']))).returning({ id: sentinelSyncRuns.id });
     // An upload in progress is erased with its run (SEC-06): disconnecting stops the collection, it does not keep its pending inventory.
     if (ended.length > 0) await this.db.delete(sentinelAgentChunks).where(and(eq(sentinelAgentChunks.organizationId, organizationId), inArray(sentinelAgentChunks.runId, ended.map((r) => r.id))));

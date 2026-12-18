@@ -855,6 +855,13 @@
       "when": 1797454218541,
       "tag": "0121_sentinel_search_trgm",
       "breakpoints": true
+    },
+    {
+      "idx": 122,
+      "version": "7",
+      "when": 1797522444271,
+      "tag": "0122_sentinel_agent_deployment",
+      "breakpoints": true
     }
   ]
 }

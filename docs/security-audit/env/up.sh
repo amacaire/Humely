@@ -2,6 +2,7 @@
 # Isolated, throw-away environment for the Sentinel audit. Nothing here touches the production API, database, Redis or api/dist:
 #  - own docker network, own Postgres (no published port), API published on 127.0.0.1 only;
 #  - repository mounted read-only, production api/.env masked by an empty file, REDIS disabled, fake SMTP, fake Microsoft.
+# The AD agent's built releases (agents/ad-agent/dist/releases, if built) and release public keys are mounted read-only: the API serves them as in production.
 # Usage: up.sh <dist-dir>   (dist-dir: `npx tsc -p tsconfig.build.json --outDir <dir> --incremental false`, never api/dist)
 #        CERT_MODE=1 up.sh <dist-dir>   Microsoft app authenticated by certificate, no secret; the stand-in verifies every assertion.
 #        WORKER_MODE=1 up.sh <dist-dir> A throw-away Redis; the API only enqueues (SENTINEL_WORKER=external) and a separate process runs Sentinel's jobs.
@@ -35,6 +36,7 @@ docker run -d --name humely-audit-api --network $NET \
   -v $R/api/drizzle:/app/api/drizzle:ro -v $R/api/drizzle.config.ts:/app/api/drizzle.config.ts:ro -v $R/api/src:/app/api/src:ro \
   -v $R/api/package.json:/app/api/package.json:ro -v $R/api/tsconfig.json:/app/api/tsconfig.json:ro -v $R/api/test:/app/api/test:ro \
   -v $DIST:/app/api/dist:ro -v $A/public:/app/api/public -v $A/empty.env:/app/api/.env:ro -v $A:/audit:ro \
+  $( [ -d $R/agents/ad-agent/dist/releases ] && echo "-v $R/agents/ad-agent/dist/releases:/app/agents/ad-agent/dist/releases:ro" ) -v $R/agents/ad-agent/release:/app/agents/ad-agent/release:ro \
   -w /app/api -p 127.0.0.1:3901:3001 \
   -e NODE_ENV=development -e PORT=3001 -e DATABASE_URL=postgresql://postgres:audit@humely-audit-pg:5432/audit \
   -e DOTENV_CONFIG_PATH=/dev/null $REDIS_ENV \

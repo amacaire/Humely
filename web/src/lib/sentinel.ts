@@ -1,5 +1,6 @@
 import { AlertOctagon, AlertTriangle, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleSlash, Clock, Info, ShieldAlert, ShieldCheck, ShieldQuestion, type LucideIcon } from 'lucide-react';
 import { tx } from './i18n';
+import type { Agent, EnrollmentKey } from './sentinel-agents';
 
 // Pure module (Vitest-testable). The backend decides what is true; this file only says how to show it. No status here is ever computed from data.
 
@@ -122,6 +123,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   PERMISSION_DENIED: 'L’application n’a pas la permission de lire ces données, ou vos droits ont changé.',
   WRITE_PERMISSION_PRESENT: 'L’application dispose d’une permission d’écriture : Sentinel refuse de l’utiliser. Retirez cette permission.',
   UNEXPECTED_PERMISSION: 'L’application dispose d’une permission que Sentinel ne demande pas : il refuse de l’utiliser. Retirez cette permission dans Entra.',
+  UNKNOWN_RETURN: 'La connexion à Microsoft n’a pas abouti : rien n’a été connecté.',
   AGENT_RESTARTED: 'L’agent a relancé une collecte avant d’avoir terminé la précédente : celle-ci est abandonnée.',
   GRAPH_UNAVAILABLE: 'Microsoft 365 est momentanément indisponible. Réessayez dans quelques minutes.',
   RATE_LIMITED: 'Microsoft limite temporairement les demandes. Réessayez plus tard.',
@@ -142,6 +144,19 @@ export const ERROR_MESSAGES: Record<string, string> = {
   ANALYSIS_FAILED: 'Les données sont reçues, mais leur analyse a échoué.',
   CONNECTION_REVOKED: 'La connexion a été déconnectée pendant la collecte.',
   UPLOAD_REFUSED: 'Humely a refusé une partie de l’envoi de l’agent.',
+  // Reported by the AD agent itself (last collection error, repeated with each heartbeat until a collection succeeds).
+  NETWORK: 'L’agent n’a pas pu joindre Humely pendant la collecte (accès HTTPS sortant, proxy).',
+  DNS_FAILURE: 'La machine de l’agent ne résout pas le nom de Humely (DNS).',
+  TLS_CERTIFICATE_INVALID: 'La machine de l’agent ne reconnaît pas le certificat de Humely : un proxy d’inspection TLS doit voir son autorité racine installée dans le magasin Windows.',
+  AGENT_CLOCK_SKEW: 'L’horloge de la machine de l’agent est décalée de plus de 5 minutes (w32tm /resync).',
+  SERVER_ERROR: 'Humely a répondu par une erreur pendant la collecte ; elle sera retentée.',
+  COLLECTOR_MISSING: 'Le collecteur de l’agent est absent : réinstallez l’agent.',
+  COLLECTOR_TAMPERED: 'Le collecteur installé a été modifié : l’agent refuse de l’exécuter. Réinstallez l’agent.',
+  CREDENTIAL_INVALID: 'L’identité locale de l’agent est illisible : réinstallez-le avec un nouveau package.',
+  CREDENTIAL_PROTECTION_FAILED: 'La clé de l’agent n’est pas lisible sous son compte d’exécution (DPAPI) : réinstallez-le.',
+  CREDENTIAL_FILE_EXPOSED: 'Le fichier d’identité de l’agent est lisible par des groupes larges : l’agent refuse de l’utiliser. Réinstallez-le.',
+  AGENT_UNAUTHORIZED: 'Humely a refusé l’identité de l’agent.',
+  UNKNOWN: 'Erreur inattendue de l’agent : lancez « HumelySentinelAgent.exe diagnose » sur la machine.',
 };
 export const errorMessage = (code: string | null | undefined) => (code ? ERROR_MESSAGES[code] ?? `Erreur (${code}).` : '');
 
@@ -164,6 +179,7 @@ export const toneChip = (tone: keyof typeof TONE) => TONE[tone];
 
 const EVIDENCE_LABEL: Record<string, string> = {
   principalName: 'Compte', roles: 'Rôles', groups: 'Groupes', isMfaRegistered: 'MFA enregistrée', isMfaCapable: 'Capable de MFA', methods: 'Méthodes enregistrées', accountType: 'Type de compte', coverage: 'Situation', excludedBy: 'Exclu par', enabled: 'Compte actif', lastActivityAt: 'Dernière connexion connue', lastLogonTimestamp: 'lastLogonTimestamp', inactiveDays: 'Jours d’inactivité', thresholdDays: 'Seuil (jours)', precision: 'Précision', flag: 'Indicateur', certainty: 'Certitude', hasSpn: 'SPN présent', passwordLastSetAt: 'Dernier changement de mot de passe', onPremDomain: 'Domaine local', candidates: 'Candidats', reason: 'Motif', localAccount: 'Compte local', localEnabled: 'Actif en local', cloudEnabled: 'Actif dans le cloud', syncedFromOnPrem: 'Synchronisé depuis AD', policyPosture: 'État des politiques', mfaPolicies: 'Politiques MFA', holders: 'Détenteurs', limit: 'Limite', lastSuccessAt: 'Dernière réussite', hoursSince: 'Heures écoulées', thresholdHours: 'Seuil (heures)', datasets: 'Données concernées',
+  adminCount: 'adminCount', notDelegated: 'NOT_DELEGATED positionné', protectedUsers: 'Membre de Protected Users', passwordNeverExpires: 'Mot de passe sans expiration', passwordAgeDays: 'Âge du mot de passe (jours)', createdAt: 'Créé le', createdDaysAgo: 'Créé il y a (jours)',
 };
 const EVIDENCE_VALUE: Record<string, string> = { EXCLUDED: 'Exclu d’une politique', NOT_TARGETED: 'Visé par aucune politique', APPROXIMATE: 'Approximative (réplication jusqu’à 14 jours)', SUSPECTED: 'Suspecté, non confirmé', ...POLICY_LABEL };
 
@@ -225,8 +241,8 @@ export const CONFIDENCE_META: Record<Confidence, { label: string; help: string; 
 export type FindingException = { reason: string | null; by: string | null; at: string | null; until: string; active: boolean };
 export type Finding = { id: string; ruleId: string; ruleVersion: number; ruleName: string; category: string | null; connectionId: string | null; environment: string | null; identityId: string | null; subjectScope: string; subjectLabel: string; severity: Severity; state: FindingState; evidence: Record<string, unknown>; isDuplicate: boolean; collectedAt: string | null; firstDetectedAt: string; lastObservedAt: string; resolvedAt: string | null; reopenCount: number; trend: string; confidence?: Confidence; exception?: FindingException | null };
 export type FindingDetail = Finding & { events: Array<{ event: string; at: string }>; rule: { name: string; description: string; rationale: string; limits: string; version: number; conclusions: { risk: string; pass: string; unknown: string } } | null; recommendation: Omit<Recommendation, 'status' | 'priority' | 'affected' | 'privilegedAffected' | 'maxSeverity' | 'controls' | 'statusNote' | 'statusBy' | 'statusAt'> | null };
-export type IdentityRow = { id: string; source: 'ENTRA' | 'AD'; kind: string; displayName: string | null; principalName: string | null; accountName: string | null; enabled: boolean | null; syncedFromOnPrem: boolean | null; lastActivityAt: string | null; lastActivitySource: string | null; mfaStatus: MfaStatus; serviceAccount: string; missingSince: string | null; environment: string | null; privileges: Array<{ name: string; tier: number; assignment: string; via: string[] }>; openFindings: number; correlation: CorrelationStatus | null };
-export type IdentityDetail = Omit<IdentityRow, 'openFindings' | 'correlation' | 'privileges'> & { sourceObjectId: string; mfaCapable: boolean | null; mfaMethods: string[] | null; mfaObservedAt: string | null; activityObservedAt: string | null; onPremDomain: string | null; signals: Record<string, unknown>; firstSeenAt: string; lastSeenAt: string; createdAtSource: string | null; privileges: Array<{ name: string; tier: number; assignment: string; via: string[]; scope: string | null; firstSeenAt: string; type: string }>; findings: Finding[]; correlations: Array<{ id: string; status: CorrelationStatus; method: string; confidence: number; adminDecision: string | null; other: { id: string; displayName: string | null; principalName: string | null; source: string } | null }> };
+export type IdentityRow = { id: string; connectionId: string; sourceObjectId: string; source: 'ENTRA' | 'AD'; kind: string; displayName: string | null; principalName: string | null; accountName: string | null; enabled: boolean | null; syncedFromOnPrem: boolean | null; lastActivityAt: string | null; lastActivitySource: string | null; activityObservedAt: string | null; mfaStatus: MfaStatus; serviceAccount: string; missingSince: string | null; environment: string | null; privileges: Array<{ name: string; tier: number; assignment: string; via: string[] }>; openFindings: number; openFindingsTop?: Severity | null; correlation: CorrelationStatus | null };
+export type IdentityDetail = Omit<IdentityRow, 'openFindings' | 'openFindingsTop' | 'correlation' | 'privileges'> & { sourceObjectId: string; mfaCapable: boolean | null; mfaMethods: string[] | null; mfaObservedAt: string | null; activityObservedAt: string | null; onPremDomain: string | null; signals: Record<string, unknown>; firstSeenAt: string; lastSeenAt: string; createdAtSource: string | null; privileges: Array<{ name: string; tier: number; assignment: string; via: string[]; scope: string | null; firstSeenAt: string; lastSeenAt?: string | null; type: string }>; findings: Finding[]; correlations: Array<{ id: string; status: CorrelationStatus; method: string; confidence: number; adminDecision: string | null; other: { id: string; displayName: string | null; principalName: string | null; source: string } | null }> };
 export type Paged<T> = { total: number; page: number; limit: number; data: T[] };
 export type Run = { id: string; trigger: string; status: RunStatus; stage: string | null; lastActivityAt?: string | null; coverage: Record<string, { status: DatasetStatus; count?: number; errorCode?: string | null }>; counts: Record<string, unknown>; errorCode: string | null; startedAt: string | null; finishedAt: string | null; createdAt: string };
 /** FUN-18: what a run in progress is doing, said in words. Unknown stages are shown as such, never hidden. */
@@ -240,6 +256,6 @@ export function runProgressLabel(run: Pick<Run, 'status' | 'stage' | 'trigger'>)
   if (!run.stage) return run.trigger === 'AGENT' ? 'Envoi de l’agent en cours' : 'Démarrage';
   return RUN_STAGE_LABEL[run.stage] ?? `Étape ${run.stage}`;
 }
-export type Agent = { id: string; name: string; status: 'PENDING' | 'ACTIVE' | 'REVOKED'; enrolledAt: string | null; enrollmentExpiresAt: string | null; lastSeenAt: string | null; agentVersion: string | null; health: { lastError?: string | null }; revokedAt: string | null };
-export type Connection = Overview['connections'][number] & { status: string; tenantId: string | null; domainName: string | null; grantedPermissions: string[]; missingPermissions: string[]; posture?: { foreignMembers?: number; forestComplete?: boolean }; syncStartedAt: string | null; baselineAt: string | null; autoSyncEnabled: boolean; createdAt: string; agents: Agent[] };
+export type { Agent } from './sentinel-agents';
+export type Connection = Overview['connections'][number] & { status: string; tenantId: string | null; domainName: string | null; grantedPermissions: string[]; missingPermissions: string[]; posture?: { foreignMembers?: number; forestComplete?: boolean }; syncStartedAt: string | null; baselineAt: string | null; autoSyncEnabled: boolean; createdAt: string; agents: Agent[]; enrollmentKeys?: EnrollmentKey[] };
 export type ConnectionList = { microsoftConfigured: boolean; requiredPermissions: Array<{ permission: string; purpose: string; acceptedAlso?: string[] }>; connections: Connection[] };

@@ -10,8 +10,8 @@ Voir aussi : [agent AD](sentinel-ad-agent.md), [données et conservation](../sec
 |---|---|
 | Moteur, API, interface, isolation multi-tenant | Testés (Jest, smoke HTTP, navigateur) sur base de dev |
 | Connecteur Microsoft | Testé contre `api/test/mock-graph-server.mjs` uniquement. **Jamais exécuté sur un vrai tenant.** Endpoints et permissions relevés dans la documentation Microsoft |
-| Agent AD, cœur Node | Testé, y compris contre l'API réelle, avec un fichier de données synthétiques |
-| Agent AD, collecteur PowerShell | **Jamais exécuté** (ni sur un domaine, ni même par un interpréteur PowerShell). À valider sur un domaine de test avant tout usage |
+| Agent AD, cœur | Testé, y compris contre l'API réelle, avec un fichier de données synthétiques ; depuis 1.2.0, livré en exécutable Windows autonome (sans Node.js), dont la version Linux de test est vérifiée de bout en bout (`docs/integrations/sentinel-ad-agent.md`) |
+| Agent AD, partie Windows | **Jamais exécutée sous Windows** : exécutable, DPAPI, ACL, tâche planifiée, `install.ps1`. Collecteur PowerShell validé par l'analyseur, jamais exécuté sur un domaine. À valider sur un domaine de test avant tout usage |
 
 ## Architecture
 

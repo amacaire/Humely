@@ -3,6 +3,8 @@
 // release notes): a checksum shipped inside the package proves nothing, since whoever alters the files can alter it too.
 //   node scripts/checksums.mjs > SHA256SUMS            (Humely, when releasing)
 //   Get-FileHash -Algorithm SHA256 <file>               (client, before installing: compare with the published list)
+// This covers the agent's source form (agents 1.1 run with Node.js). The executable release has its own SHA256SUMS, made by scripts/build.mjs and covered by
+// the signed manifest (manifest.json + manifest.sig), which Humely's server and the installed agent both verify.
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';

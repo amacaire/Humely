@@ -7,7 +7,8 @@ import { DatabaseService } from '../db/database.service';
 import { sentinelConnections, sentinelControlResults, sentinelCorrelations, sentinelFindingEvents, sentinelFindings, sentinelIdentities, sentinelPrivileges, sentinelRecommendationEvents, sentinelRecommendationStates, sentinelSettings } from '../db/schema';
 import { AD_UNCOVERED_AREAS, METRIC_DEFINITIONS } from './engine/metrics';
 import { priorityLabel, priorityOrder, RECOMMENDATION_STATUSES, recommendationByKey, supportFrom, type RecommendationStatus } from './engine/recommendations';
-import { publicRule, ruleById, ruleConfidence, RULES } from './engine/rules';
+import { publicRule, ruleById, ruleConfidence, ruleIdsNamed, RULES } from './engine/rules';
+import { isStale, topSeverity } from './engine/run-health';
 import { DEFAULT_SETTINGS, SentinelAnalysisService } from './sentinel-analysis.service';
 
 const escapeLike = (term: string) => `%${term.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
@@ -47,7 +48,7 @@ export class SentinelQueryService {
       computedAt: snapshot?.takenAt ?? null,
       definitions: METRIC_DEFINITIONS,
       adUncoveredAreas: AD_UNCOVERED_AREAS,
-      connections: connections.map((c) => ({ ...c, stale: Boolean(c.lastSuccessAt) && now - (c.lastSuccessAt as Date).getTime() > settings.staleAfterHours * 3_600_000 })),
+      connections: connections.map((c) => ({ ...c, stale: isStale(c.lastSuccessAt, settings.staleAfterHours, now) })),
       limitedControls: controls.filter((c) => c.status !== 'RISK' && c.status !== 'PASS').map((c) => ({ ruleId: c.ruleId, name: c.name, status: c.status, detail: c.detail, scopeKey: c.scopeKey })),
       topRecommendations: recommendations.items.filter((r) => r.status === 'OPEN' || r.status === 'IN_PROGRESS').slice(0, 5),
     };
@@ -114,6 +115,8 @@ export class SentinelQueryService {
         environment: labels.get(row.connectionId) ?? null,
         privileges: privileges.filter((p) => p.identityId === row.id),
         openFindings: openFindings.filter((f) => f.identityId === row.id).length,
+        // Additive: the highest severity among those same open findings (null when there are none), so the inventory can say which accounts come first.
+        openFindingsTop: topSeverity(openFindings.filter((f) => f.identityId === row.id).map((f) => f.severity)),
         correlation: pairs.find((p) => (p.cloud === row.id || p.local === row.id) && p.status !== 'REJECTED')?.status ?? null,
       })),
     };
@@ -172,7 +175,12 @@ export class SentinelQueryService {
     if (filters.connectionId) conditions.push(eq(sentinelFindings.connectionId, filters.connectionId));
     if (filters.identityId) conditions.push(eq(sentinelFindings.identityId, filters.identityId));
     if (filters.includeDuplicates !== 'true') conditions.push(isNull(sentinelFindings.duplicateOfFingerprint));
-    if (filters.search) conditions.push(ilike(sentinelFindings.subjectLabel, escapeLike(filters.search.trim())));
+    if (filters.search) {
+      // A subject (name, account) or a control by its name: both read the same box, and the export follows the list.
+      const named = ruleIdsNamed(filters.search);
+      const bySubject = ilike(sentinelFindings.subjectLabel, escapeLike(filters.search.trim()));
+      conditions.push(named.length > 0 ? (or(bySubject, inArray(sentinelFindings.ruleId, named)) as SQL) : bySubject);
+    }
     return and(...conditions);
   }
 

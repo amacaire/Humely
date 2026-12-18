@@ -6,7 +6,8 @@
   It writes nothing to the directory: it only uses LDAP searches. It reads no password, no hash and no secret attribute (none of them is requested).
   It takes no parameter and runs under the identity of the scheduled task (a gMSA by preference), through integrated authentication: no directory password is stored anywhere.
 
-  On failure it writes HUMELY_ERROR:<CODE> to standard error and exits non-zero.
+  On failure it writes HUMELY_ERROR:<CODE> to standard error and exits non-zero, preceded by HUMELY_DETAIL: the step, the exception type and its HRESULT
+  (never the message, which may name directory objects).
 #>
 [CmdletBinding()]
 param()
@@ -14,7 +15,13 @@ Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
-function Fail([string]$Code) {
+$Step = 'rootdse'
+function Fail([string]$Code, $Failure = $null) {
+  if ($null -ne $Failure) {
+    $exception = $Failure.Exception
+    while ($null -ne $exception.InnerException) { $exception = $exception.InnerException }
+    [Console]::Error.WriteLine("HUMELY_DETAIL:step=$($script:Step);type=$($exception.GetType().Name);hresult=0x$('{0:X8}' -f $exception.HResult)")
+  }
   [Console]::Error.WriteLine("HUMELY_ERROR:$Code")
   exit 1
 }
@@ -36,7 +43,7 @@ function Get-Value($Properties, [string]$Name) {
 }
 function Convert-Sid($Bytes) {
   if ($null -eq $Bytes) { return $null }
-  return (New-Object System.Security.Principal.SecurityIdentifier -ArgumentList @(, [byte[]]$Bytes), 0).Value
+  return (New-Object System.Security.Principal.SecurityIdentifier -ArgumentList ([byte[]]$Bytes), 0).Value
 }
 function New-Searcher([string]$Base, [string]$Filter, [string[]]$Properties) {
   $searcher = New-Object System.DirectoryServices.DirectorySearcher
@@ -55,7 +62,7 @@ try {
   $rootContext = [string]$rootDse.Properties['rootDomainNamingContext'].Value
   if (-not $defaultContext) { Fail 'AD_UNREACHABLE' }
 } catch {
-  Fail 'AD_UNREACHABLE'
+  Fail 'AD_UNREACHABLE' $_
 }
 
 # The collector claims completeness only for what it read without error. Accounts whose mandatory attributes were unreadable are dropped by the
@@ -63,8 +70,9 @@ try {
 $completeUsers = $true
 $completeGroups = $true
 try {
+  $Step = 'domain_sid'
   $domainEntry = New-Object System.DirectoryServices.DirectoryEntry("LDAP://$defaultContext")
-  $domainSid = (New-Object System.Security.Principal.SecurityIdentifier -ArgumentList @(, [byte[]]$domainEntry.Properties['objectSid'].Value), 0).Value
+  $domainSid = Convert-Sid $domainEntry.Properties['objectSid'].Value
   $dnsName = (($defaultContext -split ',') | ForEach-Object { $_ -replace '^DC=', '' }) -join '.'
   $forestName = (($rootContext -split ',') | ForEach-Object { $_ -replace '^DC=', '' }) -join '.'
   $netbios = $null
@@ -87,12 +95,14 @@ try {
   } catch {
     $policy = $null
   }
+  $Step = 'partition'
   $partition = New-Searcher "CN=Partitions,$configContext" "(&(objectClass=crossRef)(nCName=$defaultContext))" @('nETBIOSName')
   $found = $partition.FindOne()
   if ($found) { $netbios = [string](Get-Value $found.Properties 'nETBIOSName') }
   Emit 'domain' ([ordered]@{ dnsName = $dnsName; netbiosName = $netbios; sid = $domainSid; forestName = $forestName; policy = $policy })
 
   # Accounts: people and managed service accounts. Computers are not collected.
+  $Step = 'accounts'
   $guidByDn = @{}
   $userFilter = '(|(&(objectCategory=person)(objectClass=user))(objectClass=msDS-GroupManagedServiceAccount)(objectClass=msDS-ManagedServiceAccount))'
   $userSearcher = New-Searcher $defaultContext $userFilter $UserProperties
@@ -126,9 +136,9 @@ try {
   }
   $results.Dispose()
 } catch [System.UnauthorizedAccessException] {
-  Fail 'AD_ACCESS_DENIED'
+  Fail 'AD_ACCESS_DENIED' $_
 } catch {
-  Fail 'AD_READ_FAILED'
+  Fail 'AD_READ_FAILED' $_
 }
 
 # Sensitive groups, by SID so that a renamed or translated group is still found. Enterprise and Schema Admins only exist in the forest root domain: absent elsewhere, which is expected.

@@ -1,16 +1,17 @@
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { assertCollectorIntact, collectorLocation, isExecutable } from './embedded.mjs';
 import { systemPowerShell } from './protect.mjs';
-
-const HERE = dirname(fileURLToPath(import.meta.url));
-const SCRIPT = join(HERE, '..', 'collector', 'Collect-AdSnapshot.ps1');
 
 /** What the collector can tell us about its own failure, as a stable code. Its output (which may name the domain) is never forwarded. */
 export function classifyCollectorFailure(stderr) {
   const match = /HUMELY_ERROR:([A-Z_]{1,60})/.exec(String(stderr));
   return match ? match[1] : 'COLLECTOR_FAILED';
+}
+
+/** Where and how it failed (step, exception type, HRESULT), for the local log only. A closed alphabet: a message or a directory name cannot pass. */
+export function collectorFailureDetail(stderr) {
+  return /^HUMELY_DETAIL:(step=[a-z_]{1,40};type=[A-Za-z0-9_]{1,80};hresult=0x[0-9A-F]{8})\r?$/m.exec(String(stderr))?.[1] ?? null;
 }
 
 const invalid = (message) => Object.assign(new Error(message), { code: 'COLLECTOR_INVALID_OUTPUT' });
@@ -56,10 +57,10 @@ export function collectorTimeoutMs(config) {
   return (Number.isInteger(minutes) && minutes >= 5 && minutes <= 240 ? minutes : 30) * 60_000;
 }
 
-export function runPowerShellCollector(exec = execFile, timeoutMs = 30 * 60_000) {
+export function runPowerShellCollector(exec = execFile, timeoutMs = 30 * 60_000, script = collectorLocation()) {
   return new Promise((resolve, reject) => {
-    exec(systemPowerShell(), ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-File', SCRIPT], { maxBuffer: 1024 * 1024 * 1024, timeout: timeoutMs, windowsHide: true }, (error, stdout, stderr) => {
-      if (error) return reject(Object.assign(new Error('collector failed'), { code: classifyCollectorFailure(stderr) }));
+    exec(systemPowerShell(), ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-File', script], { maxBuffer: 1024 * 1024 * 1024, timeout: timeoutMs, windowsHide: true }, (error, stdout, stderr) => {
+      if (error) return reject(Object.assign(new Error('collector failed'), { code: classifyCollectorFailure(stderr), detail: collectorFailureDetail(stderr) }));
       try {
         resolve(parse(stdout));
       } catch (parseError) {
@@ -76,7 +77,8 @@ export async function readFixture(path) {
 
 export function collectorFor(config) {
   const mode = config.collector?.mode ?? 'powershell';
-  if (mode === 'powershell') return () => runPowerShellCollector(execFile, collectorTimeoutMs(config));
+  // The executable checks the installed script against its own embedded copy before every run (it sits in Program Files, but a check costs nothing).
+  if (mode === 'powershell') return () => runPowerShellCollector(execFile, collectorTimeoutMs(config), isExecutable() ? assertCollectorIntact() : collectorLocation());
   if (mode === 'fixture') return () => readFixture(config.collector.path);
   throw new Error(`unknown collector mode: ${mode}`);
 }
